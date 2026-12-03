@@ -1,11 +1,7 @@
 # AIE2 指令集架构手册与参考模型
 
 > [!IMPORTANT]
-> **免责声明（Disclaimer）**
->
-> 1. **学习交流用途**：本仓库**仅供学术研究、个人学习与技术交流使用**，不用于任何商业目的，亦不代表 AMD（Advanced Micro Devices, Inc.）官方立场，与 AMD 无任何隶属、授权或背书关系。文中提及的 AMD、Xilinx、AI Engine、XDNA、Ryzen、Versal 等名称均为其各自所有者的商标或标识。
-> 2. **公开来源与非侵权说明**：本仓库中的文档、配图与 C++20 参考模型全部依据 AMD 公开发布的技术手册（AM020、UG1583、AM025、XAPP1406）、开源编译器仓库（[Xilinx/llvm-aie](https://github.com/Xilinx/llvm-aie)、[Xilinx/mlir-aie](https://github.com/Xilinx/mlir-aie)）以及零售硬件实测结果独立编写整理，不包含任何受保密协议（NDA）约束或未公开的专有信息，不构成任何侵权行为。如有任何疑问或权利异议，请提交 Issue 联系处理。
-> 3. **免责条款**：本项目所有内容按“原样（AS IS）”提供，不附带任何形式的准确性或适用性担保，使用者需自行承担使用风险。
+> 本仓库基于 AMD 公开文档、开源工具链（`llvm-aie`、`mlir-aie`）与零售硬件实测独立整理，非 AMD 官方文档，不含未公开专有信息，仅供学术研究与学习交流使用，不构成侵权行为。内容按“原样（AS IS）”提供，不附带任何担保。
 
 完整手册见 [tex/aie2_isa.pdf](tex/aie2_isa.pdf)，也可按章阅读下面的 Markdown；配套的 C++20 指令集参考模型与实机对拍探针位于 [model/](model/)。
 
