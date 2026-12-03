@@ -38,3 +38,7 @@ cmake -S model -B model/build -DCMAKE_BUILD_TYPE=Release
 cmake --build model/build -j
 ctest --test-dir model/build --output-on-failure
 ```
+
+## 开源协议
+
+本仓库全部文档、插图与代码遵循 [Apache License 2.0](LICENSE) 开源协议。
