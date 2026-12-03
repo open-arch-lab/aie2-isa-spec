@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="624" viewBox="0 0 900 624">
+<rect x="0" y="0" width="900" height="624" fill="#FFFFFF"/>
+<text x="20" y="28" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="15" fill="#000000">(a) 指令包长度由最低若干位区分（小端，16-bit 对齐）</text>
+<text x="20" y="64" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">16-bit</text>
+<rect x="100" y="48" width="80" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<line x1="120" y1="48" x2="120" y2="70" stroke="#000000" stroke-width="1"/>
+<text x="150" y="64" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">0001</text>
+<text x="190" y="64" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">nop</text>
+<text x="20" y="92" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">32-bit</text>
+<rect x="100" y="76" width="160" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<line x1="200" y1="76" x2="200" y2="98" stroke="#000000" stroke-width="1"/>
+<text x="230" y="92" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">1001</text>
+<text x="150.0" y="92" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">1 槽</text>
+<text x="20" y="120" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">48-bit</text>
+<rect x="100" y="104" width="240" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<line x1="280" y1="104" x2="280" y2="126" stroke="#000000" stroke-width="1"/>
+<text x="310" y="120" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">x101</text>
+<text x="190.0" y="120" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">2 槽或 1 个 lng</text>
+<text x="20" y="148" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">64-bit</text>
+<rect x="100" y="132" width="320" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<line x1="360" y1="132" x2="360" y2="154" stroke="#000000" stroke-width="1"/>
+<text x="390" y="148" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">0011</text>
+<text x="230.0" y="148" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">2～3 槽</text>
+<text x="20" y="176" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">80-bit</text>
+<rect x="100" y="160" width="400" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<line x1="440" y1="160" x2="440" y2="182" stroke="#000000" stroke-width="1"/>
+<text x="470" y="176" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">1011</text>
+<text x="270.0" y="176" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">3 槽</text>
+<text x="20" y="204" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">96-bit</text>
+<rect x="100" y="188" width="480" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<line x1="520" y1="188" x2="520" y2="210" stroke="#000000" stroke-width="1"/>
+<text x="550" y="204" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">0111</text>
+<text x="310.0" y="204" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">4 槽</text>
+<text x="20" y="232" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">112-bit</text>
+<rect x="100" y="216" width="560" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<line x1="600" y1="216" x2="600" y2="238" stroke="#000000" stroke-width="1"/>
+<text x="630" y="232" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">1111</text>
+<text x="350.0" y="232" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">5 槽</text>
+<text x="20" y="260" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">128-bit</text>
+<rect x="100" y="244" width="640" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<line x1="680" y1="244" x2="680" y2="266" stroke="#000000" stroke-width="1"/>
+<text x="710" y="260" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">xxx0</text>
+<text x="390.0" y="260" text-anchor="middle" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">6 槽</text>
+<text x="20" y="294" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#000000">128-bit 槽序</text>
+<rect x="100" y="278" width="80.0" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="140.0" y="294" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">ldb 16</text>
+<rect x="180.0" y="278" width="105.0" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="232.5" y="294" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">lda 21</text>
+<rect x="285.0" y="278" width="105.0" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="337.5" y="294" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">st 21</text>
+<rect x="390.0" y="278" width="100.0" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="440.0" y="294" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">alu 20</text>
+<rect x="490.0" y="278" width="110.0" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="545.0" y="294" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">mv 22</text>
+<rect x="600.0" y="278" width="5.0" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<rect x="605.0" y="278" width="130.0" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="670.0" y="294" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">vec 26</text>
+<rect x="735.0" y="278" width="5.0" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="748.0" y="294" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#000000">← bit 0</text>
+<text x="20" y="334" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="15" fill="#000000">(b) 读写所在流水级（R = 读操作数，W = 写回）</text>
+<text x="266.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E1</text>
+<text x="338.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E2</text>
+<text x="410.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E3</text>
+<text x="482.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E4</text>
+<text x="554.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E5</text>
+<text x="626.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E6</text>
+<text x="698.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E7</text>
+<text x="770.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E8</text>
+<text x="842.0" y="362" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#000000">E9</text>
+<line x1="230" y1="368" x2="878" y2="368" stroke="#000000" stroke-width="1"/>
+<text x="20" y="390" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#000000">标量 add / and</text>
+<rect x="234" y="374" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="266.0" y="390" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">R / W</text>
+<text x="20" y="420" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#000000">mul、mv 槽向量</text>
+<rect x="234" y="404" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="266.0" y="420" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">R</text>
+<rect x="306" y="404" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="338.0" y="420" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">W</text>
+<text x="20" y="450" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#000000">整数 vmac</text>
+<rect x="234" y="434" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="266.0" y="450" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">R x,y</text>
+<rect x="378" y="434" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="410.0" y="450" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">R cm</text>
+<rect x="522" y="434" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="554.0" y="450" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">W cm</text>
+<text x="20" y="480" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#000000">浮点 vmac.f</text>
+<rect x="234" y="464" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="266.0" y="480" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">R x,y</text>
+<rect x="378" y="464" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="410.0" y="480" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">R bm</text>
+<rect x="594" y="464" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="626.0" y="480" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">W bm</text>
+<text x="20" y="510" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#000000">lda / vlda</text>
+<rect x="234" y="494" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="266.0" y="510" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">AGU</text>
+<rect x="666" y="494" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="698.0" y="510" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">W</text>
+<text x="20" y="540" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#000000">vlda.ups</text>
+<rect x="234" y="524" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="266.0" y="540" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">AGU</text>
+<rect x="666" y="524" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="698.0" y="540" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">R s</text>
+<rect x="738" y="524" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="770.0" y="540" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">R crSat</text>
+<rect x="810" y="524" width="64" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="842.0" y="540" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">W</text>
+<text x="20" y="568" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#444444">依赖两条指令的最小发射间隔 = 写回级 − 读取级 + 1 − 旁路节省拍数。</text>
+<text x="20" y="588" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#444444">例：同一 cm 上 vmac→vmac 为 5−3+1−1 = 2 拍；同一 bm 上 vmac.f→vmac.f 为 6−3+1 = 4 拍。</text>
+<text x="20" y="608" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="12" fill="#444444">分支（j / jl / jz / jnz / ret）后紧跟 5 个延迟槽包，无论是否跳转都会执行。</text>
+</svg>

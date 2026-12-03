@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="450" viewBox="0 0 960 450">
+  <rect x='0' y='0' width='960' height='450' fill='#FFFFFF'/>
+  <text x='20' y='30' font-family='Noto Sans CJK SC, sans-serif' font-size='15' fill='#000000'>(a) AGU 后递增步进（.2d / .3d）</text>
+  <rect x='120' y='50' width='220' height='34' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='230' y='72' text-anchor='middle' font-family='Noto Sans CJK SC, sans-serif' font-size='13' fill='#000000'>按当前 p 访问 SRAM</text>
+  <line x1='230' y1='84' x2='230' y2='104' stroke='#000000' stroke-width='1'/>
+  <polygon points='226,103 234,103 230,110' fill='#000000'/>
+  <rect x='120' y='110' width='220' height='34' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='230' y='132' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#000000'>dc[k] &lt; dn[k] ?</text>
+  <line x1='120' y1='127' x2='85' y2='127' stroke='#000000' stroke-width='1'/>
+  <line x1='85' y1='127' x2='85' y2='173' stroke='#000000' stroke-width='1'/>
+  <polygon points='81,173 89,173 85,180' fill='#000000'/>
+  <text x='100' y='120' font-family='Noto Sans CJK SC, sans-serif' font-size='12' fill='#000000'>是</text>
+  <rect x='20' y='180' width='130' height='50' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='85' y='201' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#000000'>p += dj[k]</text>
+  <text x='85' y='219' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#000000'>dc[k] += 1</text>
+  <line x1='300' y1='144' x2='300' y2='173' stroke='#000000' stroke-width='1'/>
+  <polygon points='296,173 304,173 300,180' fill='#000000'/>
+  <text x='308' y='166' font-family='Noto Sans CJK SC, sans-serif' font-size='12' fill='#000000'>否</text>
+  <rect x='200' y='180' width='200' height='50' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='300' y='201' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#000000'>dc[k] = 0</text>
+  <text x='300' y='219' text-anchor='middle' font-family='Noto Sans CJK SC, sans-serif' font-size='12' fill='#000000'>.2d：p += m，结束</text>
+  <line x1='300' y1='230' x2='300' y2='253' stroke='#000000' stroke-width='1'/>
+  <polygon points='296,253 304,253 300,260' fill='#000000'/>
+  <text x='308' y='249' font-family='Noto Sans CJK SC, sans-serif' font-size='12' fill='#000000'>.3d</text>
+  <rect x='190' y='260' width='220' height='34' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='300' y='282' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#000000'>dc[k+4] &lt; dn[k+4] ?</text>
+  <line x1='240' y1='294' x2='150' y2='330' stroke='#000000' stroke-width='1'/>
+  <text x='178' y='310' font-family='Noto Sans CJK SC, sans-serif' font-size='12' fill='#000000'>是</text>
+  <rect x='40' y='330' width='200' height='50' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='140' y='351' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#000000'>p += dj[k+4]</text>
+  <text x='140' y='369' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#000000'>dc[k+4] += 1</text>
+  <line x1='360' y1='294' x2='360' y2='330' stroke='#000000' stroke-width='1'/>
+  <text x='368' y='316' font-family='Noto Sans CJK SC, sans-serif' font-size='12' fill='#000000'>否</text>
+  <rect x='260' y='330' width='200' height='50' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='360' y='351' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#000000'>p += m</text>
+  <text x='360' y='369' text-anchor='middle' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#000000'>dc[k+4] = 0</text>
+  <text x='20' y='415' font-family='Noto Sans CJK SC, sans-serif' font-size='12' fill='#444444'>p、m、dj 为 20-bit 字节地址；前提是 dc 初值不超过 dn。</text>
+  <line x1='485' y1='20' x2='485' y2='430' stroke='#BBBBBB' stroke-width='1'/>
+  <text x='505' y='30' font-family='Noto Sans CJK SC, sans-serif' font-size='15' fill='#000000'>(b) 访存端口与在线转换</text>
+  <rect x='505' y='50' width='435' height='110' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='517' y='72' font-family='Noto Sans CJK SC, sans-serif' font-size='13' fill='#000000'>端口 A（lda 槽，256-bit 读）</text>
+  <text x='517' y='96' font-family='DejaVu Sans Mono, monospace' font-size='11.5' fill='#000000'>vlda.ups  : i8/i16/i32 → Ext → &lt;&lt; s → bm/cm</text>
+  <text x='517' y='114' font-family='Noto Sans CJK SC, sans-serif' font-size='11.5' fill='#000000'>　　　　　　状态：srUPS_of</text>
+  <text x='517' y='140' font-family='DejaVu Sans Mono, monospace' font-size='11.5' fill='#000000'>vlda.conv : bf16 → fp32 → bm（不写溢出标志）</text>
+  <rect x='505' y='175' width='435' height='100' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='517' y='197' font-family='Noto Sans CJK SC, sans-serif' font-size='13' fill='#000000'>端口 B（ldb 槽，256-bit 读）</text>
+  <text x='517' y='221' font-family='DejaVu Sans Mono, monospace' font-size='11.5' fill='#000000'>vldb.unpack : i4→i8、i8→i16 → x</text>
+  <text x='517' y='241' font-family='DejaVu Sans Mono, monospace' font-size='11.5' fill='#000000'>vldb.4x     : 四行子字收集</text>
+  <text x='517' y='261' font-family='DejaVu Sans Mono, monospace' font-size='11.5' fill='#000000'>vldb.sparse/compr : 经 dp 读压缩流 → qx</text>
+  <rect x='505' y='290' width='435' height='120' fill='#FFFFFF' stroke='#000000' stroke-width='1'/>
+  <text x='517' y='312' font-family='Noto Sans CJK SC, sans-serif' font-size='13' fill='#000000'>端口 S（st 槽，256-bit 写）</text>
+  <text x='517' y='336' font-family='DejaVu Sans Mono, monospace' font-size='11.5' fill='#000000'>vst.srs  : bm/cm → &gt;&gt; s → Rnd → Sat → SRAM</text>
+  <text x='517' y='354' font-family='Noto Sans CJK SC, sans-serif' font-size='11.5' fill='#000000'>　　　　　　读 crRnd/crSat，状态：srSRS_of</text>
+  <text x='517' y='380' font-family='DejaVu Sans Mono, monospace' font-size='11.5' fill='#000000'>vst.conv : fp32 → bf16 → SRAM</text>
+  <text x='517' y='398' font-family='Noto Sans CJK SC, sans-serif' font-size='11.5' fill='#000000'>　　　　　　读 crRnd/crF2FMask，状态：srF2FFlags</text>
+</svg>

@@ -1,0 +1,366 @@
+#include "aie2/agu_mem_ops.hpp"
+#include "aie2/alu_ops.hpp"
+#include "aie2/encoding_decode.hpp"
+#include "aie2/matrix_vec_ops.hpp"
+#include "aie2/scalar_pipeline.hpp"
+#include "aie2/shuffle_modes.hpp"
+#include "aie2/sync_stream_ops.hpp"
+
+#include <functional>
+#include <iostream>
+
+namespace {
+using namespace aie2;
+
+void require(bool test, const char* message) {
+    if (!test) {
+        throw std::runtime_error(message);
+    }
+}
+
+void registers_and_memory() {
+    State state;
+    write_element(state.vector.wh(5), 0, uint32_t{123});
+    require(read_element<uint32_t>(state.vector.x(5), 8) == 123, "wh aliases x upper half");
+    require(read_element<uint32_t>(state.vector.y(2), 24) == 123, "x5 aliases y2 upper half");
+    write_element(state.vector.wl(4), 0, uint16_t{0xff12});
+    require(read_element<uint16_t>(state.vector.y(2), 0) == 0xff12, "wl aliases y lower half");
+    write_element(state.vector.qh(2), 0, uint64_t{0xaabbccdd});
+    require(read_element<uint64_t>(state.vector.q[2], 1) == 0xaabbccdd &&
+            read_element<uint64_t>(state.vector.ql(2), 0) == 0, "qh and ql alias their halves of q");
+    write_element(state.accum.am(8, true, true), 1, uint64_t{0x8877665544332211});
+    require(read_element<uint32_t>(state.accum.cm(8), 26) == 0x44332211, "am and cm share bytes");
+    require(read_element<uint64_t>(state.accum.bm(8, true), 5) == 0x8877665544332211,
+            "am and bm share bytes");
+    write_element(state.accum.am(0, false, false), 0, 1.5f);
+    require(read_element<uint32_t>(state.accum.cm(0), 0) == 0x3fc00000, "fp32 accumulator view");
+    store_local(state, 65532, uint32_t{0x11223344});
+    require(load_local<uint32_t>(state, 65532) == 0x11223344, "little-endian SRAM round trip");
+    require(load_local<uint8_t>(state, 65533) == 0x33, "little-endian SRAM byte ordering");
+    require(load_agu<uint16_t>(state, 65535) == 0x1122 &&
+            load_agu<uint32_t>(state, 65535) == 0x11223344, "AGU aligns halfword and word addresses");
+}
+
+void integer_scalar() {
+    const auto overflow = add(0xffffffffu, 1);
+    require(overflow.value == 0 && overflow.carry, "add carry");
+    require(add(0xffffffffu, 2, true).value == 2, "adc carry-in");
+    require(sub(1, 2).value == 0xffffffffu && !sub(1, 2).carry, "sub borrow");
+    require(sub(3, 2, false).value == 0, "subtract with borrow-in");
+    require(abs_scalar(0x80000000u).value == 0x80000000u && abs_scalar(0x80000000u).carry &&
+            !abs_scalar(0).carry, "scalar absolute minimum wraps and carry records the sign");
+    require(clz(0) == 32 && clb(0) == 32 && clb(0xffffffffu) == 32, "leading zero and sign runs");
+    require(extend<8, true>(0x82) == 0xffffff82u && extend<8, false>(0x82) == 130,
+            "signed and unsigned scalar extension");
+    require(select(false, 5, 7) == 7 && mul(0x80000000u, 2) == 0, "select and wrapping multiply");
+    require(lshl(0xffffffffu, -1) == 0x7fffffffu && ashl(0xffffffffu, -1) == 0xffffffffu,
+            "logical and arithmetic signed-count shifts");
+    require(ashl(3, 33) == 6 && lshl(0x80000000u, -32) == 0x80000000u,
+            "shift count magnitude wraps at 32");
+    const auto divided = divs(0x7fffffffu, 0xffffffffu, 0xffffffffu);
+    require(divided.remainder == 0 && divided.quotient == 0xffffffffu, "division step compares unsigned");
+    const auto zero_branch = jnzd(0);
+    require(!zero_branch.taken && zero_branch.counter.value == 0xffffffffu && !zero_branch.counter.carry,
+            "zero JNZD falls through and decrements with borrow");
+    require(jnzd(1).taken && jnzd(1).counter.value == 0 && jnzd(1).counter.carry,
+            "one JNZD branches before decrementing to zero");
+    State state;
+    state.r[4] = 0xffffffffu;
+    state.r[5] = 1;
+    ScalarPipeline pipeline(state);
+    pipeline.issue({{ScalarOpcode::add, 4, 4, 5}, {ScalarOpcode::move, 6, 4}});
+    require(state.r[4] == 0 && state.r[6] == 0xffffffffu && state.status.carry,
+            "parallel move reads before add writes back");
+    store_local(state, 0, uint32_t{100});
+    pipeline.issue({{ScalarOpcode::load32, 4}});
+    for (unsigned i = 0; i < 5; ++i) {
+        pipeline.issue({});
+    }
+    require(state.r[4] == 0, "load destination still contains the old value after six packets");
+    pipeline.issue({{ScalarOpcode::move, 6, 4}});
+    require(state.r[6] == 0 && state.r[4] == 100, "load becomes visible to a move starting seven packets later");
+
+    VectorBytes vector_result{};
+    vector_result[0] = std::byte{42};
+    pipeline.schedule_datapath_write(state.vector.x(0), vector_result, 2);
+    pipeline.issue({{ScalarOpcode::store32, 0, 0, 4}});
+    require(state.vector.x(0)[0] == std::byte{} && load_agu<uint32_t>(state, 0) == 100,
+            "a scalar store retires while the vector writeback is pending");
+    pipeline.issue({});
+    require(state.vector.wl(0)[0] == std::byte{42}, "the vector writeback reaches aliased registers after two packets");
+
+    state.pc = 16;
+    ControlFlow flow(state);
+    flow.retire_packet(16, Branch{BranchKind::call, 128});
+    for (unsigned delay = 0; delay < 4; ++delay) {
+        flow.retire_packet(2);
+    }
+    require(state.pc.value() == 40, "the fourth delay packet retires at the sequential address");
+    flow.retire_packet(8);
+    require(state.lr.value() == 48 && state.pc.value() == 128, "the link follows all five delay packets");
+    flow.retire_packet(4, Branch{BranchKind::return_to_link});
+    for (unsigned delay = 0; delay < 5; ++delay) {
+        flow.retire_packet(4);
+    }
+    require(state.pc.value() == 48, "return uses the saved link after the delay packets");
+}
+
+void agu_steps() {
+    require(step_1d(0, 0xffffffffu).value() == 0xfffff, "negative 20-bit wrap");
+    require(step_1d(0xfffff, 1).value() == 0, "positive 20-bit wrap");
+    require(Word20(0xffffe).signed_value() == -2, "20-bit sign extension");
+    Word20 pointer = 0;
+    Dimension inner{0, 1, uint32_t(-8)};
+    Dimension outer{0, 1, 2};
+    const std::array<uint32_t, 4> trajectory{4, 0xffffc, 0, 2};
+    for (auto expected : trajectory) {
+        pointer = step_3d(pointer, 4, inner, outer);
+        require(pointer.value() == expected, "3D wraps inner and outer counters");
+    }
+    require(inner.count.value() == 0 && outer.count.value() == 0, "3D counters reset");
+    inner = {0, 0, 12};
+    require(step_2d(32, 100, inner).value() == 44, "2D limit zero selects wrap increment");
+
+    std::array<std::byte, 16> compressed{};
+    write_element(std::span(compressed), 0, uint64_t{0x4153});
+    for (uint8_t byte = 1; byte <= 6; ++byte) {
+        compressed[7 + byte] = std::byte(byte);
+    }
+    std::span<const std::byte> input(compressed);
+    const auto sparse = sparse_pop(input, SparseElement::i16);
+    const std::array<int8_t, 8> sparse_prefix{0, 0, 0, 0, 1, 0, 2, 0};
+    require(sparse.overflow && sparse.mask == 0x4153 && input.empty() &&
+            std::ranges::equal(std::span(sparse.data).first<8>(), sparse_prefix),
+            "sparse 16-bit overflow zeros the group and leaves its data for the next group");
+    State state;
+    input = compressed;
+    const auto peeked = sparse_read(state, input, SparseElement::i16, false);
+    require(peeked && peeked->data == sparse.data && input.size() == compressed.size() &&
+            state.status.sparse_overflow, "sparse peek reports overflow and preserves position");
+
+    Word20 read_pointer = 28;
+    store_local(state, 28, 0xffffffffu);
+    store_local(state, 64, 0xffffffffu);
+    store_local(state, 32, 0x12345678u);
+    compression_reset(state, read_pointer);
+    compression_fill(state, read_pointer);
+    const auto first = compression_read(state, read_pointer, true);
+    require(first && read_element<uint32_t>(*first, 0) == 0x12345678 && state.dp.value() == 64 &&
+            !state.status.compression_underflow, "a buffered mask and payload decompress normally");
+    const auto second = compression_read(state, read_pointer, true);
+    require(!second && state.dp.value() == 100 && read_pointer.value() == 156 &&
+            state.status.compression_underflow, "a buffered mask advances DP even on payload underflow");
+}
+
+void vector_arithmetic() {
+    const std::array<int8_t, 3> a{127, -128, -1}, b{1, 1, 2};
+    require(vadd(a, b)[0] == -128 && vsub(a, b)[1] == 127, "vector wrapping lane arithmetic");
+    const auto mask = compare_mask(a, b, std::less<>{});
+    require(mask == 6 && vsel(a, b, mask) == std::array<int8_t, 3>{127, 1, 2}, "vector comparison and select");
+    require(vbcst<int8_t, 3>(-8) == std::array<int8_t, 3>{-8, -8, -8}, "broadcast");
+    const auto [difference, less] = vmaxdiff_lt(a, b);
+    require(difference == std::array<int8_t, 3>{126, 0, 0} && less == 6,
+            "maxdiff returns zero on less-than lanes");
+    VectorBytes left{}, right{};
+    for (unsigned i = 0; i < 64; ++i) {
+        left[i] = std::byte(i);
+        right[i] = std::byte(i + 64);
+    }
+    require(vshuffle(left, right, shuffle_modes[22]) == left, "512-bit low shuffle selects left");
+    require(vshuffle(left, right, shuffle_modes[23]) == right, "512-bit high shuffle selects right");
+    const auto aligned_shift = vshift_align(left, right, 2, 6);
+    require(aligned_shift[0] == std::byte{8} && aligned_shift[57] == std::byte{0} &&
+            aligned_shift[58] == std::byte{64}, "alignment sets the first offset and the shift sets the split");
+    require(bfloat_less(0x8000, 0) && !bfloat_greater_equal(0x8000, 0) &&
+            !bfloat_less(0x7fc0, 0) && !bfloat_greater_equal(0x7fc0, 0),
+            "BF16 comparisons order signed zero and leave NaNs unordered");
+    const auto packed = vpack<4>(std::array<int8_t, 4>{-16, 16, -8, 7}, Saturation::symmetric);
+    require(packed == std::array<uint8_t, 2>{0x79, 0x79} &&
+            vunpack<4, int8_t>(packed) == std::array<int8_t, 4>{-7, 7, -7, 7}, "symmetric four-bit pack and sign extension");
+}
+
+void dynamic_pack_unpack() {
+    State state;
+    const std::array<uint8_t, 32> packed{0x0f, 0xff};
+    store_agu(state, 0, packed);
+    const auto unsigned_nibbles = vunpack_dynamic<4, int8_t>(state, packed);
+    const auto unsigned_bytes = vunpack_dynamic<8, int16_t>(state, packed);
+    require(unsigned_nibbles[0] == 15 && unsigned_bytes[1] == 255,
+            "dynamic VUNPACK zero-extends with crUnpackSign clear");
+    require(vldb_unpack_dynamic<4, int8_t>(state, 0) == unsigned_nibbles &&
+            vldb_unpack_dynamic<8, int16_t>(state, 0) == unsigned_bytes,
+            "dynamic VLDB.UNPACK uses the same zero extension");
+
+    state.control.unpack_sign = true;
+    const auto signed_nibbles = vunpack_dynamic<4, int8_t>(state, packed);
+    const auto signed_bytes = vunpack_dynamic<8, int16_t>(state, packed);
+    require(signed_nibbles[0] == -1 && signed_bytes[1] == -1,
+            "dynamic VUNPACK sign-extends the same bytes with crUnpackSign set");
+    require(vldb_unpack_dynamic<4, int8_t>(state, 0) == signed_nibbles &&
+            vldb_unpack_dynamic<8, int16_t>(state, 0) == signed_bytes,
+            "dynamic VLDB.UNPACK uses the same sign extension");
+
+    state.control.saturation = Saturation::asymmetric;
+    const std::array<uint8_t, 64> lanes8{0x8f, 0x0f};
+    const std::array<uint16_t, 32> lanes16{0xff00, 0x00ff};
+    std::array<uint8_t, 32> packed4{0xff}, packed8{0xff, 0xff};
+    require(vpack_dynamic<4>(state, lanes8) == packed4 && vpack_dynamic<8>(state, lanes16) == packed8,
+            "dynamic VPACK clips to unsigned bounds with crPackSign clear");
+    vst_pack_dynamic<4>(state, 32, lanes8);
+    vst_pack_dynamic<8>(state, 64, lanes16);
+    require(load_agu<std::array<uint8_t, 32>>(state, 32) == packed4 &&
+            load_agu<std::array<uint8_t, 32>>(state, 64) == packed8,
+            "dynamic VST.PACK stores the same unsigned lanes");
+
+    state.control.pack_sign = true;
+    packed4 = {0x78};
+    packed8 = {0x80, 0x7f};
+    require(vpack_dynamic<4>(state, lanes8) == packed4 && vpack_dynamic<8>(state, lanes16) == packed8,
+            "dynamic VPACK interprets the same lane bits as signed before clipping");
+    vst_pack_dynamic<4>(state, 32, lanes8);
+    vst_pack_dynamic<8>(state, 64, lanes16);
+    require(load_agu<std::array<uint8_t, 32>>(state, 32) == packed4 &&
+            load_agu<std::array<uint8_t, 32>>(state, 64) == packed8,
+            "dynamic VST.PACK stores the same signed lanes");
+}
+
+void conversions() {
+    constexpr std::array modes{
+        Rounding::floor, Rounding::ceil, Rounding::towards_zero, Rounding::away_from_zero,
+        Rounding::nearest_negative, Rounding::nearest_positive, Rounding::nearest_zero,
+        Rounding::nearest_away, Rounding::nearest_even, Rounding::nearest_odd,
+    };
+    const std::array negative{-4, -3, -3, -4, -4, -3, -3, -4, -4, -3};
+    const std::array positive{3, 4, 3, 4, 3, 4, 3, 4, 4, 3};
+    for (size_t i = 0; i < modes.size(); ++i) {
+        require(rounded_shift(-14, 2, modes[i]) == negative[i], "negative rounding tie");
+        require(rounded_shift(14, 2, modes[i]) == positive[i], "positive rounding tie");
+    }
+    require(srs<int8_t>(-190, 0, Rounding::floor, Saturation::symmetric) == -127,
+            "symmetric saturation bounds");
+    require(srs<int8_t>(-190, 0, Rounding::floor, Saturation::asymmetric) == -128,
+            "asymmetric saturation bounds");
+    require(srs<int8_t>(-190, 0, Rounding::floor, Saturation::none) == 66, "no saturation wraps");
+    require(ups<int32_t>(int8_t{-2}, 5) == -64 && ups<uint32_t>(uint8_t{254}, 5) == 8128,
+            "UPS signed and unsigned lanes");
+    State state;
+    const std::array<uint16_t, 16> input{0xffff};
+    store_agu(state, 0, input);
+    state.control.ups_sign = true;
+    state.status.ups_overflow = true;
+    const auto signed_load = vlda_ups<int32_t, uint16_t, 16>(state, 0, 1);
+    state.control.ups_sign = false;
+    const auto unsigned_load = vlda_ups<int32_t, uint16_t, 16>(state, 0, 1);
+    require(signed_load[0] == -2 && unsigned_load[0] == 131070 && state.status.ups_overflow,
+            "VLDA.UPS uses dynamic input signedness and preserves sticky overflow");
+    state.control.saturation = Saturation::asymmetric;
+    state.control.srs_sign = false;
+    vst_srs<uint16_t>(state, 32, signed_load, 0);
+    require(load_agu<uint16_t>(state, 32) == 0 && state.status.srs_overflow,
+            "VST.SRS clips negative values for unsigned output and records overflow");
+    state.control.srs_sign = true;
+    vst_srs<uint16_t>(state, 32, signed_load, 0);
+    require(load_agu<uint16_t>(state, 32) == 0xfffe && state.status.srs_overflow,
+            "signed VST.SRS preserves in-range bits and sticky overflow");
+    const auto tiny = fp32_to_bfloat_with_status(1, Rounding::nearest_even);
+    require(tiny.value == 0 && tiny.flags == (fp_zero | fp_tiny), "an FP32 subnormal can round to BF16 zero");
+    const auto huge = fp32_to_bfloat_with_status(0x7f7fffff, Rounding::nearest_even);
+    require(huge.value == 0x7f80 && huge.flags == (fp_inf | fp_huge), "BF16 overflow records two status bits");
+}
+
+void matrix_and_stream() {
+    const auto conf = decode_matrix_config(0xa5123f6d);
+    require(conf.zero_accumulator && conf.a_mode == 2 && conf.b_mode == 1 && conf.variant == 3,
+            "matrix mode field splits");
+    require(conf.signed_x && conf.signed_y && conf.shift16 && conf.sub0 && conf.sub1 && conf.sub2
+            && conf.sub_mask == 0xa512, "matrix dynamic control fields");
+    const std::array<int8_t, 2> left{-2, 4}, right{3, 5};
+    const auto product = matrix_multiply<int32_t, int8_t, int8_t, 1, 2, 1>(left, right);
+    require(product[0] == 14, "signed matrix multiply");
+    require(matrix_multiply<int32_t, int8_t, int8_t, 1, 2, 1>(left, right, product, true)[0] == 0,
+            "signed matrix subtract");
+    const std::array<uint8_t, 32> packed_left{0xff};
+    const std::array<uint8_t, 64> packed_right{1};
+    const auto x = std::as_bytes(std::span(packed_left));
+    const auto y = std::as_bytes(std::span(packed_right));
+    const auto signed_product = matrix_integer_product(decode_matrix_config(0x308), x, y);
+    const auto unsigned_product = matrix_integer_product(decode_matrix_config(0x108), x, y);
+    require(std::get<MatrixAcc32>(signed_product)[0] == -1 && std::get<MatrixAcc32>(unsigned_product)[0] == 255,
+            "packed 4x8x8 matrix dispatch observes the dynamic X signedness bit");
+    std::array<int32_t, 32> first{7}, second{11}, multiplied{13};
+    const auto combined = combine_matrix_acc(multiplied, first, second, decode_matrix_config(1u << 10),
+                                                true, false);
+    require(combined[0] == (7 << 16) + 11 - 13, "matrix shift16 scales the first accumulator");
+    State state;
+    auto& lock = state.locks[2];
+    release(lock, 3);
+    require(acquire_equal(lock, 3) && acquire_at_least(lock, 2) && lock == 1,
+            "lock exact and semaphore acquire");
+    require(!acquire_at_least(lock, 2) && lock == 1, "blocked lock does not change count");
+    release_lock(state, 2, -2);
+    require(lock == 63 && state.lock_underflow == 4, "negative release wraps the lock and records underflow");
+    release_lock(state, 2, 1);
+    require(lock == 0 && state.lock_overflow == 4, "positive release wraps the lock and records overflow");
+    CascadeWord expected{};
+    expected[3] = std::byte{42};
+    cascade_write(state, expected);
+    CascadeWord actual{};
+    require(cascade_read(state, actual) && actual == expected && !cascade_read(state, actual),
+            "cascade round trip and empty queue");
+    require(cascade_write(state, expected) && cascade_write(state, expected) && !cascade_write(state, expected),
+            "two outstanding Cascade words cause backpressure");
+    require(cascade_read(state, actual) && cascade_read(state, actual), "reading drains the Cascade queue");
+    std::ranges::fill(state.accum.cm(0), std::byte{0xff});
+    cascade_write(state, expected);
+    state.control.scd_enable = false;
+    require(cascade_read(state, actual) && actual == CascadeWord{} && state.cascade.size() == 1,
+            "a disabled Cascade read supplies zero and preserves pending data");
+    state.control.scd_enable = true;
+    require(cascade_read_half(state, 0, true) && state.accum.bm(0, true)[3] == std::byte{42} &&
+            state.accum.bm(0, false)[3] == std::byte{0}, "half Cascade reads clear the other accumulator half");
+    require(!stream_write_nb(state, {5, true}, false) && !state.status.ms0 && state.stream.empty(),
+            "a nonblocking write on a backpressured port leaves the queue unchanged");
+    require(stream_write_nb(state, {5, true}, true) && state.status.ms0 && state.stream.front().last,
+            "a successful nonblocking write records success and TLAST");
+    require(packet_header(18, 5, 1, 3) == 0x00235012 &&
+            control_packet_header(0, 3, 2, 29) == 0x9da00000,
+            "stream headers include tile fields and odd parity");
+    require(instruction_event(0) == 33 && instruction_event(1) == 34 &&
+            instruction_event(2) == 68 && instruction_event(3) == 69, "EVENT selectors map to trace event IDs");
+    done(state);
+    require(state.core_done, "DONE sets the completion state");
+}
+
+void encoding_catalog() {
+    require(slot_encodings.size() == 608 && packet_encodings.size() == 78, "complete TableGen counts");
+    constexpr std::array<uint8_t, 16> bytes{
+        0x10, 0xe0, 0x01, 0x28, 0xcb, 0x42, 0x85, 0x32, 0x08, 0x92, 0x0a, 0xca, 0xd1, 0x00, 0x89, 0x25,
+    };
+    const auto packet = decode_packet(bytes);
+    require(packet && packet->format->slot_count == 6, "decode a full packet using little-endian bytes");
+    require(!decode_packet(std::span(bytes).first(15)), "truncated packet reports decode failure");
+    const auto& add_encoding = *std::ranges::find_if(slot_encodings, [](const auto& x) {
+        return x.name == "ADD";
+    });
+    const auto alu = packet->values[3];
+    require(fits_opcode(add_encoding, packet->format->slots[3].slot, alu), "packet contains an ADD payload");
+    require(raw_operand(add_encoding, alu, "mRx") == 3 && raw_operand(add_encoding, alu, "mRx0") == 4 &&
+            raw_operand(add_encoding, alu, "mRy") == 5, "extract the ADD register bits");
+}
+} // namespace
+
+int main() {
+    try {
+        registers_and_memory();
+        integer_scalar();
+        agu_steps();
+        vector_arithmetic();
+        dynamic_pack_unpack();
+        conversions();
+        matrix_and_stream();
+        encoding_catalog();
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

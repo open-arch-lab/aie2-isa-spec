@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="444" viewBox="0 0 900 444">
+<rect x="0" y="0" width="900" height="444" fill="#FFFFFF"/>
+<text x="20" y="28" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="15" fill="#000000">(a) 向量与掩码寄存器（低位在右）</text>
+<text x="20" y="58" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#444444">k = 0..3：x 与 q 拼成 640-bit qx</text>
+<rect x="20" y="68" width="110" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="75.0" y="85" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">q k (128b)</text>
+<rect x="140" y="68" width="160" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="220.0" y="85" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">wh k (256b)</text>
+<rect x="300" y="68" width="160" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="380.0" y="85" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">wl k (256b)</text>
+<text x="470" y="85" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">x k = [wh k, wl k]；qx k = [q k, x k]</text>
+<text x="20" y="120" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#444444">k = 4..11：两个相邻 x 拼成 y（不存在 y0、y1）</text>
+<rect x="20" y="130" width="140" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="90.0" y="147" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">wh 2j+1</text>
+<rect x="160" y="130" width="140" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="230.0" y="147" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">wl 2j+1</text>
+<rect x="300" y="130" width="140" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="370.0" y="147" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">wh 2j</text>
+<rect x="440" y="130" width="140" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="510.0" y="147" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">wl 2j</text>
+<text x="590" y="147" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">y j = [x 2j+1, x 2j]，j = 2..5</text>
+<text x="20" y="186" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="15" fill="#000000">(b) 累加器（k = 0..8）</text>
+<rect x="20" y="200" width="640" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="340.0" y="217" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">cm k (1024b)</text>
+<rect x="20" y="228" width="320" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="180.0" y="245" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">bmh k [1023:512]</text>
+<rect x="340" y="228" width="320" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="500.0" y="245" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">bml k [511:0]</text>
+<rect x="20" y="256" width="160" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="100.0" y="273" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">amhh k</text>
+<rect x="180" y="256" width="160" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="260.0" y="273" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">amhl k</text>
+<rect x="340" y="256" width="160" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="420.0" y="273" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">amlh k</text>
+<rect x="500" y="256" width="160" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="580.0" y="273" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">amll k</text>
+<text x="20" y="296" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="11" fill="#444444">vshuffle、vbcstshfl 的目的字段只能编码 bm0..bm7。</text>
+<text x="20" y="326" text-anchor="start" font-family="Noto Sans CJK SC, sans-serif" font-size="15" fill="#000000">(c) 标量寄存器对与 AGU 描述符</text>
+<rect x="20" y="340" width="160" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="100.0" y="357" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">r 2k+17</text>
+<rect x="180" y="340" width="160" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="260.0" y="357" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">r 2k+16</text>
+<text x="350" y="357" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">l k，k = 0..7（只由 r16..r31 组成）</text>
+<rect x="20" y="372" width="120" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="80.0" y="389" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">dc k</text>
+<rect x="140" y="372" width="120" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="200.0" y="389" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">dj k</text>
+<rect x="260" y="372" width="120" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="320.0" y="389" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">dn k</text>
+<rect x="380" y="372" width="120" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="440.0" y="389" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">m k</text>
+<text x="510" y="389" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">d k（2D，80b）</text>
+<rect x="20" y="404" width="240" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="140.0" y="421" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">d k+4</text>
+<rect x="260" y="404" width="240" height="24" fill="#FFFFFF" stroke="#000000" stroke-width="1"/>
+<text x="380.0" y="421" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">d k</text>
+<text x="510" y="421" text-anchor="start" font-family="DejaVu Sans Mono, monospace" font-size="11" fill="#000000">d k_3d（3D，160b），k = 0..3</text>
+</svg>

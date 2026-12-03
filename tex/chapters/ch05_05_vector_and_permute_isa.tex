@@ -1,0 +1,782 @@
+% Auto-generated from 05_vector_and_permute_isa.md by build_spec.py — DO NOT EDIT BY HAND
+\chapter{向量指令}\label{ch:05_vector_and_permute_isa}
+
+AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isacode{VSHUFFLE} 重排、字节移位 \isacode{VSHIFT}、标量广播/插入/提取和跨寄存器堆搬运 \isacode{VMOV} 都在 22-bit \isacode{mv} 槽执行，多数延迟 2 周期并支持 \isacode{MOV\_\allowbreak{}Bypass} 转发，可与 26-bit \isacode{vec} 槽的矩阵乘累加并行发射。
+
+向量与累加器之间的转换由寄存器级指令完成：\isacode{vunpack}（\isacode{ldb} 槽）、\isacode{vpack}（\isacode{st} 槽），以及 \isacode{vups} / \isacode{vsrs} / \isacode{vsrsm} / \isacode{vconv} / \isacode{vfloor}。
+
+\par\medskip
+
+\section{寄存器搬运}
+
+\isacode{VMOV} 在向量寄存器（\isacode{w/\allowbreak{}x}）、累加器（\isacode{am/\allowbreak{}bm/\allowbreak{}cm}）和稀疏掩码（\isacode{q}）之间同宽搬运（\isacode{mv} 槽，2 周期）；\isacode{VMOV.D} 经 \isacode{vec} 槽累加管线拷贝，延迟 5 周期。
+
+\subsection{槽内逐 bit 二进制编码}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (50.91,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \draw[line width=0.3pt] (29.09,0) -- (29.09,0.8);
+  \draw[line width=0.3pt] (36.36,0) -- (36.36,0.8);
+  \draw[line width=0.3pt] (43.64,0) -- (43.64,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (50.91,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (25.45,3.00) {\isabitlabel{50.11mm}{\footnotesize\ttfamily dst [6:0]}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (58.18,0) -- (58.18,0.8);
+  \draw[line width=0.3pt] (65.45,0) -- (65.45,0.8);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \draw[line width=0.3pt] (87.27,0) -- (87.27,0.8);
+  \draw[line width=0.3pt] (94.55,0) -- (94.55,0.8);
+  \draw[line width=0.3pt] (101.82,0) -- (101.82,0.8);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.91,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (83.64,3.00) {\isabitlabel{64.65mm}{\footnotesize\ttfamily src [8:0]}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily 1110}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 1 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: AIE2\_\allowbreak{}mv\_\allowbreak{}w\_\allowbreak{}inst\_\allowbreak{}mv (256-bit W / AM / Q Move)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (43.64,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \draw[line width=0.3pt] (29.09,0) -- (29.09,0.8);
+  \draw[line width=0.3pt] (36.36,0) -- (36.36,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (43.64,6.0) {\scriptsize 16};
+  \node[inner sep=0pt] at (21.82,3.00) {\isabitlabel{42.84mm}{\footnotesize\ttfamily dst [5:0]}};
+  \draw[line width=0.4pt] (43.64,0) rectangle (50.91,6.0);
+  \node[anchor=south,inner sep=1pt] at (47.27,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (47.27,3.00) {\isabitlabel{6.47mm}{\footnotesize\ttfamily 0}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (58.18,0) -- (58.18,0.8);
+  \draw[line width=0.3pt] (65.45,0) -- (65.45,0.8);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \draw[line width=0.3pt] (87.27,0) -- (87.27,0.8);
+  \draw[line width=0.3pt] (94.55,0) -- (94.55,0.8);
+  \draw[line width=0.3pt] (101.82,0) -- (101.82,0.8);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.91,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (83.64,3.00) {\isabitlabel{64.65mm}{\footnotesize\ttfamily src [8:0]}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily 1101}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 1 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: AIE2\_\allowbreak{}mv\_\allowbreak{}x\_\allowbreak{}inst\_\allowbreak{}mv (512-bit X / BM Move)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (29.09,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (29.09,6.0) {\scriptsize 18};
+  \node[inner sep=0pt] at (14.55,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily dst [3:0]}};
+  \draw[line width=0.4pt] (29.09,0) rectangle (50.91,6.0);
+  \draw[line width=0.3pt] (36.36,0) -- (36.36,0.8);
+  \draw[line width=0.3pt] (43.64,0) -- (43.64,0.8);
+  \node[anchor=south west,inner sep=1pt] at (29.09,6.0) {\scriptsize 17};
+  \node[anchor=south east,inner sep=1pt] at (50.91,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (40.00,3.00) {\isabitlabel{21.02mm}{\footnotesize\ttfamily 001}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (80.00,6.0);
+  \draw[line width=0.3pt] (58.18,0) -- (58.18,0.8);
+  \draw[line width=0.3pt] (65.45,0) -- (65.45,0.8);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.91,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (80.00,6.0) {\scriptsize 11};
+  \node[inner sep=0pt] at (65.45,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily src[3:0]}};
+  \draw[line width=0.4pt] (80.00,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (87.27,0) -- (87.27,0.8);
+  \draw[line width=0.3pt] (94.55,0) -- (94.55,0.8);
+  \draw[line width=0.3pt] (101.82,0) -- (101.82,0.8);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (80.00,6.0) {\scriptsize 10};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (98.18,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily xxxxx}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily 1101}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 1 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: AIE2\_\allowbreak{}mv\_\allowbreak{}cm\_\allowbreak{}inst\_\allowbreak{}mv (1024-bit CM Move)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (30.77,6.0);
+  \draw[line width=0.3pt] (6.15,0) -- (6.15,0.8);
+  \draw[line width=0.3pt] (12.31,0) -- (12.31,0.8);
+  \draw[line width=0.3pt] (18.46,0) -- (18.46,0.8);
+  \draw[line width=0.3pt] (24.62,0) -- (24.62,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 25};
+  \node[anchor=south east,inner sep=1pt] at (30.77,6.0) {\scriptsize 21};
+  \node[inner sep=0pt] at (15.38,3.00) {\isabitlabel{29.97mm}{\footnotesize\ttfamily xxxxx}};
+  \draw[line width=0.4pt] (30.77,0) rectangle (55.38,6.0);
+  \draw[line width=0.3pt] (36.92,0) -- (36.92,0.8);
+  \draw[line width=0.3pt] (43.08,0) -- (43.08,0.8);
+  \draw[line width=0.3pt] (49.23,0) -- (49.23,0.8);
+  \node[anchor=south west,inner sep=1pt] at (30.77,6.0) {\scriptsize 20};
+  \node[anchor=south east,inner sep=1pt] at (55.38,6.0) {\scriptsize 17};
+  \node[inner sep=0pt] at (43.08,3.00) {\isabitlabel{23.82mm}{\scriptsize\ttfamily csrc[3:0]}};
+  \draw[line width=0.4pt] (55.38,0) rectangle (61.54,6.0);
+  \node[anchor=south,inner sep=1pt] at (58.46,6.0) {\scriptsize 16};
+  \node[inner sep=0pt] at (58.46,3.00) {\isabitlabel{5.35mm}{\footnotesize\ttfamily 0}};
+  \draw[line width=0.4pt] (61.54,0) rectangle (86.15,6.0);
+  \draw[line width=0.3pt] (67.69,0) -- (67.69,0.8);
+  \draw[line width=0.3pt] (73.85,0) -- (73.85,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (61.54,6.0) {\scriptsize 15};
+  \node[anchor=south east,inner sep=1pt] at (86.15,6.0) {\scriptsize 12};
+  \node[inner sep=0pt] at (73.85,3.00) {\isabitlabel{23.82mm}{\footnotesize\ttfamily 1111}};
+  \draw[line width=0.4pt] (86.15,0) rectangle (110.77,6.0);
+  \draw[line width=0.3pt] (92.31,0) -- (92.31,0.8);
+  \draw[line width=0.3pt] (98.46,0) -- (98.46,0.8);
+  \draw[line width=0.3pt] (104.62,0) -- (104.62,0.8);
+  \node[anchor=south west,inner sep=1pt] at (86.15,6.0) {\scriptsize 11};
+  \node[anchor=south east,inner sep=1pt] at (110.77,6.0) {\scriptsize 8};
+  \node[inner sep=0pt] at (98.46,3.00) {\isabitlabel{23.82mm}{\footnotesize\ttfamily 0000}};
+  \draw[line width=0.4pt] (110.77,0) rectangle (135.38,6.0);
+  \draw[line width=0.3pt] (116.92,0) -- (116.92,0.8);
+  \draw[line width=0.3pt] (123.08,0) -- (123.08,0.8);
+  \draw[line width=0.3pt] (129.23,0) -- (129.23,0.8);
+  \node[anchor=south west,inner sep=1pt] at (110.77,6.0) {\scriptsize 7};
+  \node[anchor=south east,inner sep=1pt] at (135.38,6.0) {\scriptsize 4};
+  \node[inner sep=0pt] at (123.08,3.00) {\isabitlabel{23.82mm}{\scriptsize\ttfamily cdst[3:0]}};
+  \draw[line width=0.4pt] (135.38,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (141.54,0) -- (141.54,0.8);
+  \draw[line width=0.3pt] (147.69,0) -- (147.69,0.8);
+  \draw[line width=0.3pt] (153.85,0) -- (153.85,0.8);
+  \node[anchor=south west,inner sep=1pt] at (135.38,6.0) {\scriptsize 3};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (147.69,3.00) {\isabitlabel{23.82mm}{\footnotesize\ttfamily 0000}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: vec (26-bit) | Format: AIE2\_\allowbreak{}vmov\_\allowbreak{}inst\_\allowbreak{}vec (VMOV.D Delayed 5-Cycle CM Move)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\subsection{\isacode{OP\_\allowbreak{}mMvAMWQ}（256b）与 \isacode{OP\_\allowbreak{}mMvBMX}（512b）多态寄存器子编码表}
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{24.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{39.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.1mm}@{}}
+\toprule
+{\sffamily 粒度变体} & {\sffamily 目的字段编码（\isacode{dst}）} & {\sffamily 源字段编码（\isacode{src}）} & {\sffamily 延迟} & {\sffamily 合法传输方向与说明} \\
+\midrule
+\endhead
+\isacode{vmov} (256b: \isacode{am*}) & \isacode{\{\allowbreak{}am\_\allowbreak{}enc[5:0],\allowbreak{} 1'b1\}} (\isacode{7b}) & \isacode{\{\allowbreak{}am\_\allowbreak{}enc[5:0],\allowbreak{} 3'b001\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{am \ensuremath{\leftrightarrow} am}, \isacode{am \ensuremath{\leftrightarrow} wl/\allowbreak{}wh} \\
+\isacode{vmov} (256b: \isacode{wl/\allowbreak{}wh}) & \isacode{\{\allowbreak{}wh\_\allowbreak{}flag,\allowbreak{} odd\_\allowbreak{}flag,\allowbreak{} idx3[2:0],\allowbreak{} 2'b00\}} (\isacode{7b}) & \isacode{\{\allowbreak{}4'b1100,\allowbreak{} wh\_\allowbreak{}flag,\allowbreak{} odd\_\allowbreak{}flag,\allowbreak{} idx3[2:0]\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{w \ensuremath{\leftrightarrow} w}, \isacode{w \ensuremath{\leftrightarrow} am}, \isacode{w \ensuremath{\leftrightarrow} q}（\isacode{q} 占低 128b） \\
+\isacode{vmov} (128b: \isacode{q0..3}) & \isacode{\{\allowbreak{}q[1:0],\allowbreak{} 5'b00010\}} (\isacode{7b}) & \isacode{\{\allowbreak{}3'b111,\allowbreak{} q[1:0],\allowbreak{} 4'b0000\}} (\isacode{9b}) & 2 拍 & 在 128b \isacode{q} 与 256b \isacode{wl/\allowbreak{}wh} 低半区间搬运 \\
+\isacode{vmov} (512b: \isacode{bm*}) & \isacode{\{\allowbreak{}bm\_\allowbreak{}enc[4:0],\allowbreak{} 1'b1\}} (\isacode{6b}) & \isacode{\{\allowbreak{}bm\_\allowbreak{}enc[4:0],\allowbreak{} 4'b0000\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{bm \ensuremath{\leftrightarrow} bm}, \isacode{bm \ensuremath{\leftrightarrow} x}（\isacode{SCD/\allowbreak{}MCD} 复用此 6b 目的编码） \\
+\isacode{vmov} (512b: \isacode{x0..11}) & \isacode{\{\allowbreak{}x[3:0],\allowbreak{} 2'b00\}} (\isacode{6b}) & \isacode{\{\allowbreak{}5'b11000,\allowbreak{} x[3:0]\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{x \ensuremath{\leftrightarrow} x}, \isacode{x \ensuremath{\leftrightarrow} bm} \\
+\isacode{vmov} (1024b: \isacode{cm0..8}) & \isacode{cm[3:0]} (\isacode{4b}) & \isacode{cm[3:0]} (\isacode{4b}) & 2 拍 & \isacode{mv} 槽全宽 1024-bit 累加器拷贝 \\
+\isacode{vmov.d \$cdst,\allowbreak{} \$csrc} & \isacode{cdst[3:0]} (\isacode{cm0..8}) & \isacode{csrc[3:0]} (\isacode{cm0..8}) & 5 拍 & \isacode{vec} 槽执行，\isacode{E3} 读 \isacode{csrc}，\isacode{E5} 写回 \isacode{cdst} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\par\medskip
+
+\section{向量算术、逻辑与比较}
+
+本组指令作用于 512-bit 向量寄存器 \isacode{x0..x11}（4-bit 编码），元素粒度由 \isacode{sz[1:0]} 指定：\isacode{00} = 64×8-bit，\isacode{01} = 32×16-bit（或 32×\isacode{bf16}），\isacode{10} = 16×32-bit。比较掩码 \isacode{\$cmp}：64 通道（8-bit）写入 64-bit 寄存器对 \isacode{l0..l7}（3-bit \isacode{cmp} 编码）；32/16 通道（16-bit / 32-bit / \isacode{bf16}）写入 \isacode{r16..r23}（3-bit \isacode{cmp = reg - 16}）。
+
+\subsection{槽内逐 bit 二进制编码（统一 22-bit 1D SIMD 模板族）}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (29.09,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (29.09,6.0) {\scriptsize 18};
+  \node[inner sep=0pt] at (14.55,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily d /\allowbreak{} xxxx}};
+  \draw[line width=0.4pt] (29.09,0) rectangle (50.91,6.0);
+  \draw[line width=0.3pt] (36.36,0) -- (36.36,0.8);
+  \draw[line width=0.3pt] (43.64,0) -- (43.64,0.8);
+  \node[anchor=south west,inner sep=1pt] at (29.09,6.0) {\scriptsize 17};
+  \node[anchor=south east,inner sep=1pt] at (50.91,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (40.00,3.00) {\isabitlabel{21.02mm}{\scriptsize\ttfamily cmp/\allowbreak{}sel}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (87.27,6.0);
+  \draw[line width=0.3pt] (58.18,0) -- (58.18,0.8);
+  \draw[line width=0.3pt] (65.45,0) -- (65.45,0.8);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.91,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (87.27,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (69.09,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily op [4:0]}};
+  \draw[line width=0.4pt] (87.27,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (94.55,0) -- (94.55,0.8);
+  \draw[line width=0.3pt] (101.82,0) -- (101.82,0.8);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (87.27,6.0) {\scriptsize 9};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (101.82,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily s1 [3:0]}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily s2 [3:0]}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\scriptsize\ttfamily sz[1:0]}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: vec\_\allowbreak{}add / vec\_\allowbreak{}add\_\allowbreak{}select / vec\_\allowbreak{}sub\_\allowbreak{}min\_\allowbreak{}max / vec\_\allowbreak{}compare}\par
+\end{minipage}\par\vspace{0.4em}
+
+\begin{isanote}{说明}
+该模板覆盖全部 1D SIMD 算术与比较指令：\isacode{vadd}/\isacode{vsub} 固定 \isacode{[17:15] = 000}；\isacode{vband}/\isacode{vbor} 固定 \isacode{sz = 10}；单源指令（\isacode{vabs\_\allowbreak{}gtz}/\isacode{vneg\_\allowbreak{}gtz}/\isacode{vbneg\_\allowbreak{}ltz}）的 \isacode{s1} 字段为 \isacode{xxxx}，操作数放在低位字段；纯比较（\isacode{vlt}/\isacode{vge}/\isacode{veqz}）的 \isacode{d} 字段为 \isacode{xxxx}。
+\end{isanote}
+
+\subsection{1D SIMD 算术、比较与选择指令总表（延迟均为 2 周期）}
+
+带 \isacode{.d8 /\allowbreak{} .d16 /\allowbreak{} .d32} 后缀的指令在 \isacode{E1} 读取 \isacode{crVaddSign}（\isacode{1}=有符号，\isacode{0}=无符号）；带 \isacode{.s8 /\allowbreak{} .s16 /\allowbreak{} .s32} 后缀的指令按二补数有符号执行。
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{24.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{44.6mm}@{}}
+\toprule
+{\sffamily 助记符家族} & {\sffamily \isacode{[17:15]} 字段} & {\sffamily \isacode{op[4:0]}} & {\sffamily \isacode{sz[1:0]}} & {\sffamily 逐通道确定性行为（\isacode{i = 0 .. Lanes-1}）} \\
+\midrule
+\endhead
+\isacode{vadd.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{000} & \isacode{00000} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = (s1[i] + s2[i]) mod 2\textasciicircum{}W} \\
+\isacode{vsub.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{000} & \isacode{00010} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = (s1[i] - s2[i]) mod 2\textasciicircum{}W} \\
+\isacode{vsel.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$sel} & \isacode{sel[2:0]} (\isacode{l}/\isacode{r16..23}) & \isacode{00100} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = ( mask\_\allowbreak{}bit(sel,\allowbreak{} i) == 0 ) ? s1[i] : s2[i]} \\
+\isacode{vaddsub.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$sel} & \isacode{sel[2:0]} (\isacode{l}/\isacode{r16..23}) & \isacode{00101} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & 按 \isacode{sel} 第 \isacode{i} 位逐通道选择 \isacode{s1[i] + s2[i]} 或 \isacode{s1[i] - s2[i]} \\
+\isacode{vabs\_\allowbreak{}gtz.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1} & \isacode{cmp[2:0]} (\isacode{s1}在\isacode{[5:2]}) & \isacode{00110(d)/\allowbreak{}00111(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = abs(s1[i])}；\isacode{cmp[i] = (s1[i] > 0)} \\
+\isacode{vmaxdiff\_\allowbreak{}lt.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{01000(d)/\allowbreak{}01001(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = max(s1[i] - s2[i],\allowbreak{} 0)}（ReLU 差值）；\isacode{cmp[i] = (s1[i] < s2[i])} \\
+\isacode{vsub\_\allowbreak{}lt.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{01010(d)/\allowbreak{}01011(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = s1[i] - s2[i]}；\isacode{cmp[i] = (s1[i] < s2[i])} \\
+\isacode{vsub\_\allowbreak{}ge.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{01100(d)/\allowbreak{}01101(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = s1[i] - s2[i]}；\isacode{cmp[i] = (s1[i] >= s2[i])} \\
+\isacode{vbneg\_\allowbreak{}ltz.s\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1} & \isacode{cmp[2:0]} (\isacode{s1}在\isacode{[5:2]}) & \isacode{01110} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = \textasciitilde{}s1[i]}（按位取反）；\isacode{cmp[i] = (SInt(s1[i]) < 0)} \\
+\isacode{veqz.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$cmp,\allowbreak{} \$s2} & \isacode{cmp[2:0]} (\isacode{d,\allowbreak{}s1=xxxx}) & \isacode{01111} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{cmp[i] = (s2[i] == 0)} \\
+\isacode{vmin\_\allowbreak{}ge.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{10000(d)/\allowbreak{}10001(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = min(s1[i],\allowbreak{} s2[i])}；\isacode{cmp[i] = (s1[i] >= s2[i])} \\
+\isacode{vmin\_\allowbreak{}ge.bf16 \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} (\isacode{r16..23}) & \isacode{10010} & \isacode{01} & 32 通道 \isacode{bf16} 浮点最小值与 \isacode{>=} 比较掩码 \\
+\isacode{vband \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} / \isacode{vbor \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{xxx} & \isacode{10011} / \isacode{10111} & \isacode{10} & 512-bit 全宽按位与 \isacode{s1 \& s2} / 按位或 \isacode{s1 |\allowbreak{} s2} \\
+\isacode{vmax\_\allowbreak{}lt.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{10100(d)/\allowbreak{}10101(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = max(s1[i],\allowbreak{} s2[i])}；\isacode{cmp[i] = (s1[i] < s2[i])} \\
+\isacode{vmax\_\allowbreak{}lt.bf16 \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} (\isacode{r16..23}) & \isacode{10110} & \isacode{01} & 32 通道 \isacode{bf16} 浮点最大值与 \isacode{<} 比较掩码 \\
+\isacode{vneg\_\allowbreak{}gtz\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1} & \isacode{cmp[2:0]} (\isacode{s1}在\isacode{[5:2]}) & \isacode{11011} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = -s1[i]}；\isacode{cmp[i] = (SInt(s1[i]) > 0)} \\
+\isacode{vlt.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\}} / \isacode{vlt.bf16} & \isacode{cmp[2:0]} (\isacode{d=xxxx}) & \isacode{11000(d)/\allowbreak{}11001(s)/\allowbreak{}11010(bf)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & 纯小于比较：\isacode{cmp[i] = (s1[i] < s2[i])} \\
+\isacode{vge.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\}} / \isacode{vge.bf16} & \isacode{cmp[2:0]} (\isacode{d=xxxx}) & \isacode{11100(d)/\allowbreak{}11101(s)/\allowbreak{}11110(bf)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & 纯大于等于比较：\isacode{cmp[i] = (s1[i] >= s2[i])} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\par\medskip
+
+\section{重排、移位与广播}
+
+\subsection{槽内逐 bit 二进制编码}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (36.36,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \draw[line width=0.3pt] (29.09,0) -- (29.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (36.36,6.0) {\scriptsize 17};
+  \node[inner sep=0pt] at (18.18,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily dst [4:0]}};
+  \draw[line width=0.4pt] (36.36,0) rectangle (50.91,6.0);
+  \draw[line width=0.3pt] (43.64,0) -- (43.64,0.8);
+  \node[anchor=south west,inner sep=1pt] at (36.36,6.0) {\scriptsize 16};
+  \node[anchor=south east,inner sep=1pt] at (50.91,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (43.64,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 0 0}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (87.27,6.0);
+  \draw[line width=0.3pt] (58.18,0) -- (58.18,0.8);
+  \draw[line width=0.3pt] (65.45,0) -- (65.45,0.8);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.91,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (87.27,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (69.09,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily mod [4:0]}};
+  \draw[line width=0.4pt] (87.27,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (94.55,0) -- (94.55,0.8);
+  \draw[line width=0.3pt] (101.82,0) -- (101.82,0.8);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (87.27,6.0) {\scriptsize 9};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (101.82,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily s1 [3:0]}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily s2 [3:0]}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 1 1}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: AIE2\_\allowbreak{}vec\_\allowbreak{}shuffle\_\allowbreak{}inst\_\allowbreak{}mv (VSHUFFLE)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (29.09,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (29.09,6.0) {\scriptsize 18};
+  \node[inner sep=0pt] at (14.55,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily d [3:0]}};
+  \draw[line width=0.4pt] (29.09,0) rectangle (50.91,6.0);
+  \draw[line width=0.3pt] (36.36,0) -- (36.36,0.8);
+  \draw[line width=0.3pt] (43.64,0) -- (43.64,0.8);
+  \node[anchor=south west,inner sep=1pt] at (29.09,6.0) {\scriptsize 17};
+  \node[anchor=south east,inner sep=1pt] at (50.91,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (40.00,3.00) {\isabitlabel{21.02mm}{\scriptsize\ttfamily 010/\allowbreak{}pre,\allowbreak{}1}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (87.27,6.0);
+  \draw[line width=0.3pt] (58.18,0) -- (58.18,0.8);
+  \draw[line width=0.3pt] (65.45,0) -- (65.45,0.8);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.91,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (87.27,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (69.09,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily shift [4:0]}};
+  \draw[line width=0.4pt] (87.27,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (94.55,0) -- (94.55,0.8);
+  \draw[line width=0.3pt] (101.82,0) -- (101.82,0.8);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (87.27,6.0) {\scriptsize 9};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (101.82,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily s1 [3:0]}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily s2 [3:0]}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 1 1}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: VSHIFT (mid=010) \& VSHIFT.ALIGN (mid=\{pre[1:0],1\})}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (29.09,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (29.09,6.0) {\scriptsize 18};
+  \node[inner sep=0pt] at (14.55,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily dst4/\allowbreak{}hi4}};
+  \draw[line width=0.4pt] (29.09,0) rectangle (43.64,6.0);
+  \draw[line width=0.3pt] (36.36,0) -- (36.36,0.8);
+  \node[anchor=south west,inner sep=1pt] at (29.09,6.0) {\scriptsize 17};
+  \node[anchor=south east,inner sep=1pt] at (43.64,6.0) {\scriptsize 16};
+  \node[inner sep=0pt] at (36.36,3.00) {\isabitlabel{13.75mm}{\scriptsize\ttfamily sz[1:0]}};
+  \draw[line width=0.4pt] (43.64,0) rectangle (50.91,6.0);
+  \node[anchor=south,inner sep=1pt] at (47.27,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (47.27,3.00) {\isabitlabel{6.47mm}{\scriptsize\ttfamily 0/\allowbreak{}x}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (87.27,6.0);
+  \draw[line width=0.3pt] (58.18,0) -- (58.18,0.8);
+  \draw[line width=0.3pt] (65.45,0) -- (65.45,0.8);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.91,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (87.27,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (69.09,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily s0\_\allowbreak{}or\_\allowbreak{}idx5}};
+  \draw[line width=0.4pt] (87.27,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (94.55,0) -- (94.55,0.8);
+  \draw[line width=0.3pt] (101.82,0) -- (101.82,0.8);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (87.27,6.0) {\scriptsize 9};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (101.82,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily s1\_\allowbreak{}or\_\allowbreak{}ctl}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily sub\_\allowbreak{}opc}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\scriptsize\ttfamily 01/\allowbreak{}11}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: VBCST / VBCSTSHFL / VINSERT / VEXTBCST / VEXTRACT / VPUSH}\par
+\end{minipage}\par\vspace{0.4em}
+
+各标量—向量交互指令的位拼接如下。
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{52.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{59.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.0mm}@{}}
+\toprule
+{\sffamily 助记符家族} & {\sffamily 完整 22-bit 位串 \isacode{\{\allowbreak{}mv[21:0]\}}（\isacode{sz}: \isacode{00=8b,\allowbreak{} 01=16b,\allowbreak{} 10=32b,\allowbreak{} 11=64b}）} & {\sffamily 关键操作数与隐式寄存器} & {\sffamily 延迟} \\
+\midrule
+\endhead
+\isacode{vshuffle \$dst,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$mod} & \isacode{\{\allowbreak{}dst[4:0],\allowbreak{} 2'b00,\allowbreak{} mod[4:0],\allowbreak{} s1[3:0],\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & \isacode{\$dst \ensuremath{\in} x0..11} (\isacode{\{\allowbreak{}x,\allowbreak{}0\}}) 或 \isacode{bm0..7} (\isacode{\{\allowbreak{}hilo,\allowbreak{}k[2:0],\allowbreak{}1\}}); \isacode{\$mod \ensuremath{\in} eR} 取低 6 位（\isacode{0..47} 有效；XDNA1 实测保留码 \isacode{48..63} 返回 \isacode{dst[7:0]=s1[7:0],\allowbreak{} dst[511:8]=0}） & 2 拍 \\
+\isacode{vshift \$d,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$shift} & \isacode{\{\allowbreak{}d[3:0],\allowbreak{} 3'b010,\allowbreak{} shift[4:0],\allowbreak{} s1[3:0],\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & \isacode{\$shift \ensuremath{\in} eR}（按字节从 \isacode{\{\allowbreak{}s2,\allowbreak{} s1\}} 1024b 拼接窗口右移截取 64B） & 2 拍 \\
+\isacode{vshift.align \$d,\allowbreak{} \$s1,\allowbreak{} \$pre,\allowbreak{} \$s2,\allowbreak{} \$shift} & \isacode{\{\allowbreak{}d[3:0],\allowbreak{} pre[1:0],\allowbreak{} 1'b1,\allowbreak{} shift[4:0],\allowbreak{} s1[3:0],\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & \isacode{\$pre \ensuremath{\in} s0..s3} 取低 3 位：\isacode{1..4} 使低输入从字节 \isacode{4/\allowbreak{}8/\allowbreak{}16/\allowbreak{}32} 起始，\isacode{0/\allowbreak{}5/\allowbreak{}6/\allowbreak{}7} 同普通 \isacode{vshift} & 2 拍 \\
+\isacode{vbcst.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s0} & \isacode{\{\allowbreak{}dst[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'b0,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} 1'bx,\allowbreak{} 1'b0,\allowbreak{} 2'bxx,\allowbreak{} 4'b1111,\allowbreak{} 2'b01\}} & \isacode{8/\allowbreak{}16/\allowbreak{}32b}: \isacode{s0\_\allowbreak{}enc=r[4:0]}; \isacode{64b}: \isacode{s0\_\allowbreak{}enc=\{\allowbreak{}l[2:0],\allowbreak{}2'bxx\}} \ensuremath{\rightarrow} 广播填满 512b \isacode{\$dst} & 2 拍 \\
+\isacode{vbcstshfl.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s0,\allowbreak{} r29} & \isacode{\{\allowbreak{}dst[4:1],\allowbreak{} sz[1:0],\allowbreak{} 1'b0,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} dst[0],\allowbreak{} 1'b1,\allowbreak{} 2'bxx,\allowbreak{} 4'b1111,\allowbreak{} 2'b01\}} & 广播 \isacode{\$s0} 并按隐式 \isacode{r29} 指定的混洗模式一步重排写入 \isacode{x0..11}/\isacode{bm0..7} & 2 拍 \\
+\isacode{vextbcst.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$src,\allowbreak{} \$idx} & \isacode{\{\allowbreak{}dst[3:0],\allowbreak{} sz[1:0],\allowbreak{} is\_\allowbreak{}imm,\allowbreak{} idx[4:0],\allowbreak{} src[3:0],\allowbreak{} 4'b1110,\allowbreak{} 2'b01\}} & \isacode{is\_\allowbreak{}imm=0} 时 \isacode{idx} 为 \isacode{r0..31}；\isacode{is\_\allowbreak{}imm=1} 时 \isacode{idx} 为 \isacode{imm5 (0..31)} & 2 拍 \\
+\isacode{vinsert.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s1,\allowbreak{} r29,\allowbreak{} \$s0} & \isacode{\{\allowbreak{}dst[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'bx,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} s1[3:0],\allowbreak{} 4'b1100,\allowbreak{} 2'b01\}} & 复制 \isacode{\$s1} 并将隐式 \isacode{r29} 索引通道替换为标量 \isacode{\$s0} & 2 拍 \\
+\isacode{vextract.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s1,\allowbreak{} \$idx} & \isacode{\{\allowbreak{}dst\_\allowbreak{}enc[6:0],\allowbreak{} sz[1:0],\allowbreak{} sign,\allowbreak{} idx2[1:0],\allowbreak{} s1[3:0],\allowbreak{} 4'b1101,\allowbreak{} 2'b01\}} & \isacode{\$idx \ensuremath{\in} r16..19} (\isacode{idx2=reg-16})；\isacode{8..32b} 写 \isacode{OP\_\allowbreak{}mMvSclDst}，\isacode{64b} 写 \isacode{l0..7} (\isacode{\{\allowbreak{}l,\allowbreak{}xxxx\}}) & 2 拍 \\
+\isacode{vpush.lo.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{\{\allowbreak{}d[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'bx,\allowbreak{} s1\_\allowbreak{}enc[4:0],\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & 向量 \isacode{\$s2} 整体向高通道左移 1 格，最低通道 \isacode{lane 0} 压入标量 \isacode{\$s1} & 2 拍 \\
+\isacode{vpush.hi.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{\{\allowbreak{}d[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'b1,\allowbreak{} s2\_\allowbreak{}enc[4:0],\allowbreak{} s1[3:0],\allowbreak{} 4'b1111,\allowbreak{} 2'b01\}} & 向量 \isacode{\$s1} 整体向低通道右移 1 格，最高通道 \isacode{lane N-1} 压入标量 \isacode{\$s2} & 2 拍 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{\isacode{VSHUFFLE} 全部 48 种硬件矩阵转置与奇偶交织模式总表}
+
+\isacode{vshuffle \$dst,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$mod} 取 \isacode{\$mod} 低 6 位作模式号（有效值 \isacode{0 .. 47}），对 1024-bit 输入 \isacode{\{\allowbreak{}s2,\allowbreak{} s1\}} 做单周期置换，输出 512-bit \isacode{\$dst}。\isacode{T<W>\_\allowbreak{}<R>x<C>[\_\allowbreak{}lo|\allowbreak{}\_\allowbreak{}hi]} 表示以 \isacode{W}-bit 为元素，把输入看作 \isacode{R} 行 × \isacode{C} 列矩阵并转置为 \isacode{C} 行 × \isacode{R} 列；输入为 1024b 时 \isacode{\_\allowbreak{}lo}/\isacode{\_\allowbreak{}hi} 分别输出结果的低/高 512b，不带后缀的模式在每个 512b 块内独立转置。
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{11.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{31.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{36.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{54.6mm}@{}}
+\toprule
+{\sffamily 模式编号} & {\sffamily 模式名} & {\sffamily 等价交织/解交织别名} & {\sffamily 元素位宽 \isacode{W}} & {\sffamily 子矩阵转置形状 (\isacode{R × C \ensuremath{\rightarrow} C × R}) 与典型算法用途} \\
+\midrule
+\endhead
+\isacode{0,\allowbreak{} 1} & \isacode{T8\_\allowbreak{}64x2\_\allowbreak{}lo}, \isacode{T8\_\allowbreak{}64x2\_\allowbreak{}hi} & \isacode{DINTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}8o16} & 8-bit & \isacode{64×2} 解交织：分别抽取出 \isacode{\{\allowbreak{}s2,\allowbreak{}s1\}} 中全部偶数号(\isacode{lo}) / 奇数号(\isacode{hi}) 字节 \\
+\isacode{2,\allowbreak{} 3} & \isacode{T16\_\allowbreak{}32x2\_\allowbreak{}lo}, \isacode{T16\_\allowbreak{}32x2\_\allowbreak{}hi} & \isacode{DINTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}16o32} & 16-bit & \isacode{32×2} 解交织：分离复数 \isacode{cint16} 实部与虚部，或 16b 奇偶通道抽取 \\
+\isacode{4,\allowbreak{} 5} & \isacode{T32\_\allowbreak{}16x2\_\allowbreak{}lo}, \isacode{T32\_\allowbreak{}16x2\_\allowbreak{}hi} & \isacode{DINTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}32o64} & 32-bit & \isacode{16×2} 解交织：分离复数 \isacode{cint32}/\isacode{cfloat} 实部与虚部 \\
+\isacode{6,\allowbreak{} 7} & \isacode{T64\_\allowbreak{}8x2\_\allowbreak{}lo}, \isacode{T64\_\allowbreak{}8x2\_\allowbreak{}hi} & \isacode{DINTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}64o128} & 64-bit & \isacode{8×2} 64-bit 双字奇偶解交织 \\
+\isacode{8,\allowbreak{} 9} & \isacode{T128\_\allowbreak{}4x2\_\allowbreak{}lo}, \isacode{T128\_\allowbreak{}4x2\_\allowbreak{}hi} & \isacode{DINTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}128o256} & 128-bit & \isacode{4×2} 128-bit 四字奇偶解交织 \\
+\isacode{10,\allowbreak{} 11} & \isacode{T256\_\allowbreak{}2x2\_\allowbreak{}lo}, \isacode{T256\_\allowbreak{}2x2\_\allowbreak{}hi} & \isacode{INTLV /\allowbreak{} DINTLV\_\allowbreak{}256o512} & 256-bit & 拼接 \isacode{\{\allowbreak{}s2[255:0],\allowbreak{} s1[255:0]\}} (\isacode{lo}) 或 \isacode{\{\allowbreak{}s2[511:256],\allowbreak{} s1[511:256]\}} (\isacode{hi}) \\
+\isacode{12,\allowbreak{} 13} & \isacode{T128\_\allowbreak{}2x4\_\allowbreak{}lo}, \isacode{T128\_\allowbreak{}2x4\_\allowbreak{}hi} & \isacode{INTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}128o256} & 128-bit & 两路向量按 128-bit 粒度拉链交织（Interleave） \\
+\isacode{14,\allowbreak{} 15} & \isacode{T64\_\allowbreak{}2x8\_\allowbreak{}lo}, \isacode{T64\_\allowbreak{}2x8\_\allowbreak{}hi} & \isacode{INTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}64o128} & 64-bit & 两路向量按 64-bit 粒度拉链交织 \\
+\isacode{16,\allowbreak{} 17} & \isacode{T32\_\allowbreak{}2x16\_\allowbreak{}lo}, \isacode{T32\_\allowbreak{}2x16\_\allowbreak{}hi} & \isacode{INTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}32o64} & 32-bit & 两路向量按 32-bit 粒度拉链交织（合成实虚交错复数向量） \\
+\isacode{18,\allowbreak{} 19} & \isacode{T16\_\allowbreak{}2x32\_\allowbreak{}lo}, \isacode{T16\_\allowbreak{}2x32\_\allowbreak{}hi} & \isacode{INTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}16o32} & 16-bit & 两路向量按 16-bit 粒度拉链交织 \\
+\isacode{20,\allowbreak{} 21} & \isacode{T8\_\allowbreak{}2x64\_\allowbreak{}lo}, \isacode{T8\_\allowbreak{}2x64\_\allowbreak{}hi} & \isacode{INTLV\_\allowbreak{}lo/\allowbreak{}hi\_\allowbreak{}8o16} & 8-bit & 两路向量按 8-bit 字节粒度拉链交织 \\
+\isacode{22,\allowbreak{} 23} & \isacode{T512\_\allowbreak{}1x2\_\allowbreak{}lo}, \isacode{T512\_\allowbreak{}1x2\_\allowbreak{}hi} & \isacode{INTLV /\allowbreak{} DINTLV\_\allowbreak{}512o1024} & 512-bit & 直通选择 \isacode{s1} (\isacode{lo}) 或 \isacode{s2} (\isacode{hi}) \\
+\isacode{24,\allowbreak{} 25} & \isacode{T16\_\allowbreak{}16x4\_\allowbreak{}lo}, \isacode{T16\_\allowbreak{}16x4\_\allowbreak{}hi} & — & 16-bit & \isacode{16×4 \ensuremath{\rightarrow} 4×16} 矩阵块转置（服务 \isacode{bf16} / \isacode{int16} 4 行权重整形） \\
+\isacode{26,\allowbreak{} 27} & \isacode{T16\_\allowbreak{}4x16\_\allowbreak{}lo}, \isacode{T16\_\allowbreak{}4x16\_\allowbreak{}hi} & — & 16-bit & \isacode{4×16 \ensuremath{\rightarrow} 16×4} 逆转置 \\
+\isacode{28,\allowbreak{} 29} & \isacode{T16\_\allowbreak{}8x4}, \isacode{T16\_\allowbreak{}4x8} & — & 16-bit & 512b 内独立 \isacode{8×4 \ensuremath{\leftrightarrow} 4×8} 转置（\isacode{bf16} \isacode{4×8×4} GEMM 激活/权重重排） \\
+\isacode{30,\allowbreak{} 31} & \isacode{T32\_\allowbreak{}8x4\_\allowbreak{}lo}, \isacode{T32\_\allowbreak{}8x4\_\allowbreak{}hi} & — & 32-bit & \isacode{8×4 \ensuremath{\rightarrow} 4×8} 32-bit 矩阵转置 \\
+\isacode{32,\allowbreak{} 33} & \isacode{T32\_\allowbreak{}4x8\_\allowbreak{}lo}, \isacode{T32\_\allowbreak{}4x8\_\allowbreak{}hi} & — & 32-bit & \isacode{4×8 \ensuremath{\rightarrow} 8×4} 32-bit 矩阵逆转置 \\
+\isacode{34} & \isacode{T32\_\allowbreak{}4x4} & — & 32-bit & 512b 内 \isacode{4×4} FP32/INT32 方阵原地转置（\isacode{bf16} \isacode{4×4} 输出还原行主序） \\
+\isacode{35} & \isacode{T8\_\allowbreak{}8x8} & — & 8-bit & 512b（64B）内完整 \isacode{8×8} INT8 方阵原地转置（INT8 \isacode{4×8×8} 右矩阵 B 转置） \\
+\isacode{36,\allowbreak{} 37} & \isacode{T8\_\allowbreak{}16x4}, \isacode{T8\_\allowbreak{}4x16} & — & 8-bit & 512b 内 \isacode{16×4 \ensuremath{\leftrightarrow} 4×16} INT8 块转置 \\
+\isacode{38} & \isacode{T16\_\allowbreak{}1x2\_\allowbreak{}flip} & — & 16-bit & 每对相邻 16-bit 半字奇偶对调（复数共轭交换实虚部） \\
+\isacode{39} & \isacode{T16\_\allowbreak{}4x4} & — & 16-bit & 子块级 \isacode{4×4} 16-bit 方阵转置 \\
+\isacode{40,\allowbreak{} 41} & \isacode{T16\_\allowbreak{}4x2}, \isacode{T16\_\allowbreak{}2x4} & — & 16-bit & 子块级 \isacode{4×2 \ensuremath{\leftrightarrow} 2×4} 16-bit 微转置 \\
+\isacode{42,\allowbreak{} 43} & \isacode{T16\_\allowbreak{}8x2}, \isacode{T16\_\allowbreak{}2x8} & — & 16-bit & 子块级 \isacode{8×2 \ensuremath{\leftrightarrow} 2×8} 16-bit 转置 \\
+\isacode{44,\allowbreak{} 45} & \isacode{T16\_\allowbreak{}16x2}, \isacode{T16\_\allowbreak{}2x16} & — & 16-bit & 512b 内 \isacode{16×2 \ensuremath{\leftrightarrow} 2×16} 16-bit 转置 \\
+\isacode{46,\allowbreak{} 47} & \isacode{T8\_\allowbreak{}8x4}, \isacode{T8\_\allowbreak{}4x8} & — & 8-bit & 子块级 \isacode{8×4 \ensuremath{\leftrightarrow} 4×8} INT8 块转置（行主序矩阵转 \isacode{4×8} VMAC 块） \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\par\medskip
+
+\section{打包、解包与精度转换}
+
+源数据已在向量寄存器或累加器中时，用以下寄存器间转换指令。注意它们分属不同发射槽。
+
+\subsection{槽内逐 bit 二进制编码}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (50.00,6.0);
+  \draw[line width=0.3pt] (10.00,0) -- (10.00,0.8);
+  \draw[line width=0.3pt] (20.00,0) -- (20.00,0.8);
+  \draw[line width=0.3pt] (30.00,0) -- (30.00,0.8);
+  \draw[line width=0.3pt] (40.00,0) -- (40.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 15};
+  \node[anchor=south east,inner sep=1pt] at (50.00,6.0) {\scriptsize 11};
+  \node[inner sep=0pt] at (25.00,3.00) {\isabitlabel{49.20mm}{\footnotesize\ttfamily src [4:0]}};
+  \draw[line width=0.4pt] (50.00,0) rectangle (60.00,6.0);
+  \node[anchor=south,inner sep=1pt] at (55.00,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (55.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily x}};
+  \draw[line width=0.4pt] (60.00,0) rectangle (90.00,6.0);
+  \draw[line width=0.3pt] (70.00,0) -- (70.00,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (60.00,6.0) {\scriptsize 9};
+  \node[anchor=south east,inner sep=1pt] at (90.00,6.0) {\scriptsize 7};
+  \node[inner sep=0pt] at (75.00,3.00) {\isabitlabel{29.20mm}{\footnotesize\ttfamily 100}};
+  \draw[line width=0.4pt] (90.00,0) rectangle (130.00,6.0);
+  \draw[line width=0.3pt] (100.00,0) -- (100.00,0.8);
+  \draw[line width=0.3pt] (110.00,0) -- (110.00,0.8);
+  \draw[line width=0.3pt] (120.00,0) -- (120.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (90.00,6.0) {\scriptsize 6};
+  \node[anchor=south east,inner sep=1pt] at (130.00,6.0) {\scriptsize 3};
+  \node[inner sep=0pt] at (110.00,3.00) {\isabitlabel{39.20mm}{\footnotesize\ttfamily dst [3:0]}};
+  \draw[line width=0.4pt] (130.00,0) rectangle (140.00,6.0);
+  \node[anchor=south,inner sep=1pt] at (135.00,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (135.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily sgn}};
+  \draw[line width=0.4pt] (140.00,0) rectangle (150.00,6.0);
+  \node[anchor=south,inner sep=1pt] at (145.00,6.0) {\scriptsize 1};
+  \node[inner sep=0pt] at (145.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily sz}};
+  \draw[line width=0.4pt] (150.00,0) rectangle (160.00,6.0);
+  \node[anchor=south,inner sep=1pt] at (155.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (155.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: ldb (16-bit) | Format: AIE2\_\allowbreak{}mv\_\allowbreak{}unpack\_\allowbreak{}inst\_\allowbreak{}ldb (VUNPACK in LDB Slot)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (38.10,6.0);
+  \draw[line width=0.3pt] (7.62,0) -- (7.62,0.8);
+  \draw[line width=0.3pt] (15.24,0) -- (15.24,0.8);
+  \draw[line width=0.3pt] (22.86,0) -- (22.86,0.8);
+  \draw[line width=0.3pt] (30.48,0) -- (30.48,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 20};
+  \node[anchor=south east,inner sep=1pt] at (38.10,6.0) {\scriptsize 16};
+  \node[inner sep=0pt] at (19.05,3.00) {\isabitlabel{37.30mm}{\footnotesize\ttfamily dst [4:0]}};
+  \draw[line width=0.4pt] (38.10,0) rectangle (68.57,6.0);
+  \draw[line width=0.3pt] (45.71,0) -- (45.71,0.8);
+  \draw[line width=0.3pt] (53.33,0) -- (53.33,0.8);
+  \draw[line width=0.3pt] (60.95,0) -- (60.95,0.8);
+  \node[anchor=south west,inner sep=1pt] at (38.10,6.0) {\scriptsize 15};
+  \node[anchor=south east,inner sep=1pt] at (68.57,6.0) {\scriptsize 12};
+  \node[inner sep=0pt] at (53.33,3.00) {\isabitlabel{29.68mm}{\footnotesize\ttfamily 1111}};
+  \draw[line width=0.4pt] (68.57,0) rectangle (76.19,6.0);
+  \node[anchor=south,inner sep=1pt] at (72.38,6.0) {\scriptsize 11};
+  \node[inner sep=0pt] at (72.38,3.00) {\isabitlabel{6.82mm}{\scriptsize\ttfamily sgn}};
+  \draw[line width=0.4pt] (76.19,0) rectangle (83.81,6.0);
+  \node[anchor=south,inner sep=1pt] at (80.00,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (80.00,3.00) {\isabitlabel{6.82mm}{\footnotesize\ttfamily sz}};
+  \draw[line width=0.4pt] (83.81,0) rectangle (99.05,6.0);
+  \draw[line width=0.3pt] (91.43,0) -- (91.43,0.8);
+  \node[anchor=south west,inner sep=1pt] at (83.81,6.0) {\scriptsize 9};
+  \node[anchor=south east,inner sep=1pt] at (99.05,6.0) {\scriptsize 8};
+  \node[inner sep=0pt] at (91.43,3.00) {\isabitlabel{14.44mm}{\footnotesize\ttfamily 0 0}};
+  \draw[line width=0.4pt] (99.05,0) rectangle (129.52,6.0);
+  \draw[line width=0.3pt] (106.67,0) -- (106.67,0.8);
+  \draw[line width=0.3pt] (114.29,0) -- (114.29,0.8);
+  \draw[line width=0.3pt] (121.90,0) -- (121.90,0.8);
+  \node[anchor=south west,inner sep=1pt] at (99.05,6.0) {\scriptsize 7};
+  \node[anchor=south east,inner sep=1pt] at (129.52,6.0) {\scriptsize 4};
+  \node[inner sep=0pt] at (114.29,3.00) {\isabitlabel{29.68mm}{\footnotesize\ttfamily src [3:0]}};
+  \draw[line width=0.4pt] (129.52,0) rectangle (152.38,6.0);
+  \draw[line width=0.3pt] (137.14,0) -- (137.14,0.8);
+  \draw[line width=0.3pt] (144.76,0) -- (144.76,0.8);
+  \node[anchor=south west,inner sep=1pt] at (129.52,6.0) {\scriptsize 3};
+  \node[anchor=south east,inner sep=1pt] at (152.38,6.0) {\scriptsize 1};
+  \node[inner sep=0pt] at (140.95,3.00) {\isabitlabel{22.06mm}{\footnotesize\ttfamily 101}};
+  \draw[line width=0.4pt] (152.38,0) rectangle (160.00,6.0);
+  \node[anchor=south,inner sep=1pt] at (156.19,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (156.19,3.00) {\isabitlabel{6.82mm}{\footnotesize\ttfamily 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: st (21-bit) | Format: AIE2\_\allowbreak{}mv\_\allowbreak{}pack\_\allowbreak{}inst\_\allowbreak{}st (VPACK in ST Slot)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (36.36,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \draw[line width=0.3pt] (29.09,0) -- (29.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (36.36,6.0) {\scriptsize 17};
+  \node[inner sep=0pt] at (18.18,3.00) {\isabitlabel{35.56mm}{\scriptsize\ttfamily dst5/\allowbreak{}\{\allowbreak{}cm4,\allowbreak{}0\}}};
+  \draw[line width=0.4pt] (36.36,0) rectangle (50.91,6.0);
+  \draw[line width=0.3pt] (43.64,0) -- (43.64,0.8);
+  \node[anchor=south west,inner sep=1pt] at (36.36,6.0) {\scriptsize 16};
+  \node[anchor=south east,inner sep=1pt] at (50.91,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (43.64,3.00) {\isabitlabel{13.75mm}{\scriptsize\ttfamily shft[1:0]}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (58.18,6.0);
+  \node[anchor=south,inner sep=1pt] at (54.55,6.0) {\scriptsize 14};
+  \node[inner sep=0pt] at (54.55,3.00) {\isabitlabel{6.47mm}{\footnotesize\ttfamily md}};
+  \draw[line width=0.4pt] (58.18,0) rectangle (65.45,6.0);
+  \node[anchor=south,inner sep=1pt] at (61.82,6.0) {\scriptsize 13};
+  \node[inner sep=0pt] at (61.82,3.00) {\isabitlabel{6.47mm}{\scriptsize\ttfamily sgn}};
+  \draw[line width=0.4pt] (65.45,0) rectangle (80.00,6.0);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (65.45,6.0) {\scriptsize 12};
+  \node[anchor=south east,inner sep=1pt] at (80.00,6.0) {\scriptsize 11};
+  \node[inner sep=0pt] at (72.73,3.00) {\isabitlabel{13.75mm}{\scriptsize\ttfamily 01..00}};
+  \draw[line width=0.4pt] (80.00,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (87.27,0) -- (87.27,0.8);
+  \draw[line width=0.3pt] (94.55,0) -- (94.55,0.8);
+  \draw[line width=0.3pt] (101.82,0) -- (101.82,0.8);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (80.00,6.0) {\scriptsize 10};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (98.18,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily src5/\allowbreak{}\{\allowbreak{}x,\allowbreak{}x4\}}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily 1111}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 1 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: VUPS (w2b: 01 / w2c: 11 / x2c: 10) \& VCONV.FP32.BF16 (00)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (38.10,6.0);
+  \draw[line width=0.3pt] (7.62,0) -- (7.62,0.8);
+  \draw[line width=0.3pt] (15.24,0) -- (15.24,0.8);
+  \draw[line width=0.3pt] (22.86,0) -- (22.86,0.8);
+  \draw[line width=0.3pt] (30.48,0) -- (30.48,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 20};
+  \node[anchor=south east,inner sep=1pt] at (38.10,6.0) {\scriptsize 16};
+  \node[inner sep=0pt] at (19.05,3.00) {\isabitlabel{37.30mm}{\footnotesize\ttfamily dst5/\allowbreak{}\{\allowbreak{}x4,\allowbreak{}0\}}};
+  \draw[line width=0.4pt] (38.10,0) rectangle (68.57,6.0);
+  \draw[line width=0.3pt] (45.71,0) -- (45.71,0.8);
+  \draw[line width=0.3pt] (53.33,0) -- (53.33,0.8);
+  \draw[line width=0.3pt] (60.95,0) -- (60.95,0.8);
+  \node[anchor=south west,inner sep=1pt] at (38.10,6.0) {\scriptsize 15};
+  \node[anchor=south east,inner sep=1pt] at (68.57,6.0) {\scriptsize 12};
+  \node[inner sep=0pt] at (53.33,3.00) {\isabitlabel{29.68mm}{\footnotesize\ttfamily 0111}};
+  \draw[line width=0.4pt] (68.57,0) rectangle (83.81,6.0);
+  \draw[line width=0.3pt] (76.19,0) -- (76.19,0.8);
+  \node[anchor=south west,inner sep=1pt] at (68.57,6.0) {\scriptsize 11};
+  \node[anchor=south east,inner sep=1pt] at (83.81,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (76.19,3.00) {\isabitlabel{14.44mm}{\scriptsize\ttfamily shft[1:0]}};
+  \draw[line width=0.4pt] (83.81,0) rectangle (91.43,6.0);
+  \node[anchor=south,inner sep=1pt] at (87.62,6.0) {\scriptsize 9};
+  \node[inner sep=0pt] at (87.62,3.00) {\isabitlabel{6.82mm}{\footnotesize\ttfamily md}};
+  \draw[line width=0.4pt] (91.43,0) rectangle (99.05,6.0);
+  \node[anchor=south,inner sep=1pt] at (95.24,6.0) {\scriptsize 8};
+  \node[inner sep=0pt] at (95.24,3.00) {\isabitlabel{6.82mm}{\scriptsize\ttfamily sgn}};
+  \draw[line width=0.4pt] (99.05,0) rectangle (144.76,6.0);
+  \draw[line width=0.3pt] (106.67,0) -- (106.67,0.8);
+  \draw[line width=0.3pt] (114.29,0) -- (114.29,0.8);
+  \draw[line width=0.3pt] (121.90,0) -- (121.90,0.8);
+  \draw[line width=0.3pt] (129.52,0) -- (129.52,0.8);
+  \draw[line width=0.3pt] (137.14,0) -- (137.14,0.8);
+  \node[anchor=south west,inner sep=1pt] at (99.05,6.0) {\scriptsize 7};
+  \node[anchor=south east,inner sep=1pt] at (144.76,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (121.90,3.00) {\isabitlabel{44.91mm}{\scriptsize\ttfamily \{\allowbreak{}cm4,\allowbreak{}00\}/\allowbreak{}\{\allowbreak{}bm5,\allowbreak{}1\}}};
+  \draw[line width=0.4pt] (144.76,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.38,0) -- (152.38,0.8);
+  \node[anchor=south west,inner sep=1pt] at (144.76,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.38,3.00) {\isabitlabel{14.44mm}{\footnotesize\ttfamily 1 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: st (21-bit) | Format: VSRS (mv\_\allowbreak{}w\_\allowbreak{}srs / mv\_\allowbreak{}x\_\allowbreak{}srs) \& VCONV.BF16.FP32 \& VFLOOR}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (36.36,6.0);
+  \draw[line width=0.3pt] (7.27,0) -- (7.27,0.8);
+  \draw[line width=0.3pt] (14.55,0) -- (14.55,0.8);
+  \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
+  \draw[line width=0.3pt] (29.09,0) -- (29.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
+  \node[anchor=south east,inner sep=1pt] at (36.36,6.0) {\scriptsize 17};
+  \node[inner sep=0pt] at (18.18,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily dst [4:0]}};
+  \draw[line width=0.4pt] (36.36,0) rectangle (50.91,6.0);
+  \draw[line width=0.3pt] (43.64,0) -- (43.64,0.8);
+  \node[anchor=south west,inner sep=1pt] at (36.36,6.0) {\scriptsize 16};
+  \node[anchor=south east,inner sep=1pt] at (50.91,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (43.64,3.00) {\isabitlabel{13.75mm}{\scriptsize\ttfamily shft[1:0]}};
+  \draw[line width=0.4pt] (50.91,0) rectangle (87.27,6.0);
+  \draw[line width=0.3pt] (58.18,0) -- (58.18,0.8);
+  \draw[line width=0.3pt] (65.45,0) -- (65.45,0.8);
+  \draw[line width=0.3pt] (72.73,0) -- (72.73,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.91,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (87.27,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (69.09,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily src [4:0]}};
+  \draw[line width=0.4pt] (87.27,0) rectangle (94.55,6.0);
+  \node[anchor=south,inner sep=1pt] at (90.91,6.0) {\scriptsize 9};
+  \node[inner sep=0pt] at (90.91,3.00) {\isabitlabel{6.47mm}{\footnotesize\ttfamily md}};
+  \draw[line width=0.4pt] (94.55,0) rectangle (101.82,6.0);
+  \node[anchor=south,inner sep=1pt] at (98.18,6.0) {\scriptsize 8};
+  \node[inner sep=0pt] at (98.18,3.00) {\isabitlabel{6.47mm}{\scriptsize\ttfamily sgn}};
+  \draw[line width=0.4pt] (101.82,0) rectangle (116.36,6.0);
+  \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
+  \node[anchor=south west,inner sep=1pt] at (101.82,6.0) {\scriptsize 7};
+  \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (109.09,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 0 0}};
+  \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
+  \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
+  \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
+  \draw[line width=0.3pt] (138.18,0) -- (138.18,0.8);
+  \node[anchor=south west,inner sep=1pt] at (116.36,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (145.45,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (130.91,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily 1110}};
+  \draw[line width=0.4pt] (145.45,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.73,0) -- (152.73,0.8);
+  \node[anchor=south west,inner sep=1pt] at (145.45,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.73,3.00) {\isabitlabel{13.75mm}{\footnotesize\ttfamily 1 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: mv (22-bit) | Format: AIE2\_\allowbreak{}mv\_\allowbreak{}w\_\allowbreak{}srs1\_\allowbreak{}inst\_\allowbreak{}mv (VSRSM — MV-Slot BM->W SRS)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\subsection{寄存器级量化与类型转换指令全表}
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{31.3mm}@{}}
+\toprule
+{\sffamily 助记符家族} & {\sffamily 所属槽} & {\sffamily 编码区分位} & {\sffamily 目的 \ensuremath{\leftarrow} 源寄存器} & {\sffamily 控制/状态寄存器} & {\sffamily 延迟} & {\sffamily 架构行为与特殊时序说明} \\
+\midrule
+\endhead
+\isacode{vunpack.\{\allowbreak{}d8.d4,\allowbreak{} s8.s4,\allowbreak{} d16.d8,\allowbreak{} s16.s8\} \$x,\allowbreak{} \$w} & \isacode{ldb} & \isacode{sgn=0(d)/\allowbreak{}1(s),\allowbreak{} sz=0/\allowbreak{}1} & \isacode{x0..11 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crUnpackSign} & 7 拍 & \isacode{E7} 读 \isacode{\$w} 并当拍输出 \isacode{\$x}（复用 \isacode{ldb} 尾段解包器） \\
+\isacode{vpack.\{\allowbreak{}d4.d8,\allowbreak{} s4.s8,\allowbreak{} d8.d16,\allowbreak{} s8.s16\} \$w,\allowbreak{} \$x} & \isacode{st} & \isacode{sgn=0(d)/\allowbreak{}1(s),\allowbreak{} sz=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} x0..11} & \isacode{crSat,\allowbreak{} crPackSign} & 2 拍 & 将 512b 窄化饱和打包为 256b \\
+\isacode{vups.s32.\{\allowbreak{}d8,\allowbreak{}s8\} \$cm,\allowbreak{} \$w,\allowbreak{} \$s} & \isacode{mv} & \isacode{[12:11]=11,\allowbreak{} md=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{cm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crSat,\allowbreak{} crUPSSign}, \isacode{srUPS\_\allowbreak{}of} & 3 拍 & 32×\isacode{8b} 左移 \isacode{s} 位升精度至 \isacode{v32acc32} \\
+\isacode{vups.s64.\{\allowbreak{}d16,\allowbreak{}s16\} \$cm,\allowbreak{} \$w,\allowbreak{} \$s} & \isacode{mv} & \isacode{[12:11]=11,\allowbreak{} md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{cm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crSat,\allowbreak{} crUPSSign}, \isacode{srUPS\_\allowbreak{}of} & 3 拍 & 16×\isacode{16b} 左移 \isacode{s} 位升精度至 \isacode{v16acc64} \\
+\isacode{vups.s32.\{\allowbreak{}d16,\allowbreak{}s16\} \$bm,\allowbreak{} \$w,\allowbreak{} \$s} & \isacode{mv} & \isacode{[12:11]=01,\allowbreak{} md=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{bm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crSat,\allowbreak{} crUPSSign}, \isacode{srUPS\_\allowbreak{}of} & 3 拍 & 16×\isacode{16b} 升至 512b \isacode{bm} (\isacode{v16acc32}) \\
+\isacode{vups.s64.\{\allowbreak{}d32,\allowbreak{}s32\} \$bm,\allowbreak{} \$w,\allowbreak{} \$s} & \isacode{mv} & \isacode{[12:11]=01,\allowbreak{} md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{bm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crSat,\allowbreak{} crUPSSign}, \isacode{srUPS\_\allowbreak{}of} & 3 拍 & 8×\isacode{32b} 升至 512b \isacode{bm} (\isacode{v8acc64}) \\
+\isacode{vups.s32.\{\allowbreak{}d16,\allowbreak{}s16\} \$cm,\allowbreak{} \$x,\allowbreak{} \$s} & \isacode{mv} & \isacode{[12:11]=10,\allowbreak{} md=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{cm0..8 \ensuremath{\leftarrow} x0..11} & \isacode{crSat,\allowbreak{} crUPSSign}, \isacode{srUPS\_\allowbreak{}of} & 3 拍 & 32×\isacode{16b} 整块升至 1024b \isacode{cm} (\isacode{v32acc32}) \\
+\isacode{vups.s64.\{\allowbreak{}d32,\allowbreak{}s32\} \$cm,\allowbreak{} \$x,\allowbreak{} \$s} & \isacode{mv} & \isacode{[12:11]=10,\allowbreak{} md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{cm0..8 \ensuremath{\leftarrow} x0..11} & \isacode{crSat,\allowbreak{} crUPSSign}, \isacode{srUPS\_\allowbreak{}of} & 3 拍 & 16×\isacode{32b} 整块升至 1024b \isacode{cm} (\isacode{v16acc64}) \\
+\isacode{vsrs.\{\allowbreak{}d8,\allowbreak{}s8\}.s32 \$w,\allowbreak{} \$cm,\allowbreak{} \$s} & \isacode{st} & \isacode{mWdssrs: md=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} cm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{v32acc32} 右移舍入饱和至 256b \isacode{w} (\isacode{32×i8/\allowbreak{}u8}) \\
+\isacode{vsrs.\{\allowbreak{}d16,\allowbreak{}s16\}.s64 \$w,\allowbreak{} \$cm,\allowbreak{} \$s} & \isacode{st} & \isacode{mWdssrs: md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} cm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{v16acc64} 右移舍入饱和至 256b \isacode{w} (\isacode{16×i16/\allowbreak{}u16}) \\
+\isacode{vsrs.\{\allowbreak{}d16,\allowbreak{}s16\}.s32 \$w,\allowbreak{} \$bm,\allowbreak{} \$s} & \isacode{st} & \isacode{mWlsrsl: md=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{v16acc32} 量化至 256b \isacode{w} (\isacode{16×i16/\allowbreak{}u16}) \\
+\isacode{vsrs.\{\allowbreak{}d32,\allowbreak{}s32\}.s64 \$w,\allowbreak{} \$bm,\allowbreak{} \$s} & \isacode{st} & \isacode{mWlsrsl: md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{v8acc64} 量化至 256b \isacode{w} (\isacode{8×i32/\allowbreak{}u32}) \\
+\isacode{vsrs.\{\allowbreak{}d16,\allowbreak{}s16\}.s32 \$x,\allowbreak{} \$cm,\allowbreak{} \$s} & \isacode{st} & \isacode{mv\_\allowbreak{}x\_\allowbreak{}srs: md=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{x0..11 \ensuremath{\leftarrow} cm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{v32acc32} 量化至 512b \isacode{x} (\isacode{32×i16/\allowbreak{}u16}, 低 4 位为 \isacode{0010}) \\
+\isacode{vsrs.\{\allowbreak{}d32,\allowbreak{}s32\}.s64 \$x,\allowbreak{} \$cm,\allowbreak{} \$s} & \isacode{st} & \isacode{mv\_\allowbreak{}x\_\allowbreak{}srs: md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{x0..11 \ensuremath{\leftarrow} cm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{v16acc64} 量化至 512b \isacode{x} (\isacode{16×i32/\allowbreak{}u32}, 低 4 位为 \isacode{0010}) \\
+\isacode{vsrsm.\{\allowbreak{}d16.s32,\allowbreak{} s16.s32,\allowbreak{} d32.s64,\allowbreak{} s32.s64\}} & \isacode{mv} & \isacode{mv\_\allowbreak{}w\_\allowbreak{}srs1: md=0/\allowbreak{}1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{st} 槽被 \isacode{vst} 占用时，由 \isacode{mv} 槽执行 \isacode{bm\ensuremath{\rightarrow}w} SRS \\
+\isacode{vconv.fp32.bf16 \$bm,\allowbreak{} \$w} & \isacode{mv} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 6'b0,\allowbreak{} src5,\allowbreak{} 4'b1111,\allowbreak{} 2'b10\}} & \isacode{bm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & — & 2 拍 & 16×\isacode{bf16} 左移 16 位转 16×\isacode{fp32} \\
+\isacode{vconv.bf16.fp32 \$w,\allowbreak{} \$bm} & \isacode{st} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 5'bx,\allowbreak{} 3'b000,\allowbreak{} src5,\allowbreak{} 3'b111\}} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crF2FMask}, \isacode{srF2FFlags} & 2 拍 & 16×\isacode{fp32} 舍入转 16×\isacode{bf16}（常用于 Softmax/FlashAttention） \\
+\isacode{vfloor.s32.bf16 \$x,\allowbreak{} \$src,\allowbreak{} \$s} & \isacode{st} & \isacode{\{\allowbreak{}dst4,\allowbreak{} is\_\allowbreak{}am,\allowbreak{} 4'bx,\allowbreak{} shft2,\allowbreak{} 2'b0,\allowbreak{} src6,\allowbreak{} 2'b01\}} & \isacode{x0..11 \ensuremath{\leftarrow} am} 或 \isacode{w} & \isacode{crF2IMask}, \isacode{srF2IFlags} & 2 拍 & 16×\isacode{bf16} 按 \isacode{\$s} 定点缩放后向下取整为 16×\isacode{int32} \\
+\bottomrule
+\end{longtable}
+\endgroup

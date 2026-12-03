@@ -1,0 +1,182 @@
+# 第 8 章：同步与流指令
+
+AIE2 用机器指令完成片上同步与核间通信。`alu` 槽的 `acq` / `rel` 操作本地及相邻共 64 个 6-bit 计数型信号量锁（Semaphore Locks），用于乒乓缓冲（Ping-Pong Buffer）的生产者—消费者同步；`lda` / `st` 槽的 `SCD` / `MCD` 提供每拍 512-bit 的核间级联通路；`SS` / `MS` 指令族读写 32-bit AXI-Stream 交换网，并由硬件拼装分组交换包头（Packet Header）。
+
+---
+
+## 8.1 锁
+
+每个 Compute Tile 本地东侧存储模块有 16 个 6-bit 无符号计数型信号量（取值 `0 .. 63`）。指令中的 6-bit 锁号 `id ∈ [0, 63]` 按每组 16 个寻址南（`0..15`）、西（`16..31`）、北（`32..47`）和本地东侧（`48..63`）最多 4 个存储模块的锁。阵列边界 Tile 缺失方向的锁号不可用（[AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) 第 19–20 页）。
+
+### 8.1.1 槽内逐 bit 二进制编码（20-bit `ALU` 槽）
+
+```text
+Slot: alu (20-bit) | Format: AIE2_acquire / release[_cond]_inst_alu
+ 19            13  12  11    10 9         5 4       1   0
++----------------+----+--------+-----------+---------+---+
+| mLockId [6:0]  | x  |  mode  | mRy [4:0] |  0010   | 0 |
++----------------+----+--------+-----------+---------+---+
+        7b         1b     2b        5b         4b      1b
+```
+
+7-bit 字段 `mLockId[6:0]` 有两种形式：
+
+- 立即数锁号（`AIE2_mLockId_imm`）：`mLockId = { id[5:0], 1'b0 }`（6-bit 无符号立即数 `0 .. 63`）。
+- 寄存器锁号（`AIE2_mLockId_reg`）：`mLockId = { mRx[4:0], 1'bx, 1'b1 }`（取通用寄存器 `$mRx` 的低 6 位）。
+
+### 8.1.2 获取/释放原语编码与语义
+
+| 助记符与语法 | `mode[1:0]` | 隐式寄存器 | 占用阶段 | 语义（`L` 为锁当前值，`$mRy` 为请求/增量） |
+|---|---:|---|---|---|
+| `acq $id/$mRx, $mRy` | `0b01` | — | `E2..E5` (`SEMAPHORE`) | 取有符号 `v = SInt(mRy[6:0])`：若 `v >= 0`（`acquire_equal`），阻塞至 `L == v`，不修改 `L`；若 `v < 0`（`acquire_greater_equal`），阻塞至 `L >= -v` 并原子扣减 `L -= (-v)` |
+| `acq.cond $id/$mRx, $mRy, r26` | `0b11` | 读 `r26` | `E2..E5` (`SEMAPHORE`) | 条件获取：`r26 != 0` 时执行 `acq`；`r26 == 0` 时为空操作 |
+| `rel $id/$mRx, $mRy` | `0b00` | — | `E2..E5` (`SEMAPHORE`) | 向锁模块提交有符号修正量 `delta = SInt(mRy[6:0])`：`L = (L + delta) & 0x3F`（`L + delta > 63` 或 `< 0` 时置位 `Locks_Overflow` / `Locks_Underflow`，见 [AM025](https://docs.amd.com/r/en-US/am025-versal-aie-ml-register-reference)） |
+| `rel.cond $id/$mRx, $mRy, r26` | `0b10` | 读 `r26` | `E2..E5` (`SEMAPHORE`) | 条件释放：`r26 != 0` 时执行 `rel(id, mRy)`；`r26 == 0` 时不修改锁 |
+
+```c
+// AIE2 6-bit Semaphore Lock 经典生产者-消费者双缓冲同步惯用法:
+// 初始化: Lock_Empty (id=0) = 2 (两块空缓冲区可用), Lock_Full (id=1) = 0 (无就绪数据)
+// 生产者: acq(0, -1) [acquire_greater_equal(0,1): 等待 L>=1 并减1] -> 写 SRAM -> rel(1, +1)
+// 消费者: acq(1, -1) [acquire_greater_equal(1,1): 等待 L>=1 并减1] -> 读 SRAM -> rel(0, +1)
+void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) {
+    if (is_cond && r26_val == 0) return;
+    int v = SExt(val_reg & 0x7F, 32); // 负数 -k 对应 acquire_greater_equal(k)；非负数 k 对应 acquire_equal(k)
+    if (v < 0) {
+        wait_until(Lock[lock_id] >= (uint32_t)(-v));
+        Lock[lock_id] -= (uint32_t)(-v);
+    } else {
+        wait_until(Lock[lock_id] == (uint32_t)v); // 相等匹配检查，不修改锁计数值
+    }
+}
+```
+
+---
+
+## 8.2 Cascade 流
+
+相邻 Compute Tile 之间有 512-bit 单向级联总线，带 2 项 FIFO 握手，方向为西→东（West → East）和北→南（North → South），在阵列边缘终止（[AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) 第 83 页）。上游核的主端口 `MCD` 经可配置多路器接到下游核的从端口 `SCD`。FIFO 满且 `crMCDEn == 1` 时 `vmov MCD` 停顿；FIFO 空且 `crSCDEn == 1` 时 `vmov SCD` 停顿。
+
+### 8.2.1 槽内逐 bit 二进制编码
+
+```text
+Slot: lda (21-bit) | Format: AIE2_mv_scd_inst_lda (VMOV $dst, SCD — 512b Read)
+ 20                     10 9   8 7              2 1   0
++-------------------------+-----+----------------+-----+
+|       xxxxxxxxxxx       | 0 0 |   dst [5:0]    | 1 0 |
++-------------------------+-----+----------------+-----+
+            11b             2b          6b         2b
+```
+
+```text
+Slot: lda (21-bit) | Format: AIE2_mv_scdl_inst_lda (VMOV.LO / VMOV.HI $cm, SCD)
+ 20          15 14    12 11      8 7         4   3    2     0
++--------------+--------+---------+-----------+------+-------+
+|    xxxxxx    |  111   |  xxxx   | dst [3:0] | hilo |  100  |
++--------------+--------+---------+-----------+------+-------+
+       6b          3b       4b         4b        1b     3b
+```
+
+```text
+Slot: st (21-bit) | Format: AIE2_mv_mcd_inst_st (VMOV MCD, $src — 512b Write)
+ 20      17 16        12 11      8 7              2   1   0
++----------+------------+---------+----------------+---+---+
+|   0000   |   11111    |  0000   |   src [5:0]    | 1 | 0 |
++----------+------------+---------+----------------+---+---+
+     4b          5b         4b            6b        1b  1b
+```
+
+### 8.2.2 Cascade 读写变体表
+
+| 助记符与语法 | 槽 | 操作数 | 控制寄存器 | 延迟 | 行为 |
+|---|---|---|---|---:|---|
+| `vmov $dst, SCD` | `lda` | `$dst`: `OP_mMvBMXDst` (`bm0..8` 或 `x0..11`) | `crSCDEn` (`E5` 采样) | 7 拍 | `crSCDEn==1`：从 FIFO 弹出 512b 写入 `bm`/`x`；`crSCDEn==0`：写全 `0` |
+| `vmov.lo $dst, SCD` | `lda` | `hilo = 0`, `$dst ∈ cm0..8` | `crSCDEn` (`E5` 采样) | 7 拍 | 512b 写入 `$dst` 低半 `bml`，高半 `bmh` 清零 |
+| `vmov.hi $dst, SCD` | `lda` | `hilo = 1`, `$dst ∈ cm0..8` | `crSCDEn` (`E5` 采样) | 7 拍 | 512b 写入 `$dst` 高半 `bmh`，低半 `bml` 清零 |
+| `vmov MCD, $src` | `st` | `$src`: `OP_mMvBMXDst` (`bm0..8` 或 `x0..11`) | `crMCDEn` (`E1` 采样) | `E1 读` | `crMCDEn==1`：`$src` 推入下游 FIFO；`crMCDEn==0`：丢弃 |
+
+---
+
+## 8.3 AXI-Stream
+
+每个 Compute Tile 的核心连接本 Tile 的 AXI-Stream Switch，核心侧有从端口 `SS`（输入）和主端口 `MS`（输出），位宽 32-bit 加 1-bit `TLAST`。交换机支持静态电路交换，也支持分组交换：编译期为每跳交换机配置 `(packet_id, mask) → arbiter/master_port` 路由表，软件栈通常配成 XY 维序路径（见 [AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) 第 23 页）。
+
+### 8.3.1 槽内逐 bit 二进制编码
+
+```text
+Slot: lda (21-bit) | Format: AIE2_mv_ss2scl_inst_lda (MOV / MOV.NB $mRa, SS)
+ 20  19                       8 7           3 2     0
++---+--------------------------+-------------+-------+
+|nb |       000000000110       |  mRa [4:0]  |  000  |
++---+--------------------------+-------------+-------+
+ 1b             12b                  5b         3b
+```
+
+```text
+Slot: st (21-bit) | Format: AIE2_mv_scl2ms_inst_st (MOV[.NB][.TLAST] ms, $src[, r28])
+ 20    18  17  16  15    12 11     8 7              1   0
++--------+---+---+--------+--------+----------------+---+
+|dst[2:0]| 0 | x |  0111  |  1000  |   src [6:0]    | 0 |
++--------+---+---+--------+--------+----------------+---+
+    3b    1b  1b     4b       4b           7b        1b
+```
+
+```text
+Slot: st (21-bit) | Format: MOV.PH (lsb=100) & MOV.CPH (lsb=000) Packet Header Write
+ 20    18 17     15 14      12     11  10     8 7         3 2     0
++--------+---------+--------------+---+--------+-----------+-------+
+|dst[2:0]|xxx/addr3|pckt3 / op2,nw|x/.|  100   | id [4:0]  |100/000|
++--------+---------+--------------+---+--------+-----------+-------+
+    3b       3b           3b       1b     3b        5b        3b
+```
+
+注：`MOV.CPH` 的 `[14:11]` 拆为 `op[1:0]` 与 `nw[1:0]`，无 `dontcare` 位：`{dst[2:0], addr[2:0], op[1:0], nw[1:0], 3'b100, id[4:0], 3'b000}`，总宽 `3+3+2+2+3+5+3 = 21b`。
+
+### 8.3.2 `dst[2:0]` 编码与变体表
+
+三条 `MS` 写指令（`mov ms`、`mov.ph ms`、`mov.cph ms`）的高 3 位 `dst[2:0]` 编码相同：
+
+- `dst[2]`：`0` 为阻塞模式，流满时停顿；`1` 为非阻塞模式 `.nb`，流满时不停顿，在 `E3` 将是否写出成功写入 `srMS0`。
+- `dst[1:0]`（`TLAST` 来源）：
+  - `00`：`TLAST = 0`；
+  - `01`：`TLAST = 1`（`.tlast` 后缀，表示包的最后一拍）；
+  - `1x`：取隐式寄存器 `r28[0]` 作为 `TLAST`。
+
+| 助记符 | 槽 | 操作数 | 状态更新 | 延迟 | 行为 |
+|---|---|---|---|---:|---|
+| `mov $mRa, SS` | `lda` | `nb=0`, `$mRa ∈ r0..31` | 写 `srSS0` (`E8`) | 7 拍 | 阻塞读 32-bit，`E7` 写回 `mRa`（`srSS0 = 2 \| tlast`） |
+| `mov.nb $mRa, SS` | `lda` | `nb=1`, `$mRa ∈ r0..31` | 写 `srSS0` (`E8`) | 7 拍 | 非阻塞读：流空时 `srSS0 = 0`，成功时 `srSS0 = 2 \| tlast` |
+| `mov[.nb][.tlast] ms, $src[, r28]` | `st` | `$src ∈ OP_mSclMS` (`r/p/m/dj/dn/dc`) | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 32-bit 字写入 `MS` |
+| `mov.ph[.nb][.tlast] ms, $id, $pcktType[, r28]` | `st` | `$id ∈ r0..31` (`[4:0]` 为 5b 流 ID), `$pcktType ∈ imm3` | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 组装数据包头，`[31]` 为奇校验：`{odd_parity[31], 3'b0, src_col[6:0], src_row[4:0], 1'b0, pcktType[2:0], 7'b0, id[4:0]}` |
+| `mov.cph[.nb][.tlast] ms, $addr, $nw, $op, $id[, r28]` | `st` | `$addr ∈ m0..7`, `$nw ∈ imm2`, `$op ∈ imm2`, `$id ∈ eR` | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 组装控制包头，`[31]` 为奇校验：`{odd_parity[31], 2'b0, id[4:0], op[1:0], nw[1:0], addr[19:0]}`（`nw` = 字数 - 1） |
+
+> [!NOTE]
+> 分组交换模式下，每跳仲裁器匹配包头后把输出端口锁给当前包，直到收到 `TLAST = 1` 才释放。包的最后一拍须用 `mov.tlast ms, ...`（或置 `r28[0] = 1`）。漏发 `TLAST` 会使沿途端口和仲裁器一直被占用，共享它们的后续分组流被阻塞，反压逐跳传播。
+
+---
+
+## 8.4 事件与停机
+
+### 8.4.1 槽内逐 bit 二进制编码（20-bit `ALU` 槽）
+
+```text
+Slot: alu (20-bit) | Format: AIE2_event_inst_alu (EVENT $val)
+ 19    18 17                    6 5         1   0
++--------+-----------------------+-----------+---+
+|val[1:0]|     0000_0000_0000    |   10000   | 0 |
++--------+-----------------------+-----------+---+
+    2b              12b               5b      1b
+```
+
+```text
+Slot: alu (20-bit) | Format: AIE2_done_inst_alu (DONE)
+ 19                             6 5         1   0
++--------------------------------+-----------+---+
+|       0000_0000_0000_00        |   01000   | 0 |
++--------------------------------+-----------+---+
+               14b                    5b      1b
+```
+
+### 8.4.2 语义
+
+1. `event $val`（`$val ∈ {0, 1, 2, 3}`）：向本 Tile 的事件逻辑（Event Trace Unit）发出单周期事件脉冲，对应事件号 `0 → 33 INSTR_EVENT_0`、`1 → 34 INSTR_EVENT_1`、`2 → 68 INSTR_WARNING`、`3 → 69 INSTR_ERROR`。延迟 1 周期，不修改寄存器。
+2. `done`：表示本次内核任务完成，在 `E4..E6` 由 `DONE_UNIT` 使核心停止（Core Disabled / Done 状态位置 1）。与分支类似，`done` 生效前其后若干条指令仍会进入流水线，因此惯例在 `done` 后填充 `nop`，避免有副作用的指令被执行。

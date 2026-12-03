@@ -1,0 +1,124 @@
+% aie2_isa_manual.sty — AIE2 ISA 手册版式，版面参照 RISC-V Instruction Set Manual
+% 引擎：XeLaTeX / Tectonic
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{aie2_isa_manual}[2026/11/28 AIE2 ISA Manual Style]
+
+\RequirePackage[a4paper, left=22mm, right=22mm, top=25mm, bottom=25mm, headheight=14pt]{geometry}
+\RequirePackage{fontspec}
+\RequirePackage[CJKmath=true]{xeCJK}
+\RequirePackage{xcolor}
+\RequirePackage{tikz}
+\RequirePackage{booktabs}
+\RequirePackage{longtable}
+\RequirePackage{array}
+\RequirePackage{calc}
+\RequirePackage{graphicx}
+\RequirePackage{fancyhdr}
+\RequirePackage{titlesec}
+\RequirePackage{enumitem}
+\RequirePackage{fvextra}
+\RequirePackage{amsmath,amssymb}
+\RequirePackage{etoolbox}
+\RequirePackage{caption}
+
+% --- 颜色：只保留灰度与一种链接色 ---
+\definecolor{IsaGray}{gray}{0.40}
+\definecolor{IsaRule}{gray}{0.75}
+\definecolor{IsaLink}{HTML}{3D6FA8}
+
+% --- 字体：衬线正文、无衬线标题、等宽代码 ---
+\setmainfont{DejaVu Serif}[Scale=0.92]
+\setsansfont{DejaVu Sans}[Scale=0.92]
+\setmonofont{DejaVu Sans Mono}[Scale=0.86]
+\setCJKmainfont{Noto Serif CJK SC}[BoldFont={Noto Serif CJK SC Bold}, ItalicFont={Noto Serif CJK SC}]
+\setCJKsansfont{Noto Sans CJK SC}
+\setCJKmonofont{Noto Sans Mono CJK SC}
+\xeCJKsetup{CJKecglue={\hskip 0.2em plus 0.1em}}
+
+\linespread{1.3}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\setlength{\LTpre}{0.6em}
+\setlength{\LTpost}{0.6em}
+\renewcommand{\arraystretch}{1.25}
+\emergencystretch=3em
+
+\RequirePackage[colorlinks=true, linkcolor=black, urlcolor=IsaLink, bookmarksnumbered=true,
+  pdftitle={AMD AIE2 (XDNA1) 指令集架构手册}]{hyperref}
+
+% --- 页眉页脚 ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\footnotesize\color{IsaGray}\nouppercase{\rightmark}\,|\,第 \thepage{} 页}
+\fancyfoot[R]{\footnotesize\color{IsaGray}AIE2 (XDNA1) 指令集架构手册}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\footrulewidth}{0.3pt}
+\renewcommand{\headrule}{{\color{IsaRule}\hrule height\headrulewidth}}
+\renewcommand{\footrule}{{\color{IsaRule}\hrule height\footrulewidth}\vspace{2pt}}
+\fancypagestyle{plain}{\fancyhf{}%
+  \fancyfoot[R]{\footnotesize\color{IsaGray}AIE2 (XDNA1) 指令集架构手册\,|\,第 \thepage{} 页}%
+  \renewcommand{\headrulewidth}{0pt}}
+
+% --- 标题：无衬线常规字重，黑色 ---
+\titleformat{\chapter}[hang]{\normalfont\sffamily\LARGE}{第 \thechapter{} 章}{0.8em}{}
+\titlespacing*{\chapter}{0pt}{0pt}{1.2em}
+\titleformat{\section}{\normalfont\sffamily\Large}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.6em}{0.5em}
+\titleformat{\subsection}{\normalfont\sffamily\large}{\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{1.2em}{0.4em}
+\titleformat{\subsubsection}{\normalfont\sffamily\normalsize}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\subsubsection}{0pt}{1em}{0.3em}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{1}
+
+\captionsetup{font={small,it}, labelsep=period, figurename=图, tablename=表}
+
+\setlist[itemize]{topsep=0.2em, itemsep=0.15em, leftmargin=1.5em}
+\setlist[enumerate]{topsep=0.2em, itemsep=0.15em, leftmargin=1.7em}
+
+% --- 行内代码与位域单元格自适应缩放 ---
+\newcommand{\isacode}[1]{\texttt{#1}}
+\newcommand{\isabitlabel}[2]{%
+  \sbox0{#2}\ifdim\wd0>#1\resizebox{#1}{!}{\usebox0}\else\usebox0\fi}
+
+% --- 代码块：无框，左缩进 ---
+\DefineVerbatimEnvironment{isacodeblock}{Verbatim}{fontsize=\small, breaklines=true, xleftmargin=1.5em}
+
+% --- 说明框：左侧灰色竖线 + 斜体正文（全书只用这一种） ---
+\RequirePackage[framemethod=tikz]{mdframed}
+\mdfdefinestyle{isanote}{topline=false, bottomline=false, rightline=false,
+  linecolor=IsaRule, linewidth=0.8pt, innerleftmargin=1em, innertopmargin=0.2em,
+  innerbottommargin=0.2em, leftmargin=2.5em, rightmargin=0pt, skipabove=0.6em, skipbelow=0.6em}
+\newenvironment{isanote}[1]{%
+  \begin{mdframed}[style=isanote]%
+  \def\isanotetitle{#1}%
+  \ifx\isanotetitle\empty\else{\small\sffamily\upshape\isanotetitle}\par\fi
+  \itshape\small
+}{\end{mdframed}}
+
+% --- 封面 ---
+\newcommand{\makeisacover}{%
+  \begin{titlepage}\thispagestyle{empty}
+    \vspace*{50mm}
+    {\sffamily\Huge AIE2 (XDNA1) 指令集架构手册}\par\vspace{6mm}
+    {\sffamily\large AMD AI Engine-ML (AIE2) Instruction Set Architecture}\par
+    \vspace{14mm}
+    {\small
+    \begin{tabular}{@{}ll@{}}
+      目标架构 & AMD AI Engine-ML / AIE2（\texttt{\_\_AIE\_ARCH\_\_ = 20}） \\
+      参考硅片 & AMD Ryzen 7 8845HS NPU（XDNA1） \\
+      工具链基线 & Peano / LLVM-AIE（Clang 22），MLIR-AIE v1.4.5 \\
+      版本 & 2026-11 \\
+    \end{tabular}}\par
+    \vfill
+    {\footnotesize\color{IsaGray}本手册依据公开的 LLVM-AIE 后端、AMD 文档与 8845HS 实机测试整理，非 AMD 官方文档。}
+  \end{titlepage}}
+
+
+% --- 目录 ---
+\RequirePackage{titletoc}
+\renewcommand{\contentsname}{目录}
+\titlecontents{chapter}[0pt]{\addvspace{0.8em}\sffamily}{第 \thecontentslabel{} 章\quad}{}{\hfill\contentspage}
+\titlecontents{section}[2.2em]{\small}{\contentslabel{2.4em}}{}{\titlerule*[0.8pc]{.}\contentspage}
+
+\endinput

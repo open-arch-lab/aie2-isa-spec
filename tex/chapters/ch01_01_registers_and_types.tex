@@ -1,0 +1,368 @@
+% Auto-generated from 01_registers_and_types.md by build_spec.py — DO NOT EDIT BY HAND
+\chapter{寄存器与数据类型}\label{ch:01_registers_and_types}
+
+AIE2 有四组寄存器：
+
+\begin{itemize}
+  \item \textbf{标量与控制寄存器}：32 个 32-bit 通用寄存器 \isacode{r0..r31}（高半区可配对为 64-bit \isacode{l0..l7}），以及移位量 \isacode{s0..s3}、控制/状态寄存器 \isacode{cr*}/\isacode{sr*} 和专用寄存器 \isacode{sp}、\isacode{lr}、\isacode{ls}、\isacode{le}、\isacode{lc}、\isacode{dp}。
+  \item \textbf{AGU 寄存器}：5 组各 8 个 20-bit 地址与修饰符寄存器 \isacode{p0..p7}、\isacode{m0..m7}、\isacode{dj0..dj7}、\isacode{dn0..dn7}、\isacode{dc0..dc7}（共 40 个）。
+  \item \textbf{向量与稀疏掩码寄存器}：768 B 向量寄存器堆（\isacode{wl}/\isacode{wh}/\isacode{x}/\isacode{y} 多宽度别名）加 64 B 稀疏掩码寄存器 \isacode{q0..q3}。
+  \item \textbf{累加器寄存器}：9 组 1024-bit 宽累加器 \isacode{cm0..cm8}（共 1,152 B，可按半宽 \isacode{bm} 与四分之一宽 \isacode{am} 访问）。
+\end{itemize}
+
+需要特别注意两点：1024-bit 向量寄存器只有 \isacode{y2..y5}（即 \isacode{x4..x11}），没有 \isacode{y0}、\isacode{y1}，因为 \isacode{x0..x3} 与 \isacode{q0..q3} 组成 640-bit 的 \isacode{qx0..qx3}；累加器有 9 组 \isacode{cm0..cm8}，但 \isacode{vshuffle}、\isacode{vbcstshfl} 的 3-bit 目的字段 \isacode{mBMSm} 只能编码 \isacode{bm0..bm7}。
+
+\begin{figure}[htbp]
+  \centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \path (0,0) rectangle (166.000,-81.893);
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-5.164) {{\fontsize{8.03pt}{9.64pt}\selectfont\sffamily (a) 向量与掩码寄存器（低位在右）}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (3.689,-10.698) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily k = 0..3：x 与 q 拼成 640-bit qx}};
+  \draw[line width=0.45pt,fill=white,draw=black] (3.689,-12.542) rectangle (23.978,-16.969);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (13.833,-15.678) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily q k (128b)}};
+  \draw[line width=0.45pt,fill=white,draw=black] (25.822,-12.542) rectangle (55.333,-16.969);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (40.578,-15.678) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily wh k (256b)}};
+  \draw[line width=0.45pt,fill=white,draw=black] (55.333,-12.542) rectangle (84.844,-16.969);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (70.089,-15.678) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily wl k (256b)}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (86.689,-15.678) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily x k = [wh k, wl k]；qx k = [q k, x k]}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (3.689,-22.133) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily k = 4..11：两个相邻 x 拼成 y（不存在 y0、y1）}};
+  \draw[line width=0.45pt,fill=white,draw=black] (3.689,-23.978) rectangle (29.511,-28.404);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (16.600,-27.113) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily wh 2j+1}};
+  \draw[line width=0.45pt,fill=white,draw=black] (29.511,-23.978) rectangle (55.333,-28.404);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (42.422,-27.113) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily wl 2j+1}};
+  \draw[line width=0.45pt,fill=white,draw=black] (55.333,-23.978) rectangle (81.156,-28.404);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (68.244,-27.113) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily wh 2j}};
+  \draw[line width=0.45pt,fill=white,draw=black] (81.156,-23.978) rectangle (106.978,-28.404);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (94.067,-27.113) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily wl 2j}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (108.822,-27.113) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily y j = [x 2j+1, x 2j]，j = 2..5}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-34.307) {{\fontsize{8.03pt}{9.64pt}\selectfont\sffamily (b) 累加器（k = 0..8）}};
+  \draw[line width=0.45pt,fill=white,draw=black] (3.689,-36.889) rectangle (121.733,-41.316);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (62.711,-40.024) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily cm k (1024b)}};
+  \draw[line width=0.45pt,fill=white,draw=black] (3.689,-42.053) rectangle (62.711,-46.480);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (33.200,-45.189) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily bmh k [1023:512]}};
+  \draw[line width=0.45pt,fill=white,draw=black] (62.711,-42.053) rectangle (121.733,-46.480);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (92.222,-45.189) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily bml k [511:0]}};
+  \draw[line width=0.45pt,fill=white,draw=black] (3.689,-47.218) rectangle (33.200,-51.644);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (18.444,-50.353) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily amhh k}};
+  \draw[line width=0.45pt,fill=white,draw=black] (33.200,-47.218) rectangle (62.711,-51.644);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (47.956,-50.353) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily amhl k}};
+  \draw[line width=0.45pt,fill=white,draw=black] (62.711,-47.218) rectangle (92.222,-51.644);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (77.467,-50.353) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily amlh k}};
+  \draw[line width=0.45pt,fill=white,draw=black] (92.222,-47.218) rectangle (121.733,-51.644);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (106.978,-50.353) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily amll k}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (3.689,-54.596) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily vshuffle、vbcstshfl 的目的字段只能编码 bm0..bm7。}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-60.129) {{\fontsize{8.03pt}{9.64pt}\selectfont\sffamily (c) 标量寄存器对与 AGU 描述符}};
+  \draw[line width=0.45pt,fill=white,draw=black] (3.689,-62.711) rectangle (33.200,-67.138);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (18.444,-65.847) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily r 2k+17}};
+  \draw[line width=0.45pt,fill=white,draw=black] (33.200,-62.711) rectangle (62.711,-67.138);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (47.956,-65.847) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily r 2k+16}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (64.556,-65.847) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily l k，k = 0..7（只由 r16..r31 组成）}};
+  \draw[line width=0.45pt,fill=white,draw=black] (3.689,-68.613) rectangle (25.822,-73.040);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (14.756,-71.749) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily dc k}};
+  \draw[line width=0.45pt,fill=white,draw=black] (25.822,-68.613) rectangle (47.956,-73.040);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (36.889,-71.749) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily dj k}};
+  \draw[line width=0.45pt,fill=white,draw=black] (47.956,-68.613) rectangle (70.089,-73.040);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (59.022,-71.749) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily dn k}};
+  \draw[line width=0.45pt,fill=white,draw=black] (70.089,-68.613) rectangle (92.222,-73.040);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (81.156,-71.749) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily m k}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (94.067,-71.749) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily d k（2D，80b）}};
+  \draw[line width=0.45pt,fill=white,draw=black] (3.689,-74.516) rectangle (47.956,-78.942);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (25.822,-77.651) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily d k+4}};
+  \draw[line width=0.45pt,fill=white,draw=black] (47.956,-74.516) rectangle (92.222,-78.942);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (70.089,-77.651) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily d k}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (94.067,-77.651) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily d k\_3d（3D，160b），k = 0..3}};
+\end{tikzpicture}
+  \caption{AIE2 向量、稀疏掩码、累加器与 3D AGU 寄存器物理别名拓扑}
+\end{figure}
+
+\par\medskip
+
+\section{标量寄存器与专用寄存器}
+
+AIE2 的标量控制面由 32-bit 通用整数域、6-bit 移位量域与 20-bit 专用控制地址域组成。
+
+\subsection{32-bit 通用寄存器 \isacode{r0..r31} 与 64-bit 奇偶对 \isacode{l0..l7}}
+
+32 个通用寄存器 \isacode{r0..r31}（寄存器类 \isacode{eR}）位宽均为 32-bit，硬件编码 \isacode{HWEncoding[4:0]} 直接等于编号 \isacode{0..31}。除常规算术逻辑运算外，高半区 \isacode{r16..r31} 承担了多项硬件绑定的特殊职责：
+
+\begin{enumerate}
+  \item 64-bit 奇偶寄存器对 \isacode{r17:r16 .. r31:r30}（记作 \isacode{l0..l7}）：仅 \isacode{r16..r31} 可按相邻奇偶对拼接成 8 个 64-bit 宽标量寄存器 \isacode{lk = \{\allowbreak{}r(2k+17),\allowbreak{} r(2k+16)\}}（\isacode{k = 0..7}，低 32 位存偶数寄存器 \isacode{r(2k+16)}，高 32 位存奇数寄存器 \isacode{r(2k+17)}，3-bit 硬件编码为 \isacode{k}）。该寄存器对用于接收 64 通道 8-bit 向量比较产生的 64-bit 通道掩码、读取 64-bit Tile 周期计数器以及 64-bit 向量元素广播与提取。
+  \item 32-bit 向量比较掩码目标子集 \isacode{eRS8}（\isacode{r16..r23}）与动态索引子集 \isacode{eRS4}（\isacode{r16..r19}）：16-bit / 32-bit / \isacode{bf16} 向量比较与极值指令（如 \isacode{vlt.s16}、\isacode{vsel.32}）强制只能读写 \isacode{r16..r23}（3-bit 编码为 \isacode{reg - 16}）；\isacode{vextract} 的动态通道索引寄存器强制限定在 \isacode{r16..r19}（2-bit 编码为 \isacode{reg - 16}）。
+  \item 五枚指令级隐式固定操作数寄存器：
+\begin{itemize}
+  \item \isacode{r26}（\isacode{eR26}）：条件锁指令 \isacode{acq.cond} / \isacode{rel.cond} 的隐式条件输入寄存器（\isacode{r26 != 0} vs \isacode{r26 == 0}）。
+  \item \isacode{r27}（\isacode{eR27}）：标量条件选择指令 \isacode{sel.eqz} / \isacode{sel.nez} 的隐式选择控制寄存器。
+  \item \isacode{r28}（\isacode{eR28}）：AXI-Stream 主端口动态包尾指令 \isacode{mov ms,\allowbreak{} \$src,\allowbreak{} r28} 的隐式 \isacode{TLAST} 标志寄存器（取最低位 \isacode{r28[0]}）。
+  \item \isacode{r29}（\isacode{eR29}）：向量标量插入 \isacode{vinsert.*} 与广播混洗 \isacode{vbcstshfl.*} 的隐式通道索引/混洗控制寄存器。
+  \item \isacode{r31}（\isacode{eR31}）：单步无符号除法指令 \isacode{divs \$d0,\allowbreak{} r31,\allowbreak{} \$s0,\allowbreak{} \$s1} 隐式读写的滚动被除数/商移位寄存器（初值置被除数，每拍移入 1 位商，32 拍后 \isacode{r31} 保存最终商，\isacode{\$d0} 保存余数）。
+\end{itemize}
+\end{enumerate}
+
+\subsection{移位量寄存器 \isacode{s0..s3}、循环计数器 \isacode{lc} 与 20-bit 专用寄存器}
+
+下表列出标量域其余专用寄存器的位宽、硬件编码与架构功能：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{20.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{26.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{61.1mm}@{}}
+\toprule
+{\sffamily 寄存器名} & {\sffamily 数量 × 位宽} & {\sffamily 寄存器类} & {\sffamily 硬件编码 (\isacode{HWEnc})} & {\sffamily 架构功能说明} \\
+\midrule
+\endhead
+\isacode{s0 .. s3} & 4 × 32b (有效 6b) & \isacode{eS} (\isacode{mSs}/\isacode{mSm}) & \isacode{2b: 00..11} & 为 \isacode{VSRS}/\isacode{VST.SRS}/\isacode{VUPS}/\isacode{VLDA.UPS}/\isacode{VSHIFT.ALIGN} 提供移位位数 \\
+\isacode{sp} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 1100\_\allowbreak{}111} (\isacode{0x67}) & 硬件栈指针，支持 \isacode{[sp,\allowbreak{} \#imm]} 访存及 \isacode{padda [sp],\allowbreak{} \#imm} / \isacode{paddb [sp],\allowbreak{} \#imm}（32B 步进；不支持 \isacode{padds}） \\
+\isacode{lr} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0100\_\allowbreak{}111} (\isacode{0x27}) & 子程序返回链接寄存器，\isacode{jl} 在 \isacode{E4} 拍写入返回地址，\isacode{ret lr} 读取跳转 \\
+\isacode{ls} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0000\_\allowbreak{}111} (\isacode{0x07}) & 零开销硬件循环（ZOL）循环体起始字节 PC 地址 \\
+\isacode{le} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 1000\_\allowbreak{}111} (\isacode{0x47}) & 零开销硬件循环循环体末尾指令包字节 PC 地址 \\
+\isacode{dp} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0010\_\allowbreak{}111} (\isacode{0x17}) & 硬件稀疏/权重流解压引擎内部比特流游标指针 \\
+\isacode{lc} & 1 × 32b & \isacode{eLC} (独立 32b 类) & \isacode{7b: 1010\_\allowbreak{}111} (\isacode{0x57}) & 零开销硬件循环剩余迭代计数器（独立于 \isacode{eSpecial20}，支持 \isacode{mov}/\isacode{mova}/\isacode{movx}/\isacode{movxm}/\isacode{add.nc}） \\
+\isacode{CORE\_\allowbreak{}ID} & 1 × 20b (只读) & 仅源端 \isacode{mMvSclSrc} & \isacode{7b: 0110\_\allowbreak{}111} (\isacode{0x37}) & 当前 Compute Tile 物理坐标标识（只读源寄存器，不可作为写入目的操作数） \\
+\isacode{cntr} & 1 × 64b (只读) & \isacode{tile\_\allowbreak{}cntr} & 专用 \isacode{mov r奇:r偶,\allowbreak{} cntr} & Tile 自由运行 64-bit 核心时钟周期计数器（\isacode{E1} 单拍读入 \isacode{r17:r16..r31:r30}） \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\par\medskip
+
+\section{AGU 寄存器}
+
+为支撑零算术槽开销的多维张量块遍历，AIE2 配备了 5 组各 8 个 20-bit 地址与修饰符寄存器（地址按模 $2^{20}$ 回绕，硬件编码均为 3-bit \isacode{000..111}）：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{12.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{29.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{61.7mm}@{}}
+\toprule
+{\sffamily 寄存器族} & {\sffamily 数量 × 位宽} & {\sffamily 子类切分} & {\sffamily 复合绑定关系} & {\sffamily 在 AGU 寻址中的精确硬件角色} \\
+\midrule
+\endhead
+\isacode{p0 .. p7} & 8 × 20b & \isacode{eP} & 独立基址指针 & 存放当前访存字节有效地址 \isacode{EA}（覆盖 \isacode{0x00000..0xFFFFF}，前 256 KB 映射四向 SRAM） \\
+\isacode{m0 .. m7} & 8 × 20b & \isacode{eM} & \isacode{dk[19:0]} & 1D 后自增步长（\isacode{[p],\allowbreak{} m}），或 2D/3D 模式下的最外层出口回绕跳步（字节有符号偏移） \\
+\isacode{dn0 .. dn7} & 8 × 20b & \isacode{eDNL(0..3)}, \isacode{eDNH(4..7)} & \isacode{dk[39:20]} & 维度步进上限值：当 \isacode{dc < dn} 时执行内层步进，故该维实际访问次数为 \isacode{dn + 1} \\
+\isacode{dj0 .. dj7} & 8 × 20b & \isacode{eDJL(0..3)}, \isacode{eDJH(4..7)} & \isacode{dk[59:40]} & 变址偏移（\isacode{[p,\allowbreak{} dj]}），或 2D 的第 1 维步长（\isacode{dj0..7}）、3D 的第 1/2 维步长（\isacode{djk} / \isacode{dj(k+4)}） \\
+\isacode{dc0 .. dc7} & 8 × 20b & \isacode{eDCL(0..3)}, \isacode{eDCH(4..7)} & \isacode{dk[79:60]} & 当前维已执行的内层步进计数（启动前通常软件清零 \isacode{0}，步满 \isacode{dn} 时硬件自动归零） \\
+\isacode{d0 .. d7} & 8 × 80b & \isacode{eD} & \isacode{dk = \{\allowbreak{}dck,\allowbreak{} djk,\allowbreak{} dnk,\allowbreak{} mk\}} & \isacode{.2d} 访存与 \isacode{padda/\allowbreak{}b/\allowbreak{}s.2d} 使用的 2D 描述符伪套餐（3-bit 编码 \isacode{000..111}） \\
+\isacode{d0 .. d3} (3D) & 4 × 160b & \isacode{eDS} & \isacode{dk\_\allowbreak{}3d = \{\allowbreak{}d(k+4),\allowbreak{} dk\}} & \isacode{.3d} 访存与 \isacode{padda/\allowbreak{}b/\allowbreak{}s.3d} 使用的 3D 描述符伪套餐（2-bit 编码 \isacode{00..11}，占用 \isacode{k} 与 \isacode{k+4} 两套寄存器） \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\begin{isanote}{说明}
+在 3D 寻址套餐 \isacode{dk\_\allowbreak{}3d = [dk,\allowbreak{} d(k+4)]}（\isacode{k = 0..3}）中，第 1 维内层步进使用 \isacode{djk}（计数 \isacode{dck}/\isacode{dnk}），第 2 维折行步进使用 \isacode{dj(k+4)}（计数 \isacode{dc(k+4)}/\isacode{dn(k+4)}），而第 2 维跑满后的整页回绕跳步读取的是低半套的 \isacode{mk}——高半套中的 \isacode{m(k+4)} 在硬件 3D 状态机中完全闲置不用。
+\end{isanote}
+
+\subsection{跨标量寄存器类多路复用编码表（\isacode{mLdaScl} 与 \isacode{mMvSclSrc/\allowbreak{}Dst}）}
+
+在 \isacode{lda}/\isacode{st} 标量访存及 \isacode{mv} 槽 \isacode{mov} 指令中，7-bit 寄存器操作数字段通过后缀标签位（Tag Bits）将多套标量与 AGU 寄存器统一编码在同一字段内：
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (114.29,6.0);
+  \draw[line width=0.3pt] (22.86,0) -- (22.86,0.8);
+  \draw[line width=0.3pt] (45.71,0) -- (45.71,0.8);
+  \draw[line width=0.3pt] (68.57,0) -- (68.57,0.8);
+  \draw[line width=0.3pt] (91.43,0) -- (91.43,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 6};
+  \node[anchor=south east,inner sep=1pt] at (114.29,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (57.14,3.00) {\isabitlabel{113.49mm}{\footnotesize\ttfamily r\_\allowbreak{}idx[4:0]}};
+  \draw[line width=0.4pt] (114.29,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (137.14,0) -- (137.14,0.8);
+  \node[anchor=south west,inner sep=1pt] at (114.29,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (137.14,3.00) {\isabitlabel{44.91mm}{\footnotesize\ttfamily 0 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Register: mMvSclSrc / mMvSclDst (7-bit Polymorphic Scalar Encoding)}\par
+\end{minipage}\par\vspace{0.4em}
+
+两种 7-bit 多态标量操作数（\isacode{OP\_\allowbreak{}mMvSclSrc/\allowbreak{}Dst} 与 \isacode{OP\_\allowbreak{}mLdaScl/\allowbreak{}mSclSt}）的完整逐位映射对比如下：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{29.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{47.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.6mm}@{}}
+\toprule
+{\sffamily 目标寄存器族} & {\sffamily \isacode{OP\_\allowbreak{}mMvSclSrc /\allowbreak{} Dst}（\isacode{mv}/\isacode{lng} 槽 7-bit）} & {\sffamily \isacode{OP\_\allowbreak{}mLdaScl /\allowbreak{} mSclSt}（\isacode{lda}/\isacode{st} 槽 7-bit）} & {\sffamily \isacode{OP\_\allowbreak{}mAluCg}（\isacode{movx} 6-bit）} \\
+\midrule
+\endhead
+\isacode{r0 .. r31} (\isacode{k=0..31}) & \isacode{\{\allowbreak{}k[4:0],\allowbreak{} 2'b00\}} & \isacode{\{\allowbreak{}k[4:0],\allowbreak{} 2'b00\}} & \isacode{\{\allowbreak{}k[4:0],\allowbreak{} 1'b0\}} \\
+\isacode{m0 .. m7} (\isacode{k=0..7}) & \isacode{\{\allowbreak{}2'b00,\allowbreak{} k[2:0],\allowbreak{} 2'b10\}} & \isacode{\{\allowbreak{}2'b00,\allowbreak{} k[2:0],\allowbreak{} 2'b10\}} & 不支持 \\
+\isacode{dn0 .. dn7} (\isacode{k=0..7}) & \isacode{\{\allowbreak{}2'b01,\allowbreak{} k[2:0],\allowbreak{} 2'b10\}} & \isacode{\{\allowbreak{}2'b01,\allowbreak{} k[2:0],\allowbreak{} 2'b10\}} & 不支持 \\
+\isacode{dj0 .. dj7} (\isacode{k=0..7}) & \isacode{\{\allowbreak{}2'b10,\allowbreak{} k[2:0],\allowbreak{} 2'b10\}} & \isacode{\{\allowbreak{}2'b10,\allowbreak{} k[2:0],\allowbreak{} 2'b10\}} & 不支持 \\
+\isacode{dc0 .. dc7} (\isacode{k=0..7}) & \isacode{\{\allowbreak{}2'b11,\allowbreak{} k[2:0],\allowbreak{} 2'b10\}} & \isacode{\{\allowbreak{}2'b11,\allowbreak{} k[2:0],\allowbreak{} 2'b10\}} & 不支持 \\
+\isacode{p0 .. p7} (\isacode{k=0..7}) & \isacode{\{\allowbreak{}k[2:0],\allowbreak{} 4'b0011\}} & \isacode{\{\allowbreak{}k[2:0],\allowbreak{} 4'b1101\}} & 不支持 \\
+\isacode{s0 .. s3} (\isacode{k=0..3}) & \isacode{\{\allowbreak{}k[1:0],\allowbreak{} 5'b01011\}} & 不支持 & 不支持 \\
+\isacode{cr*} (\isacode{enc=0..11}) & \isacode{\{\allowbreak{}enc[3:0],\allowbreak{} 3'b001\}} & 不支持 & \isacode{movx} 专用 4-bit 槽位 \\
+\isacode{sr*} (\isacode{enc=0..9}) & \isacode{\{\allowbreak{}enc[3:0],\allowbreak{} 3'b101\}}（可读写） & 不支持 & 不支持 \\
+\isacode{ls/\allowbreak{}dp/\allowbreak{}lr/\allowbreak{}le/\allowbreak{}sp} 及 \isacode{lc}、\isacode{CORE\_\allowbreak{}ID} & \isacode{\{\allowbreak{}enc4[3:0],\allowbreak{} 3'b111\}}（\isacode{CORE\_\allowbreak{}ID} 仅限 \isacode{Src}） & 仅 \isacode{lr=7'b0000101}（\isacode{mova} 另含 \isacode{lc=7'b0010101}） & 仅 \isacode{lc=6'b000001} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\par\medskip
+
+\section{向量与掩码寄存器}
+
+AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 64 Bytes（512 bits） 独立稀疏掩码存储，通过严格的零开销硬件子寄存器别名对外暴露四种位宽视图：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{20.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{11.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{41.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{54.0mm}@{}}
+\toprule
+{\sffamily 视图名称} & {\sffamily 物理实例列表} & {\sffamily 单宽 × 数量} & {\sffamily 别名组成关系（低位在右）} & {\sffamily 硬件编码规则 (\isacode{HWEnc})} \\
+\midrule
+\endhead
+\isacode{wl0..wl11} & \isacode{wl0,\allowbreak{} wl1,\allowbreak{} ...,\allowbreak{} wl11} & 256b × 12 & \isacode{xk[255:0]} & 标准 \isacode{mWa/\allowbreak{}mWs}: \isacode{\{\allowbreak{}(k>>1)[2:0],\allowbreak{} k[0],\allowbreak{} 1'b0\}}；\isacode{OP\_\allowbreak{}mWm\_\allowbreak{}1}: \isacode{\{\allowbreak{}k[0],\allowbreak{} 1'b0,\allowbreak{} (k>>1)[2:0]\}} \\
+\isacode{wh0..wh11} & \isacode{wh0,\allowbreak{} wh1,\allowbreak{} ...,\allowbreak{} wh11} & 256b × 12 & \isacode{xk[511:256]} & 标准 \isacode{mWa/\allowbreak{}mWs}: \isacode{\{\allowbreak{}(k>>1)[2:0],\allowbreak{} k[0],\allowbreak{} 1'b1\}}；\isacode{OP\_\allowbreak{}mWm\_\allowbreak{}1}: \isacode{\{\allowbreak{}k[0],\allowbreak{} 1'b1,\allowbreak{} (k>>1)[2:0]\}} \\
+\isacode{x0..x11} & \isacode{x0,\allowbreak{} x1,\allowbreak{} ...,\allowbreak{} x11} & 512b × 12 & \isacode{xk = \{\allowbreak{}whk,\allowbreak{} wlk\}} & \isacode{4b: k[3:0]} (\isacode{0000 .. 1011}) \\
+\isacode{y2..y5} & 仅 \isacode{y2,\allowbreak{} y3,\allowbreak{} y4,\allowbreak{} y5} & 1024b × 4 & \isacode{y2=\{\allowbreak{}x5,\allowbreak{}x4\}}, \isacode{y3=\{\allowbreak{}x7,\allowbreak{}x6\}}, \isacode{y4=\{\allowbreak{}x9,\allowbreak{}x8\}}, \isacode{y5=\{\allowbreak{}x11,\allowbreak{}x10\}} & \isacode{2b/\allowbreak{}4b: (idx - 2)} (\isacode{y2\ensuremath{\rightarrow}00,\allowbreak{} y3\ensuremath{\rightarrow}01,\allowbreak{} y4\ensuremath{\rightarrow}10,\allowbreak{} y5\ensuremath{\rightarrow}11}) \\
+\isacode{q0..q3} & \isacode{q0,\allowbreak{} q1,\allowbreak{} q2,\allowbreak{} q3} & 128b × 4 & \isacode{qk = \{\allowbreak{}qhk[63:0],\allowbreak{} qlk[63:0]\}} & \isacode{2b: k[1:0]} (\isacode{00..11}) \\
+\isacode{qwl0..3 /\allowbreak{} qwh0..3} & \isacode{qwl0..3}, \isacode{qwh0..3} & 320b × 8 & \isacode{qwlk=\{\allowbreak{}wlk,\allowbreak{} qlk\}}, \isacode{qwhk=\{\allowbreak{}whk,\allowbreak{} qhk\}} & \isacode{OP\_\allowbreak{}mQXHLb} (3b): \isacode{qwhk=\{\allowbreak{}k[1:0],\allowbreak{}0\}}, \isacode{qwlk=\{\allowbreak{}k[1:0],\allowbreak{}1\}} \\
+\isacode{qx0..qx3} & \isacode{qx0,\allowbreak{} qx1,\allowbreak{} qx2,\allowbreak{} qx3} & 640b × 4 & \isacode{qxk = \{\allowbreak{}qk[127:0],\allowbreak{} xk[511:0]\}} & \isacode{2b: k[1:0]} (\isacode{00..11}，高 128b 为掩码 \isacode{qk}，低 512b 为权重 \isacode{xk}) \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\begin{isanote}{说明}
+修改任意子寄存器（例如通过 \isacode{vlda wl4,\allowbreak{} [p0]} 写入 \isacode{wl4}）会立即原地改变包含它的父寄存器 \isacode{x4}（低 256 位）与 \isacode{y2}（最低四分之一）的内容；反之亦然。硬件不存在任何隐式写合并缓冲或部分寄存器停顿惩罚，所有宽度视图共享同一块物理 SRAM/触发器阵列。
+\end{isanote}
+
+\par\medskip
+
+\section{累加器寄存器}
+
+为防止 2D 矩阵乘加与多级信号滤波出现中间精度损失或溢出，AIE2 配备了独立于向量堆的 9 × 1024-bit（共 1,152 Bytes）宽累加器寄存器堆，采用规整的四叉树子寄存器编码（记组号 $k \in \{0, 1, \dots, 8\}$）：
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (106.67,6.0);
+  \draw[line width=0.3pt] (26.67,0) -- (26.67,0.8);
+  \draw[line width=0.3pt] (53.33,0) -- (53.33,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (106.67,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (53.33,3.00) {\isabitlabel{105.87mm}{\footnotesize\ttfamily k [3:0]}};
+  \draw[line width=0.4pt] (106.67,0) rectangle (133.33,6.0);
+  \node[anchor=south,inner sep=1pt] at (120.00,6.0) {\scriptsize 1};
+  \node[inner sep=0pt] at (120.00,3.00) {\isabitlabel{25.87mm}{\footnotesize\ttfamily H}};
+  \draw[line width=0.4pt] (133.33,0) rectangle (160.00,6.0);
+  \node[anchor=south,inner sep=1pt] at (146.67,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (146.67,3.00) {\isabitlabel{25.87mm}{\footnotesize\ttfamily Q}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Register: Accumulator HWEncoding (6-bit AM / 5-bit BM / 4-bit CM)}\par
+\end{minipage}\par\vspace{0.4em}
+
+其中 \isacode{k[3:0]}（取值 \isacode{0000..1000}）指定所属的 1024-bit 根累加器 \isacode{cm0..cm8}，低 2 位选择半区 \isacode{H} 与四分之一区 \isacode{Q}：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{11.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{30.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{49.8mm}@{}}
+\toprule
+{\sffamily 累加器层级} & {\sffamily 寄存器名称 (\isacode{k = 0..8})} & {\sffamily 单宽 × 总数} & {\sffamily 覆盖 \isacode{cmk} 位段} & {\sffamily 硬件编码位串} & {\sffamily 典型关联指令与通道类型} \\
+\midrule
+\endhead
+1024-bit 全宽 & \isacode{cm0 .. cm8} & 1024b × 9 & \isacode{cmk[1023:0]} & \isacode{4b: k[3:0]} & 整数 \isacode{vmac}/\isacode{vmul} (\isacode{v32acc32} / \isacode{v16acc64}), \isacode{vups}, \isacode{vsrs}, \isacode{vclr} \\
+512-bit 低半 & \isacode{bml0 .. bml8} & 512b × 9 & \isacode{cmk[511:0]} & \isacode{5b: \{\allowbreak{}k[3:0],\allowbreak{} 0\}} & 浮点 \isacode{vmac.f}/\isacode{vmul.f} (\isacode{v16accfloat}), \isacode{vlda.ups}, \isacode{vst.srs}, \isacode{SCD}/\isacode{MCD} \\
+512-bit 高半 & \isacode{bmh0 .. bmh8} & 512b × 9 & \isacode{cmk[1023:512]} & \isacode{5b: \{\allowbreak{}k[3:0],\allowbreak{} 1\}} & 同上（注：\isacode{vshuffle}/\isacode{vbcstshfl} 目的端仅限 \isacode{bml0..7}/\isacode{bmh0..7}） \\
+256-bit 切片 0 & \isacode{amll0 .. amll8} & 256b × 9 & \isacode{cmk[255:0]} & \isacode{6b: \{\allowbreak{}k[3:0],\allowbreak{} 00\}} & 256b 累加器直通访存 \isacode{vlda}/\isacode{vst}、\isacode{vmov}、\isacode{vfloor.s32.bf16} \\
+256-bit 切片 1 & \isacode{amlh0 .. amlh8} & 256b × 9 & \isacode{cmk[511:256]} & \isacode{6b: \{\allowbreak{}k[3:0],\allowbreak{} 01\}} & 同上 \\
+256-bit 切片 2 & \isacode{amhl0 .. amhl8} & 256b × 9 & \isacode{cmk[767:512]} & \isacode{6b: \{\allowbreak{}k[3:0],\allowbreak{} 10\}} & 同上 \\
+256-bit 切片 3 & \isacode{amhh0 .. amhh8} & 256b × 9 & \isacode{cmk[1023:768]} & \isacode{6b: \{\allowbreak{}k[3:0],\allowbreak{} 11\}} & 同上 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\par\medskip
+
+\section{控制与状态寄存器}
+
+控制寄存器决定量化通路的舍入、饱和、动态符号与浮点异常屏蔽策略（可通过 \isacode{mov cr*,\allowbreak{} r*} 或 \isacode{movx cr*,\allowbreak{} r*} 写入）；状态寄存器记录进位、量化溢出、稀疏流欠载与流握手状态（可通过 \isacode{mov r*,\allowbreak{} sr*} 读取）。
+
+\subsection{控制寄存器（\isacode{mCRm}）与状态寄存器（\isacode{mSRm}）全表}
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{83.1mm}@{}}
+\toprule
+{\sffamily 类别} & {\sffamily 寄存器名} & {\sffamily 4-bit \isacode{HWEnc}} & {\sffamily 位宽与有效域说明} \\
+\midrule
+\endhead
+控制 (\isacode{cr*}) & \isacode{crVaddSign} & \isacode{0b0000} (\isacode{0}) & \isacode{1b}: 动态向量算术/比较/提取指令（\isacode{.d8/\allowbreak{}.d16/\allowbreak{}.d32}）符号控制（\isacode{0}=无符号, \isacode{1}=有符号） \\
+控制 (\isacode{cr*}) & \isacode{crF2FMask} & \isacode{0b0001} (\isacode{1}) & 浮点转 \isacode{bf16}（\isacode{vconv.bf16.fp32} / \isacode{vst.conv}）异常事件屏蔽位 \\
+控制 (\isacode{cr*}) & \isacode{crF2IMask} & \isacode{0b0010} (\isacode{2}) & \isacode{bf16} 转整数（\isacode{vfloor.s32.bf16}）异常事件屏蔽位 \\
+控制 (\isacode{cr*}) & \isacode{crFPMask} & \isacode{0b0011} (\isacode{3}) & \isacode{vec} 槽 \isacode{bf16/\allowbreak{}fp32} 矩阵与累加器运算异常屏蔽位 \\
+控制 (\isacode{cr*}) & \isacode{crMCDEn} & \isacode{0b0100} (\isacode{4}) & \isacode{1b}: 主 Cascade 输出端口（\isacode{MCD}）使能位（\isacode{1}=开启写出，\isacode{0}=屏蔽写出） \\
+控制 (\isacode{cr*}) & \isacode{crPackSign} & \isacode{0b0101} (\isacode{5}) & \isacode{1b}: 动态打包指令（\isacode{vpack.d*} / \isacode{vst.pack.d*}）目标有符号标志（\isacode{0}=无符号, \isacode{1}=有符号） \\
+控制 (\isacode{cr*}) & \isacode{crRnd} & \isacode{0b0110} (\isacode{6}) & \isacode{4b}: \isacode{SRS} 与浮点转换全局舍入模式（共 10 种合法模式，见 §2.5.2） \\
+控制 (\isacode{cr*}) & \isacode{crSCDEn} & \isacode{0b0111} (\isacode{7}) & \isacode{1b}: 从 Cascade 输入端口（\isacode{SCD}）使能位（\isacode{1}=从上游核读取，\isacode{0}=读入全零向量） \\
+控制 (\isacode{cr*}) & \isacode{crSRSSign} & \isacode{0b1000} (\isacode{8}) & \isacode{1b}: 动态 \isacode{SRS} 指令（\isacode{vsrs.d*} / \isacode{vst.srs.d*}）输出有符号标志（\isacode{0}=无符号, \isacode{1}=有符号） \\
+控制 (\isacode{cr*}) & \isacode{crSat} & \isacode{0b1001} (\isacode{9}) & \isacode{2b}: 全局饱和模式：\isacode{0}=不饱和截断(\isacode{clr\_\allowbreak{}sat}), \isacode{1}=二补数饱和(\isacode{set\_\allowbreak{}sat}), \isacode{3}=对称饱和(\isacode{set\_\allowbreak{}symsat}) \\
+控制 (\isacode{cr*}) & \isacode{crUPSSign} & \isacode{0b1010} (\isacode{10}) & \isacode{1b}: 动态 \isacode{UPS} 指令（\isacode{vups.*.d*} / \isacode{vlda.ups.*.d*}）输入有符号标志（\isacode{0}=零扩展, \isacode{1}=符号扩展） \\
+控制 (\isacode{cr*}) & \isacode{crUnpackSign} & \isacode{0b1011} (\isacode{11}) & \isacode{1b}: 动态解包指令（\isacode{vunpack.d*} / \isacode{vldb.unpack.d*}）源数据符号扩展控制（\isacode{0}=无符号, \isacode{1}=有符号） \\
+状态 (\isacode{sr*}) & \isacode{srCarry} & \isacode{0b0000} (\isacode{0}) & \isacode{1b}: 标量 \isacode{add}/\isacode{adc}/\isacode{sub}/\isacode{sbc}/\isacode{abs}/\isacode{jnzd} 产生的进位/借位标志 \\
+状态 (\isacode{sr*}) & \isacode{srCompr\_\allowbreak{}uf} & \isacode{0b0001} (\isacode{1}) & \isacode{1b}: 压缩/稀疏流缓冲区欠载标志 \\
+状态 (\isacode{sr*}) & \isacode{srF2FFlags} & \isacode{0b0010} (\isacode{2}) & \isacode{fp32 \ensuremath{\rightarrow} bf16} 转换 IEEE 浮点异常粘滞标志位 \\
+状态 (\isacode{sr*}) & \isacode{srF2IFlags} & \isacode{0b0011} (\isacode{3}) & \isacode{bf16 \ensuremath{\rightarrow} s32} 转换异常粘滞标志位 \\
+状态 (\isacode{sr*}) & \isacode{srFPFlags} & \isacode{0b0100} (\isacode{4}) & \isacode{vec} 槽浮点运算 IEEE 异常标志位（在 \isacode{E7} 阶段更新） \\
+状态 (\isacode{sr*}) & \isacode{srMS0} & \isacode{0b0101} (\isacode{5}) & \isacode{1b}: 非阻塞主流写出（\isacode{mov.nb ms,\allowbreak{} ...}）成功/满状态标志（\isacode{E3} 更新） \\
+状态 (\isacode{sr*}) & \isacode{srSRS\_\allowbreak{}of} & \isacode{0b0110} (\isacode{6}) & \isacode{1b}: \isacode{VSRS} / \isacode{VSRSM} / \isacode{VST.SRS} 饱和溢出标志（\isacode{E3} 更新） \\
+状态 (\isacode{sr*}) & \isacode{srSS0} & \isacode{0b0111} (\isacode{7}) & \isacode{2b} (\isacode{[1:0]}): 从流读取状态（\isacode{bit 0} = \isacode{TLAST}，\isacode{bit 1} = 有效命中；非阻塞空为 \isacode{0}，普通字为 \isacode{2}，尾字为 \isacode{3}，\isacode{E8} 更新） \\
+状态 (\isacode{sr*}) & \isacode{srSparse\_\allowbreak{}of} & \isacode{0b1000} (\isacode{8}) & \isacode{1b}: 硬件稀疏解压器异常/溢出标志（\isacode{E6} 更新） \\
+状态 (\isacode{sr*}) & \isacode{srUPS\_\allowbreak{}of} & \isacode{0b1001} (\isacode{9}) & \isacode{1b}: \isacode{VUPS} / \isacode{VLDA.UPS} 左移越界饱和标志 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{\isacode{crRnd} 十档硬件舍入模式与 \isacode{crSat} 三档饱和数学定义}
+
+设输入精确累加值为有符号整数 $X$，右移位数为 $s \ge 0$。当 $s = 0$ 时不产生小数位，直接返回 $X$；当 $s > 0$ 时，记整数商 $q = \lfloor X / 2^s \rfloor$，余数 $r = X \bmod 2^s \in [0, 2^s - 1]$，半位阈值 $H = 2^{s-1}$。\isacode{crRnd} 全部 10 个合法枚举值的精确数学行为对照如下：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{40.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{26.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{52.5mm}@{}}
+\toprule
+{\sffamily 模式名} & {\sffamily \isacode{crRnd} 值} & {\sffamily 舍入策略分类} & {\sffamily 精确数学输出公式（$s > 0$）} \\
+\midrule
+\endhead
+\isacode{rnd\_\allowbreak{}floor} & \isacode{0} (\isacode{0b0000}) & 截断向下（向 $-\infty$） & $q$（直接丢弃低 $s$ 位） \\
+\isacode{rnd\_\allowbreak{}ceil} & \isacode{1} (\isacode{0b0001}) & 无半位向上（向 $+\infty$） & $q + (r > 0 \ ? \ 1 : 0)$ \\
+\isacode{rnd\_\allowbreak{}sym\_\allowbreak{}floor} & \isacode{2} (\isacode{0b0010}) & 向零截断（Truncate toward $0$） & $(X < 0 \land r > 0) \ ? \ (q + 1) : q$ \\
+\isacode{rnd\_\allowbreak{}sym\_\allowbreak{}ceil} & \isacode{3} (\isacode{0b0011}) & 远离零进位（Away from $0$） & $(X \ge 0 \land r > 0) \ ? \ (q + 1) : q$ \\
+\isacode{rnd\_\allowbreak{}neg\_\allowbreak{}inf} & \isacode{8} (\isacode{0b1000}) & 四舍五入，半数向 $-\infty$ & $q + (r > H \ ? \ 1 : 0)$ \\
+\isacode{rnd\_\allowbreak{}pos\_\allowbreak{}inf} & \isacode{9} (\isacode{0b1001}) & 四舍五入，半数向 $+\infty$ & $q + (r \ge H \ ? \ 1 : 0)$ \\
+\isacode{rnd\_\allowbreak{}sym\_\allowbreak{}zero} & \isacode{10} (\isacode{0b1010}) & 四舍五入，半数向 $0$ & $X \ge 0 \ ? \ (q + [r > H]) : (q + [r \ge H])$ \\
+\isacode{rnd\_\allowbreak{}sym\_\allowbreak{}inf} & \isacode{11} (\isacode{0b1011}) & 四舍五入，半数远离 $0$ & $X \ge 0 \ ? \ (q + [r \ge H]) : (q + [r > H])$ \\
+\isacode{rnd\_\allowbreak{}conv\_\allowbreak{}even} & \isacode{12} (\isacode{0b1100}) & 银行家舍入：半数向最近偶数 & $q + ([r > H] \lor ([r == H] \land (q \bmod 2 == 1)))$ \\
+\isacode{rnd\_\allowbreak{}conv\_\allowbreak{}odd} & \isacode{13} (\isacode{0b1101}) & 收敛奇舍入：半数向最近奇数 & $q + ([r > H] \lor ([r == H] \land (q \bmod 2 == 0)))$ \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+舍入后的整数 $Y$ 进入宽度为 $W \in \{4, 8, 16, 32\}$ 的饱和单元时，\isacode{crSat} 的三档行为定义如下：
+
+\begin{enumerate}
+  \item \isacode{crSat = 0}（无饱和截断）：直接输出低 $W$ 位 \isacode{Y[W-1:0]}，但若 $Y$ 超出目标类型可表示区间，硬件依然会置位溢出标志 \isacode{srSRS\_\allowbreak{}of = 1}。
+  \item \isacode{crSat = 1}（常规二补数/无符号饱和 \isacode{set\_\allowbreak{}sat}）：有符号目标钳位至 $[-2^{W-1}, \ 2^{W-1}-1]$；无符号目标钳位至 $[0, \ 2^W - 1]$。
+  \item \isacode{crSat = 3}（对称有符号饱和 \isacode{set\_\allowbreak{}symsat}）：有符号目标钳位至对称区间 $[-2^{W-1} + 1, \ 2^{W-1} - 1]$（屏蔽最负值 $-128 / -32768$，防止后续复数共轭或取负运算二次溢出）；无符号目标仍钳位至 $[0, \ 2^W - 1]$。
+\end{enumerate}
+
+\par\medskip
+
+\section{数据类型与调用约定}
+
+\subsection{原生标量、向量与累加器类型总表}
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{49.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{52.2mm}@{}}
+\toprule
+{\sffamily 类型分类} & {\sffamily 支持元素精度} & {\sffamily 寄存器承载形态} & {\sffamily 对齐约束与硬件说明} \\
+\midrule
+\endhead
+标量整数与指针 & \isacode{i8}, \isacode{u8}, \isacode{i16}, \isacode{u16}, \isacode{i32}, \isacode{u32}, \isacode{i20 (ptr)} & \isacode{r0..r31} (32b), \isacode{p0..p7} (20b) & 32b 访存要求 4B 对齐；8b/16b 支持任意字节/半字对齐 \\
+窄比特定点向量 & \isacode{int4}, \isacode{uint4}, \isacode{int8}, \isacode{uint8}, \isacode{int16}, \isacode{uint16}, \isacode{int32}, \isacode{uint32} & \isacode{w} (256b), \isacode{x} (512b), \isacode{y} (1024b) & \isacode{int4} 每字节打包 2 个元素（低 4 位为偶通道，高 4 位为奇通道）；256b+ 访存 32B 对齐 \\
+浮点向量 & \isacode{bfloat16} (1b 符号 + 8b 指数 + 7b 尾数), \isacode{float} (FP32) & \isacode{w} (\isacode{v16bf16}), \isacode{x} (\isacode{v32bf16}), \isacode{y} (\isacode{v64bf16}) & 原生矩阵乘法输入为 \isacode{bf16}；单精度 \isacode{fp32} 向量运算通过双/三拍 \isacode{bf16} 拆分仿真或累加器执行 \\
+复数向量 & \isacode{cint16} (32b), \isacode{cint32} (64b) & \isacode{x} (\isacode{v16cint16} / \isacode{v8cint32}) & 实部存低半字、虚部存高半字，由 \isacode{conf.sub\_\allowbreak{}mask} 原生支持共轭与蝶形乘加 \\
+宽累加器类型 & \isacode{acc32} (32b), \isacode{acc64} (64b), \isacode{accfloat} (IEEE FP32) & \isacode{am} (256b), \isacode{bm} (512b), \isacode{cm} (1024b) & \isacode{cm} 容纳 \isacode{v32acc32} 或 \isacode{v16acc64}；\isacode{bm} 容纳 \isacode{v16accfloat}、\isacode{v16acc32} 或 \isacode{v8acc64} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{C/C++ 调用约定}
+
+\begin{enumerate}
+  \item 标量与指针参数传递：指针参数依次使用 \isacode{p0..p5}；32-bit 标量（\isacode{i8/\allowbreak{}i16/\allowbreak{}bf16} 自动提升至 \isacode{i32}）依次使用 \isacode{r0..r7}；纯标量 \isacode{i64} 按两个 32-bit GPR 对传递（首参占 \isacode{r0,\allowbreak{} r1}），而 64-bit 向量类型（如 \isacode{v2int32} / \isacode{<2 x i32>}）使用 \isacode{r17:r16 .. r31:r30}（\isacode{l0..l7}）。
+  \item 向量、累加器与掩码参数传递：128-bit 与 256-bit 向量依次按 \isacode{wl} 偶号（\isacode{wl0,\allowbreak{} wl2..wl10}）、\isacode{wl} 奇号（\isacode{wl1..wl11}）、\isacode{wh} 偶/奇号分配（256-bit 普通向量在 \isacode{w} 耗尽后可回退借用 \isacode{am}）；512-bit 向量按先偶后奇顺序使用 \isacode{x0,\allowbreak{} x2..x10,\allowbreak{} x1,\allowbreak{} x3..x11}；1024-bit 向量使用 \isacode{y2..y5}；累加器按对应位宽使用 \isacode{am}/\isacode{bm}/\isacode{cm}；掩码使用 \isacode{q0,\allowbreak{} q2,\allowbreak{} q1,\allowbreak{} q3}。
+  \item 返回值寄存器：指针通过 \isacode{p0,\allowbreak{} p1} 返回；32b/64b 标量通过 \isacode{r0,\allowbreak{} r1} 返回；向量与累加器按上述同类首寄存器返回。
+  \item 被调用者保存寄存器（Callee-Saved）：\isacode{lr}、\isacode{r16..r23}（即 \isacode{l0..l3}）以及 \isacode{p6,\allowbreak{} p7}（其中 \isacode{p7} 可兼任帧指针 FP）。其余全部 \isacode{r0..r15,\allowbreak{} r24..r31}、\isacode{p0..p5}、全部修饰符 \isacode{m/\allowbreak{}dj/\allowbreak{}dn/\allowbreak{}dc} 以及全部向量/累加器寄存器均为调用者保存（Caller-Saved）。
+  \item 栈增长方向与对齐：AIE2 栈向高地址方向增长，调用约定要求 \isacode{sp} 保持 32 Bytes（256-bit）对齐：进入函数分配栈帧时执行正步进 \isacode{padda [sp],\allowbreak{} \#+frame\_\allowbreak{}size}（或 \isacode{paddb [sp],\allowbreak{} \#+frame\_\allowbreak{}size}），函数体内通过负偏移 \isacode{[sp,\allowbreak{} \#-offset]} 访问当前栈帧槽位，退出前执行 \isacode{padda [sp],\allowbreak{} \#-frame\_\allowbreak{}size} 回收栈帧。
+\end{enumerate}

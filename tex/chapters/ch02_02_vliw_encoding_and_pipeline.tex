@@ -1,0 +1,606 @@
+% Auto-generated from 02_vliw_encoding_and_pipeline.md by build_spec.py — DO NOT EDIT BY HAND
+\chapter{指令包编码与流水线}\label{ch:02_vliw_encoding_and_pipeline}
+
+AIE2 指令编码分两层：外层是 16-bit 对齐、8 档长度（16b～128b）、由包最低位前缀区分的 78 种复合包模板（Composite Formats）；内层是 7 类定宽指令槽（\isacode{ldb} 16b、\isacode{lda} 21b、\isacode{st} 21b、\isacode{alu} 20b、\isacode{mv} 22b、\isacode{vec} 26b、合并槽 \isacode{lng} 42b）。满载的 128-bit 包可同时驱动 6 个功能单元，只用 2 个格式位（编码效率 98.4\%）；稀疏的标量代码可用 16-bit 或 32-bit 短包，避免定长 VLIW 的 \isacode{NOP} 膨胀。
+
+\begin{figure}[htbp]
+  \centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \path (0,0) rectangle (166.000,-115.093);
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-5.164) {{\fontsize{8.03pt}{9.64pt}\selectfont\sffamily (a) 指令包长度由最低若干位区分（小端，16-bit 对齐）}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-11.804) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 16-bit}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-8.853) rectangle (33.200,-12.911);
+  \draw[line width=0.45pt,draw=black] (22.133,-8.853) -- (22.133,-12.911);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (27.667,-11.804) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily 0001}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (35.044,-11.804) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily nop}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-16.969) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 32-bit}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-14.018) rectangle (47.956,-18.076);
+  \draw[line width=0.45pt,draw=black] (36.889,-14.018) -- (36.889,-18.076);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (42.422,-16.969) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily 1001}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (27.667,-16.969) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily 1 槽}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-22.133) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 48-bit}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-19.182) rectangle (62.711,-23.240);
+  \draw[line width=0.45pt,draw=black] (51.644,-19.182) -- (51.644,-23.240);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (57.178,-22.133) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily x101}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (35.044,-22.133) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily 2 槽或 1 个 lng}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-27.298) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 64-bit}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-24.347) rectangle (77.467,-28.404);
+  \draw[line width=0.45pt,draw=black] (66.400,-24.347) -- (66.400,-28.404);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (71.933,-27.298) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily 0011}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (42.422,-27.298) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily 2～3 槽}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-32.462) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 80-bit}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-29.511) rectangle (92.222,-33.569);
+  \draw[line width=0.45pt,draw=black] (81.156,-29.511) -- (81.156,-33.569);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (86.689,-32.462) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily 1011}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (49.800,-32.462) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily 3 槽}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-37.627) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 96-bit}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-34.676) rectangle (106.978,-38.733);
+  \draw[line width=0.45pt,draw=black] (95.911,-34.676) -- (95.911,-38.733);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (101.444,-37.627) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily 0111}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (57.178,-37.627) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily 4 槽}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-42.791) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 112-bit}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-39.840) rectangle (121.733,-43.898);
+  \draw[line width=0.45pt,draw=black] (110.667,-39.840) -- (110.667,-43.898);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (116.200,-42.791) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily 1111}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (64.556,-42.791) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily 5 槽}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-47.956) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 128-bit}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-45.004) rectangle (136.489,-49.062);
+  \draw[line width=0.45pt,draw=black] (125.422,-45.004) -- (125.422,-49.062);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (130.956,-47.956) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily xxx0}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (71.933,-47.956) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily 6 槽}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-54.227) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 128-bit 槽序}};
+  \draw[line width=0.45pt,fill=white,draw=black] (18.444,-51.276) rectangle (33.200,-55.333);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (25.822,-54.227) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily ldb 16}};
+  \draw[line width=0.45pt,fill=white,draw=black] (33.200,-51.276) rectangle (52.567,-55.333);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (42.883,-54.227) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily lda 21}};
+  \draw[line width=0.45pt,fill=white,draw=black] (52.567,-51.276) rectangle (71.933,-55.333);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (62.250,-54.227) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily st 21}};
+  \draw[line width=0.45pt,fill=white,draw=black] (71.933,-51.276) rectangle (90.378,-55.333);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (81.156,-54.227) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily alu 20}};
+  \draw[line width=0.45pt,fill=white,draw=black] (90.378,-51.276) rectangle (110.667,-55.333);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (100.522,-54.227) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily mv 22}};
+  \draw[line width=0.45pt,fill=white,draw=black] (110.667,-51.276) rectangle (111.589,-55.333);
+  \draw[line width=0.45pt,fill=white,draw=black] (111.589,-51.276) rectangle (135.567,-55.333);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (123.578,-54.227) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily vec 26}};
+  \draw[line width=0.45pt,fill=white,draw=black] (135.567,-51.276) rectangle (136.489,-55.333);
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (137.964,-54.227) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily ← bit 0}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-61.604) {{\fontsize{8.03pt}{9.64pt}\selectfont\sffamily (b) 读写所在流水级（R = 读操作数，W = 写回）}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (49.062,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E1}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (62.342,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E2}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (75.622,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E3}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (88.902,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E4}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (102.182,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E5}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (115.462,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E6}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (128.742,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E7}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (142.022,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E8}};
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (155.302,-66.769) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily E9}};
+  \draw[line width=0.45pt,draw=black] (42.422,-67.876) -- (161.942,-67.876);
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-71.933) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 标量 add / and}};
+  \draw[line width=0.45pt,fill=white,draw=black] (43.160,-68.982) rectangle (54.964,-73.040);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (49.062,-71.933) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily R / W}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-77.467) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily mul、mv 槽向量}};
+  \draw[line width=0.45pt,fill=white,draw=black] (43.160,-74.516) rectangle (54.964,-78.573);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (49.062,-77.467) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily R}};
+  \draw[line width=0.45pt,fill=white,draw=black] (56.440,-74.516) rectangle (68.244,-78.573);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (62.342,-77.467) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily W}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-83.000) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 整数 vmac}};
+  \draw[line width=0.45pt,fill=white,draw=black] (43.160,-80.049) rectangle (54.964,-84.107);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (49.062,-83.000) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily R x,y}};
+  \draw[line width=0.45pt,fill=white,draw=black] (69.720,-80.049) rectangle (81.524,-84.107);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (75.622,-83.000) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily R cm}};
+  \draw[line width=0.45pt,fill=white,draw=black] (96.280,-80.049) rectangle (108.084,-84.107);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (102.182,-83.000) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily W cm}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-88.533) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 浮点 vmac.f}};
+  \draw[line width=0.45pt,fill=white,draw=black] (43.160,-85.582) rectangle (54.964,-89.640);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (49.062,-88.533) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily R x,y}};
+  \draw[line width=0.45pt,fill=white,draw=black] (69.720,-85.582) rectangle (81.524,-89.640);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (75.622,-88.533) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily R bm}};
+  \draw[line width=0.45pt,fill=white,draw=black] (109.560,-85.582) rectangle (121.364,-89.640);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (115.462,-88.533) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily W bm}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-94.067) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily lda / vlda}};
+  \draw[line width=0.45pt,fill=white,draw=black] (43.160,-91.116) rectangle (54.964,-95.173);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (49.062,-94.067) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily AGU}};
+  \draw[line width=0.45pt,fill=white,draw=black] (122.840,-91.116) rectangle (134.644,-95.173);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (128.742,-94.067) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily W}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (3.689,-99.600) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily vlda.ups}};
+  \draw[line width=0.45pt,fill=white,draw=black] (43.160,-96.649) rectangle (54.964,-100.707);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (49.062,-99.600) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily AGU}};
+  \draw[line width=0.45pt,fill=white,draw=black] (122.840,-96.649) rectangle (134.644,-100.707);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (128.742,-99.600) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily R s}};
+  \draw[line width=0.45pt,fill=white,draw=black] (136.120,-96.649) rectangle (147.924,-100.707);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (142.022,-99.600) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily R crSat}};
+  \draw[line width=0.45pt,fill=white,draw=black] (149.400,-96.649) rectangle (161.204,-100.707);
+  \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (155.302,-99.600) {{\fontsize{6.23pt}{7.48pt}\selectfont\ttfamily W}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (3.689,-104.764) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 依赖两条指令的最小发射间隔 = 写回级 − 读取级 + 1 − 旁路节省拍数。}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (3.689,-108.453) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 例：同一 cm 上 vmac→vmac 为 5−3+1−1 = 2 拍；同一 bm 上 vmac.f→vmac.f 为 6−3+1 = 4 拍。}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (3.689,-112.142) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 分支（j / jl / jz / jnz / ret）后紧跟 5 个延迟槽包，无论是否跳转都会执行。}};
+\end{tikzpicture}
+  \caption{AIE2 变长 VLIW 指令包前缀编码阶梯与完全暴露流水线 (Exposed Pipeline) 时序}
+\end{figure}
+
+\par\medskip
+
+\section{发射槽}
+
+AIE2 硬件解码器定义了 7 个实指令槽与 1 个仅用于包长消歧的虚拟空槽（\isacode{nop}），其精确位宽、单独成包最小字节数及功能边界对比如下：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{13.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{76.9mm}@{}}
+\toprule
+{\sffamily 槽位标识符} & {\sffamily 槽净位宽} & {\sffamily 独立最小包长} & {\sffamily 硬件译码命名空间} & {\sffamily 核心执掌单元与典型指令} \\
+\midrule
+\endhead
+\isacode{ldb} & \isacode{16-bit} & 32-bit (4B) & \isacode{Ldb} & Load Unit B + AGU-B：\isacode{vldb}, \isacode{vldb.128}, \isacode{vldb.unpack}, \isacode{vldb.4x}, \isacode{vldb.sparse/\allowbreak{}compr}, \isacode{vunpack}, \isacode{paddb}, \isacode{nopb} \\
+\isacode{lda} & \isacode{21-bit} & 32-bit (4B) & \isacode{Lda} & Load Unit A + AGU-A + UPS：\isacode{lda*}, \isacode{vlda*}, \isacode{vlda.ups}, \isacode{vlda.conv}, 子字存储 \isacode{st.s8/\allowbreak{}s16}, \isacode{mova}, \isacode{padda}, \isacode{SCD}, \isacode{SS}, \isacode{nopa} \\
+\isacode{st} & \isacode{21-bit} & 32-bit (4B) & \isacode{St} & Store Unit + AGU-S + SRS：\isacode{st*}, \isacode{vst*}, \isacode{vst.srs}, \isacode{vsrs}, \isacode{vst.pack}, \isacode{vpack}, \isacode{vconv.bf16}, \isacode{vfloor}, \isacode{padds}, \isacode{MCD}, \isacode{MS}, \isacode{nops} \\
+\isacode{alu} & \isacode{20-bit} & 32-bit (4B) & \isacode{Alu} & 32b 标量 ALU + 锁控制：标量算术逻辑/移位/乘除步进、\isacode{movx}、\isacode{acq}/\isacode{rel}、间接跳转 \isacode{j/\allowbreak{}jl/\allowbreak{}jnzd}、\isacode{ret lr}、\isacode{event}、\isacode{done}、\isacode{nopx} \\
+\isacode{mv} & \isacode{22-bit} & 32-bit (4B) & \isacode{Mv} & 1D 向量引擎 + 跨堆搬运：\isacode{vadd/\allowbreak{}vsub/\allowbreak{}vcmp/\allowbreak{}vsel}, \isacode{vshuffle}, \isacode{vshift}, \isacode{vbcst/\allowbreak{}vinsert/\allowbreak{}vextract}, \isacode{vmov}, \isacode{vups}, \isacode{vsrsm}, \isacode{mov}, \isacode{add.nc}, \isacode{nopm} \\
+\isacode{vec} & \isacode{26-bit} & 32-bit (4B) & \isacode{Vec} & 2D 矩阵张量引擎 + 累加器 ALU：\isacode{vmac[.f]}, \isacode{vmul[.f]}, \isacode{vaddmac[.f]}, \isacode{vmsc[.f]}, \isacode{vadd/\allowbreak{}vsub[.f]}, \isacode{vneg[.f]}, \isacode{vclr}, \isacode{vmov.d}, \isacode{nopv} \\
+\isacode{lng} & \isacode{42-bit} & 48-bit (6B) & \isacode{Lng} & 占用 \isacode{alu + mv} 两槽：\isacode{movxm}（32-bit 立即数）、\isacode{j} / \isacode{jl} / \isacode{jz} / \isacode{jnz}（20-bit 绝对地址）、\isacode{nopxm} \\
+\isacode{nop} & \isacode{1-bit} & 16-bit (2B) & \isacode{Nop} & 16-bit 独立空包 \isacode{nop}，或与 \isacode{lng} 组合为 64-bit 对齐包 \isacode{I64\_\allowbreak{}NOP\_\allowbreak{}LNG} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\begin{isanote}{说明}
+\isacode{alu}（20b）+ \isacode{mv}（22b）= \isacode{lng}（42b）。在含 43-bit \isacode{alu\_\allowbreak{}mv} 区的包（64b / 80b / 96b / 112b / 128b）中，由 \isacode{alu\_\allowbreak{}mv[0]} 选择模式：\isacode{alu\_\allowbreak{}mv = \{\allowbreak{}alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1\}} 表示一条 ALU 指令加一条 MV 指令；\isacode{alu\_\allowbreak{}mv = \{\allowbreak{}lng[41:0],\allowbreak{} 1'b0\}} 表示一条 \isacode{lng} 指令。
+\end{isanote}
+
+\par\medskip
+
+\section{指令包长度与字节序}
+
+\subsection{无前缀歧义包长判别树（LSB Prefix Tree）}
+
+在程序存储器（\isacode{.text} 段）中，所有指令包按 小端序（Little-Endian）16-bit 半字流连续紧致存放（包首字节 \isacode{Byte[0]} 的 \isacode{bit[3:0]} 即整个指令包的最低 4 位 \isacode{Inst[3:0]}）。取指对齐器只需检查 \isacode{Byte[0]} 的最低 1～4 位，就能在单拍内零歧义确定当前 VLIW 包的总字节长度：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{26.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{43.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{10.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{50.4mm}@{}}
+\toprule
+{\sffamily 指令包位宽（字节数）} & {\sffamily 最低位判别前缀 \isacode{Inst[lsb]}} & {\sffamily 有效载荷位宽} & {\sffamily 模板数量} & {\sffamily 编码空间占比与设计考量} \\
+\midrule
+\endhead
+128-bit (16 B) & \isacode{...0} (\isacode{1-bit}: \isacode{Inst[0] = 0}) & 127-bit & 2 种 & 占 50\% 顶层编码空间，6 槽全并发包只需 1 位长度标志 \\
+48-bit (6 B) & \isacode{...101} (\isacode{3-bit}: \isacode{Inst[2:0] = 3'b101}) & 45-bit & 9 种 & 占 12.5\% 编码空间，承载紧凑双槽包及单条 \isacode{lng} 指令 \\
+16-bit (2 B) & \isacode{...0001} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b0001}) & 12-bit & 1 种 & 占 6.25\% 空间，专用于最短 2 字节 \isacode{I16\_\allowbreak{}NOP}（\isacode{0x0001}） \\
+32-bit (4 B) & \isacode{...1001} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b1001}) & 28-bit & 6 种 & 占 6.25\% 空间，承载 6 类单槽独立指令包 \\
+64-bit (8 B) & \isacode{...0011} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b0011}) & 60-bit & 11 种 & 占 6.25\% 空间，承载高频双槽（如 \isacode{mv+vec}）与三槽访存包 \\
+80-bit (10 B) & \isacode{...1011} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b1011}) & 76-bit & 21 种 & 占 6.25\% 空间，承载三槽计算访存并发包（如 \isacode{lda+ldb+vec}） \\
+96-bit (12 B) & \isacode{...0111} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b0111}) & 92-bit & 20 种 & 占 6.25\% 空间，承载四槽主力内循环包 \\
+112-bit (14 B) & \isacode{...1111} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b1111}) & 108-bit & 8 种 & 占 6.25\% 空间，承载五槽高密并发包 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+在汇编语法中，同一 VLIW 包内的多条并发槽指令以分号 \isacode{;} 分隔（顺序任意，汇编器会自动匹配能容纳这些槽位的最短合法复合模板）；若程序员需要强制将 48-bit \isacode{movxm} 扩充至 64-bit 以对齐后续硬件循环首地址，可在包内显式拼入一条虚拟 \isacode{nop}（匹配 \isacode{I64\_\allowbreak{}NOP\_\allowbreak{}LNG}）。
+
+\par\medskip
+
+\section{指令包模板}
+
+以下完整给出全部 78 种合法 VLIW 复合包格式（\isacode{9 + 20 + 21 + 28 = 78}）的逐比特拼接结构（高位在左、低位 \isacode{bit 0} 在右，其中 \isacode{x} 表示无关填充位，编码时置 \isacode{0}）。
+
+\subsection{16-bit、32-bit 与 128-bit 极简/满配模板（共 9 种）}
+
+最常用的 16-bit 空包、32-bit 单槽包及 128-bit 六槽满配包的精确位域框图如下：
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (10.00,6.0);
+  \node[anchor=south,inner sep=1pt] at (5.00,6.0) {\scriptsize 15};
+  \node[inner sep=0pt] at (5.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily nop}};
+  \draw[line width=0.4pt] (10.00,0) rectangle (120.00,6.0);
+  \draw[line width=0.3pt] (20.00,0) -- (20.00,0.8);
+  \draw[line width=0.3pt] (30.00,0) -- (30.00,0.8);
+  \draw[line width=0.3pt] (40.00,0) -- (40.00,0.8);
+  \draw[line width=0.3pt] (50.00,0) -- (50.00,0.8);
+  \draw[line width=0.3pt] (60.00,0) -- (60.00,0.8);
+  \draw[line width=0.3pt] (70.00,0) -- (70.00,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \draw[line width=0.3pt] (90.00,0) -- (90.00,0.8);
+  \draw[line width=0.3pt] (100.00,0) -- (100.00,0.8);
+  \draw[line width=0.3pt] (110.00,0) -- (110.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (10.00,6.0) {\scriptsize 14};
+  \node[anchor=south east,inner sep=1pt] at (120.00,6.0) {\scriptsize 4};
+  \node[inner sep=0pt] at (65.00,3.00) {\isabitlabel{109.20mm}{\footnotesize\ttfamily xxxxxxxxxxx}};
+  \draw[line width=0.4pt] (120.00,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (130.00,0) -- (130.00,0.8);
+  \draw[line width=0.3pt] (140.00,0) -- (140.00,0.8);
+  \draw[line width=0.3pt] (150.00,0) -- (150.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (120.00,6.0) {\scriptsize 3};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (140.00,3.00) {\isabitlabel{39.20mm}{\footnotesize\ttfamily 0001}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Bundle: I16\_\allowbreak{}NOP (16-bit) | Standalone NOP Packet}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (130.00,6.0);
+  \draw[line width=0.3pt] (5.00,0) -- (5.00,0.8);
+  \draw[line width=0.3pt] (10.00,0) -- (10.00,0.8);
+  \draw[line width=0.3pt] (15.00,0) -- (15.00,0.8);
+  \draw[line width=0.3pt] (20.00,0) -- (20.00,0.8);
+  \draw[line width=0.3pt] (25.00,0) -- (25.00,0.8);
+  \draw[line width=0.3pt] (30.00,0) -- (30.00,0.8);
+  \draw[line width=0.3pt] (35.00,0) -- (35.00,0.8);
+  \draw[line width=0.3pt] (40.00,0) -- (40.00,0.8);
+  \draw[line width=0.3pt] (45.00,0) -- (45.00,0.8);
+  \draw[line width=0.3pt] (50.00,0) -- (50.00,0.8);
+  \draw[line width=0.3pt] (55.00,0) -- (55.00,0.8);
+  \draw[line width=0.3pt] (60.00,0) -- (60.00,0.8);
+  \draw[line width=0.3pt] (65.00,0) -- (65.00,0.8);
+  \draw[line width=0.3pt] (70.00,0) -- (70.00,0.8);
+  \draw[line width=0.3pt] (75.00,0) -- (75.00,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \draw[line width=0.3pt] (85.00,0) -- (85.00,0.8);
+  \draw[line width=0.3pt] (90.00,0) -- (90.00,0.8);
+  \draw[line width=0.3pt] (95.00,0) -- (95.00,0.8);
+  \draw[line width=0.3pt] (100.00,0) -- (100.00,0.8);
+  \draw[line width=0.3pt] (105.00,0) -- (105.00,0.8);
+  \draw[line width=0.3pt] (110.00,0) -- (110.00,0.8);
+  \draw[line width=0.3pt] (115.00,0) -- (115.00,0.8);
+  \draw[line width=0.3pt] (120.00,0) -- (120.00,0.8);
+  \draw[line width=0.3pt] (125.00,0) -- (125.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 31};
+  \node[anchor=south east,inner sep=1pt] at (130.00,6.0) {\scriptsize 6};
+  \node[inner sep=0pt] at (65.00,3.00) {\isabitlabel{129.20mm}{\footnotesize\ttfamily vec [25:0]}};
+  \draw[line width=0.4pt] (130.00,0) rectangle (140.00,6.0);
+  \draw[line width=0.3pt] (135.00,0) -- (135.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (130.00,6.0) {\scriptsize 5};
+  \node[anchor=south east,inner sep=1pt] at (140.00,6.0) {\scriptsize 4};
+  \node[inner sep=0pt] at (135.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily 00}};
+  \draw[line width=0.4pt] (140.00,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (145.00,0) -- (145.00,0.8);
+  \draw[line width=0.3pt] (150.00,0) -- (150.00,0.8);
+  \draw[line width=0.3pt] (155.00,0) -- (155.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (140.00,6.0) {\scriptsize 3};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (150.00,3.00) {\isabitlabel{19.20mm}{\footnotesize\ttfamily 1001}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Bundle: I32\_\allowbreak{}VEC (32-bit Single-Slot VEC Packet)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (20.00,6.0);
+  \draw[line width=0.3pt] (1.25,0) -- (1.25,0.8);
+  \draw[line width=0.3pt] (2.50,0) -- (2.50,0.8);
+  \draw[line width=0.3pt] (3.75,0) -- (3.75,0.8);
+  \draw[line width=0.3pt] (5.00,0) -- (5.00,0.8);
+  \draw[line width=0.3pt] (6.25,0) -- (6.25,0.8);
+  \draw[line width=0.3pt] (7.50,0) -- (7.50,0.8);
+  \draw[line width=0.3pt] (8.75,0) -- (8.75,0.8);
+  \draw[line width=0.3pt] (10.00,0) -- (10.00,0.8);
+  \draw[line width=0.3pt] (11.25,0) -- (11.25,0.8);
+  \draw[line width=0.3pt] (12.50,0) -- (12.50,0.8);
+  \draw[line width=0.3pt] (13.75,0) -- (13.75,0.8);
+  \draw[line width=0.3pt] (15.00,0) -- (15.00,0.8);
+  \draw[line width=0.3pt] (16.25,0) -- (16.25,0.8);
+  \draw[line width=0.3pt] (17.50,0) -- (17.50,0.8);
+  \draw[line width=0.3pt] (18.75,0) -- (18.75,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 127};
+  \node[anchor=south east,inner sep=1pt] at (20.00,6.0) {\scriptsize 112};
+  \node[inner sep=0pt] at (10.00,3.00) {\isabitlabel{19.20mm}{\scriptsize\ttfamily ldb[15:0]}};
+  \draw[line width=0.4pt] (20.00,0) rectangle (46.25,6.0);
+  \draw[line width=0.3pt] (21.25,0) -- (21.25,0.8);
+  \draw[line width=0.3pt] (22.50,0) -- (22.50,0.8);
+  \draw[line width=0.3pt] (23.75,0) -- (23.75,0.8);
+  \draw[line width=0.3pt] (25.00,0) -- (25.00,0.8);
+  \draw[line width=0.3pt] (26.25,0) -- (26.25,0.8);
+  \draw[line width=0.3pt] (27.50,0) -- (27.50,0.8);
+  \draw[line width=0.3pt] (28.75,0) -- (28.75,0.8);
+  \draw[line width=0.3pt] (30.00,0) -- (30.00,0.8);
+  \draw[line width=0.3pt] (31.25,0) -- (31.25,0.8);
+  \draw[line width=0.3pt] (32.50,0) -- (32.50,0.8);
+  \draw[line width=0.3pt] (33.75,0) -- (33.75,0.8);
+  \draw[line width=0.3pt] (35.00,0) -- (35.00,0.8);
+  \draw[line width=0.3pt] (36.25,0) -- (36.25,0.8);
+  \draw[line width=0.3pt] (37.50,0) -- (37.50,0.8);
+  \draw[line width=0.3pt] (38.75,0) -- (38.75,0.8);
+  \draw[line width=0.3pt] (40.00,0) -- (40.00,0.8);
+  \draw[line width=0.3pt] (41.25,0) -- (41.25,0.8);
+  \draw[line width=0.3pt] (42.50,0) -- (42.50,0.8);
+  \draw[line width=0.3pt] (43.75,0) -- (43.75,0.8);
+  \draw[line width=0.3pt] (45.00,0) -- (45.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (20.00,6.0) {\scriptsize 111};
+  \node[anchor=south east,inner sep=1pt] at (46.25,6.0) {\scriptsize 91};
+  \node[inner sep=0pt] at (33.12,3.00) {\isabitlabel{25.45mm}{\scriptsize\ttfamily lda[20:0]}};
+  \draw[line width=0.4pt] (46.25,0) rectangle (72.50,6.0);
+  \draw[line width=0.3pt] (47.50,0) -- (47.50,0.8);
+  \draw[line width=0.3pt] (48.75,0) -- (48.75,0.8);
+  \draw[line width=0.3pt] (50.00,0) -- (50.00,0.8);
+  \draw[line width=0.3pt] (51.25,0) -- (51.25,0.8);
+  \draw[line width=0.3pt] (52.50,0) -- (52.50,0.8);
+  \draw[line width=0.3pt] (53.75,0) -- (53.75,0.8);
+  \draw[line width=0.3pt] (55.00,0) -- (55.00,0.8);
+  \draw[line width=0.3pt] (56.25,0) -- (56.25,0.8);
+  \draw[line width=0.3pt] (57.50,0) -- (57.50,0.8);
+  \draw[line width=0.3pt] (58.75,0) -- (58.75,0.8);
+  \draw[line width=0.3pt] (60.00,0) -- (60.00,0.8);
+  \draw[line width=0.3pt] (61.25,0) -- (61.25,0.8);
+  \draw[line width=0.3pt] (62.50,0) -- (62.50,0.8);
+  \draw[line width=0.3pt] (63.75,0) -- (63.75,0.8);
+  \draw[line width=0.3pt] (65.00,0) -- (65.00,0.8);
+  \draw[line width=0.3pt] (66.25,0) -- (66.25,0.8);
+  \draw[line width=0.3pt] (67.50,0) -- (67.50,0.8);
+  \draw[line width=0.3pt] (68.75,0) -- (68.75,0.8);
+  \draw[line width=0.3pt] (70.00,0) -- (70.00,0.8);
+  \draw[line width=0.3pt] (71.25,0) -- (71.25,0.8);
+  \node[anchor=south west,inner sep=1pt] at (46.25,6.0) {\scriptsize 90};
+  \node[anchor=south east,inner sep=1pt] at (72.50,6.0) {\scriptsize 70};
+  \node[inner sep=0pt] at (59.38,3.00) {\isabitlabel{25.45mm}{\footnotesize\ttfamily st[20:0]}};
+  \draw[line width=0.4pt] (72.50,0) rectangle (97.50,6.0);
+  \draw[line width=0.3pt] (73.75,0) -- (73.75,0.8);
+  \draw[line width=0.3pt] (75.00,0) -- (75.00,0.8);
+  \draw[line width=0.3pt] (76.25,0) -- (76.25,0.8);
+  \draw[line width=0.3pt] (77.50,0) -- (77.50,0.8);
+  \draw[line width=0.3pt] (78.75,0) -- (78.75,0.8);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \draw[line width=0.3pt] (81.25,0) -- (81.25,0.8);
+  \draw[line width=0.3pt] (82.50,0) -- (82.50,0.8);
+  \draw[line width=0.3pt] (83.75,0) -- (83.75,0.8);
+  \draw[line width=0.3pt] (85.00,0) -- (85.00,0.8);
+  \draw[line width=0.3pt] (86.25,0) -- (86.25,0.8);
+  \draw[line width=0.3pt] (87.50,0) -- (87.50,0.8);
+  \draw[line width=0.3pt] (88.75,0) -- (88.75,0.8);
+  \draw[line width=0.3pt] (90.00,0) -- (90.00,0.8);
+  \draw[line width=0.3pt] (91.25,0) -- (91.25,0.8);
+  \draw[line width=0.3pt] (92.50,0) -- (92.50,0.8);
+  \draw[line width=0.3pt] (93.75,0) -- (93.75,0.8);
+  \draw[line width=0.3pt] (95.00,0) -- (95.00,0.8);
+  \draw[line width=0.3pt] (96.25,0) -- (96.25,0.8);
+  \node[anchor=south west,inner sep=1pt] at (72.50,6.0) {\scriptsize 69};
+  \node[anchor=south east,inner sep=1pt] at (97.50,6.0) {\scriptsize 50};
+  \node[inner sep=0pt] at (85.00,3.00) {\isabitlabel{24.20mm}{\scriptsize\ttfamily alu[19:0]}};
+  \draw[line width=0.4pt] (97.50,0) rectangle (125.00,6.0);
+  \draw[line width=0.3pt] (98.75,0) -- (98.75,0.8);
+  \draw[line width=0.3pt] (100.00,0) -- (100.00,0.8);
+  \draw[line width=0.3pt] (101.25,0) -- (101.25,0.8);
+  \draw[line width=0.3pt] (102.50,0) -- (102.50,0.8);
+  \draw[line width=0.3pt] (103.75,0) -- (103.75,0.8);
+  \draw[line width=0.3pt] (105.00,0) -- (105.00,0.8);
+  \draw[line width=0.3pt] (106.25,0) -- (106.25,0.8);
+  \draw[line width=0.3pt] (107.50,0) -- (107.50,0.8);
+  \draw[line width=0.3pt] (108.75,0) -- (108.75,0.8);
+  \draw[line width=0.3pt] (110.00,0) -- (110.00,0.8);
+  \draw[line width=0.3pt] (111.25,0) -- (111.25,0.8);
+  \draw[line width=0.3pt] (112.50,0) -- (112.50,0.8);
+  \draw[line width=0.3pt] (113.75,0) -- (113.75,0.8);
+  \draw[line width=0.3pt] (115.00,0) -- (115.00,0.8);
+  \draw[line width=0.3pt] (116.25,0) -- (116.25,0.8);
+  \draw[line width=0.3pt] (117.50,0) -- (117.50,0.8);
+  \draw[line width=0.3pt] (118.75,0) -- (118.75,0.8);
+  \draw[line width=0.3pt] (120.00,0) -- (120.00,0.8);
+  \draw[line width=0.3pt] (121.25,0) -- (121.25,0.8);
+  \draw[line width=0.3pt] (122.50,0) -- (122.50,0.8);
+  \draw[line width=0.3pt] (123.75,0) -- (123.75,0.8);
+  \node[anchor=south west,inner sep=1pt] at (97.50,6.0) {\scriptsize 49};
+  \node[anchor=south east,inner sep=1pt] at (125.00,6.0) {\scriptsize 28};
+  \node[inner sep=0pt] at (111.25,3.00) {\isabitlabel{26.70mm}{\footnotesize\ttfamily mv[21:0]}};
+  \draw[line width=0.4pt] (125.00,0) rectangle (126.25,6.0);
+  \node[anchor=south,inner sep=1pt] at (125.62,6.0) {\scriptsize 27};
+  \node[inner sep=0pt] at (125.62,3.00) {\isabitlabel{0.70mm}{\scriptsize\ttfamily 1}};
+  \draw[line width=0.4pt] (126.25,0) rectangle (158.75,6.0);
+  \draw[line width=0.3pt] (127.50,0) -- (127.50,0.8);
+  \draw[line width=0.3pt] (128.75,0) -- (128.75,0.8);
+  \draw[line width=0.3pt] (130.00,0) -- (130.00,0.8);
+  \draw[line width=0.3pt] (131.25,0) -- (131.25,0.8);
+  \draw[line width=0.3pt] (132.50,0) -- (132.50,0.8);
+  \draw[line width=0.3pt] (133.75,0) -- (133.75,0.8);
+  \draw[line width=0.3pt] (135.00,0) -- (135.00,0.8);
+  \draw[line width=0.3pt] (136.25,0) -- (136.25,0.8);
+  \draw[line width=0.3pt] (137.50,0) -- (137.50,0.8);
+  \draw[line width=0.3pt] (138.75,0) -- (138.75,0.8);
+  \draw[line width=0.3pt] (140.00,0) -- (140.00,0.8);
+  \draw[line width=0.3pt] (141.25,0) -- (141.25,0.8);
+  \draw[line width=0.3pt] (142.50,0) -- (142.50,0.8);
+  \draw[line width=0.3pt] (143.75,0) -- (143.75,0.8);
+  \draw[line width=0.3pt] (145.00,0) -- (145.00,0.8);
+  \draw[line width=0.3pt] (146.25,0) -- (146.25,0.8);
+  \draw[line width=0.3pt] (147.50,0) -- (147.50,0.8);
+  \draw[line width=0.3pt] (148.75,0) -- (148.75,0.8);
+  \draw[line width=0.3pt] (150.00,0) -- (150.00,0.8);
+  \draw[line width=0.3pt] (151.25,0) -- (151.25,0.8);
+  \draw[line width=0.3pt] (152.50,0) -- (152.50,0.8);
+  \draw[line width=0.3pt] (153.75,0) -- (153.75,0.8);
+  \draw[line width=0.3pt] (155.00,0) -- (155.00,0.8);
+  \draw[line width=0.3pt] (156.25,0) -- (156.25,0.8);
+  \draw[line width=0.3pt] (157.50,0) -- (157.50,0.8);
+  \node[anchor=south west,inner sep=1pt] at (126.25,6.0) {\scriptsize 26};
+  \node[anchor=south east,inner sep=1pt] at (158.75,6.0) {\scriptsize 1};
+  \node[inner sep=0pt] at (142.50,3.00) {\isabitlabel{31.70mm}{\footnotesize\ttfamily vec[25:0]}};
+  \draw[line width=0.4pt] (158.75,0) rectangle (160.00,6.0);
+  \node[anchor=south,inner sep=1pt] at (159.38,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (159.38,3.00) {\isabitlabel{0.70mm}{\scriptsize\ttfamily 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Bundle: I128\_\allowbreak{}LDB\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}VEC (128-bit Full 6-Slot VLIW Packet)}\par
+\end{minipage}\par\vspace{0.4em}
+
+16-bit、32-bit 与 128-bit 全部 9 种模板的精确位串公式汇总如下表：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{61.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{56.4mm}@{}}
+\toprule
+{\sffamily 模板名称} & {\sffamily 总位宽} & {\sffamily 并发槽集合} & {\sffamily 完整二进制拼接布局 \isacode{\{\allowbreak{}MSB ... LSB\}}} \\
+\midrule
+\endhead
+\isacode{I16\_\allowbreak{}NOP} & 16b & \isacode{nop} & \isacode{\{\allowbreak{}nop[0],\allowbreak{} 11'b0,\allowbreak{} 4'b0001\}} （机器码恒为 \isacode{0x0001}） \\
+\isacode{I32\_\allowbreak{}LDA} & 32b & \isacode{lda} & \isacode{\{\allowbreak{}5'b00000,\allowbreak{} lda[20:0],\allowbreak{} 2'b01,\allowbreak{} 4'b1001\}} \\
+\isacode{I32\_\allowbreak{}ST} & 32b & \isacode{st} & \isacode{\{\allowbreak{}5'b00001,\allowbreak{} st[20:0],\allowbreak{} 2'b01,\allowbreak{} 4'b1001\}} \\
+\isacode{I32\_\allowbreak{}ALU} & 32b & \isacode{alu} & \isacode{\{\allowbreak{}5'b00010,\allowbreak{} alu[19:0],\allowbreak{} 3'b001,\allowbreak{} 4'b1001\}} \\
+\isacode{I32\_\allowbreak{}MV} & 32b & \isacode{mv} & \isacode{\{\allowbreak{}5'b00011,\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 4'b1001\}} \\
+\isacode{I32\_\allowbreak{}LDB} & 32b & \isacode{ldb} & \isacode{\{\allowbreak{}5'b00111,\allowbreak{} ldb[15:0],\allowbreak{} 7'b0000001,\allowbreak{} 4'b1001\}} \\
+\isacode{I32\_\allowbreak{}VEC} & 32b & \isacode{vec} & \isacode{\{\allowbreak{}vec[25:0],\allowbreak{} 2'b00,\allowbreak{} 4'b1001\}} \\
+\isacode{I128\_\allowbreak{}LDB\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}VEC} & 128b & \isacode{ldb; lda; st; alu; mv; vec} & \isacode{\{\allowbreak{}ldb[15:0],\allowbreak{} lda[20:0],\allowbreak{} st[20:0],\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} vec[25:0],\allowbreak{} 1'b0\}} \\
+\isacode{I128\_\allowbreak{}LDB\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}LNG\_\allowbreak{}VEC} & 128b & \isacode{ldb; lda; st; lng; vec} & \isacode{\{\allowbreak{}ldb[15:0],\allowbreak{} lda[20:0],\allowbreak{} st[20:0],\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} vec[25:0],\allowbreak{} 1'b0\}} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{48-bit 与 64-bit 复合模板全表（共 20 种）}
+
+48-bit 模板固定以 \isacode{3'b101} 结尾（高 45-bit 为 \isacode{instr48}）；64-bit 模板固定以 \isacode{4'b0011} 结尾（高 60-bit 为 \isacode{instr64}）：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{51.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{11.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{66.7mm}@{}}
+\toprule
+{\sffamily 模板名称} & {\sffamily 总位宽} & {\sffamily 并发槽集合} & {\sffamily 完整二进制拼接布局 \isacode{\{\allowbreak{}MSB ... LSB\}}} \\
+\midrule
+\endhead
+\isacode{I48\_\allowbreak{}LNG} & 48b & \isacode{lng} & \isacode{\{\allowbreak{}lng[41:0],\allowbreak{} 3'b010,\allowbreak{} 3'b101\}} \\
+\isacode{I48\_\allowbreak{}LDA\_\allowbreak{}MV} & 48b & \isacode{lda; mv} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} mv[21:0],\allowbreak{} 2'b01,\allowbreak{} 3'b101\}} \\
+\isacode{I48\_\allowbreak{}LDA\_\allowbreak{}ST} & 48b & \isacode{lda; st} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} st[20:0],\allowbreak{} 3'b110,\allowbreak{} 3'b101\}} \\
+\isacode{I48\_\allowbreak{}LDA\_\allowbreak{}ALU} & 48b & \isacode{lda; alu} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} alu[19:0],\allowbreak{} 4'b0011,\allowbreak{} 3'b101\}} \\
+\isacode{I48\_\allowbreak{}ST\_\allowbreak{}ALU} & 48b & \isacode{st; alu} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} alu[19:0],\allowbreak{} 4'b0111,\allowbreak{} 3'b101\}} \\
+\isacode{I48\_\allowbreak{}LDA\_\allowbreak{}LDB} & 48b & \isacode{lda; ldb} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 8'b00001111,\allowbreak{} 3'b101\}} \\
+\isacode{I48\_\allowbreak{}LDB\_\allowbreak{}MV} & 48b & \isacode{ldb; mv} & \isacode{\{\allowbreak{}5'b00000,\allowbreak{} ldb[15:0],\allowbreak{} mv[21:0],\allowbreak{} 2'b00,\allowbreak{} 3'b101\}} \\
+\isacode{I48\_\allowbreak{}LDB\_\allowbreak{}ST} & 48b & \isacode{ldb; st} & \isacode{\{\allowbreak{}5'b00001,\allowbreak{} ldb[15:0],\allowbreak{} st[20:0],\allowbreak{} 3'b000,\allowbreak{} 3'b101\}} \\
+\isacode{I48\_\allowbreak{}LDB\_\allowbreak{}ALU} & 48b & \isacode{ldb; alu} & \isacode{\{\allowbreak{}5'b00010,\allowbreak{} ldb[15:0],\allowbreak{} alu[19:0],\allowbreak{} 4'b0000,\allowbreak{} 3'b101\}} \\
+\isacode{I64\_\allowbreak{}ALU\_\allowbreak{}MV} & 64b & \isacode{alu; mv} & \isacode{\{\allowbreak{}10'b0,\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 7'b0000100,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}NOP\_\allowbreak{}LNG} & 64b & \isacode{nop; lng} & \isacode{\{\allowbreak{}nop[0],\allowbreak{} 9'b0,\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} 7'b0000100,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}ALU\_\allowbreak{}VEC} & 64b & \isacode{alu; vec} & \isacode{\{\allowbreak{}10'b0,\allowbreak{} alu[19:0],\allowbreak{} 2'b01,\allowbreak{} vec[25:0],\allowbreak{} 2'b10,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}MV\_\allowbreak{}VEC} & 64b & \isacode{mv; vec} & \isacode{\{\allowbreak{}5'b0,\allowbreak{} mv[21:0],\allowbreak{} 5'b00110,\allowbreak{} vec[25:0],\allowbreak{} 2'b10,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}LDB\_\allowbreak{}VEC} & 64b & \isacode{ldb; vec} & \isacode{\{\allowbreak{}5'b0,\allowbreak{} ldb[15:0],\allowbreak{} 11'b00000000000,\allowbreak{} vec[25:0],\allowbreak{} 2'b10,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}LDA\_\allowbreak{}VEC} & 64b & \isacode{lda; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} 11'b00000000100,\allowbreak{} vec[25:0],\allowbreak{} 2'b10,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}ST\_\allowbreak{}VEC} & 64b & \isacode{st; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} 11'b00000000010,\allowbreak{} vec[25:0],\allowbreak{} 2'b10,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}ST\_\allowbreak{}MV} & 64b & \isacode{st; mv} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} 9'b0,\allowbreak{} mv[21:0],\allowbreak{} 8'b00000000,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ALU} & 64b & \isacode{lda; ldb; alu} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} alu[19:0],\allowbreak{} 3'b001,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ST} & 64b & \isacode{lda; ldb; st} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} st[20:0],\allowbreak{} 2'b11,\allowbreak{} 4'b0011\}} \\
+\isacode{I64\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}ALU} & 64b & \isacode{st; ldb; alu} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} alu[19:0],\allowbreak{} 3'b101,\allowbreak{} 4'b0011\}} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{80-bit 复合模板全表（共 21 种，最低 4 位固定为 \isacode{4'b1011}）}
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{57.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{26.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{74.8mm}@{}}
+\toprule
+{\sffamily 模板名称} & {\sffamily 并发槽集合} & {\sffamily 高 76-bit \isacode{instr80} 精确位域 \isacode{\{\allowbreak{}Inst[79:4]\}}（低 4 位均为 \isacode{4'b1011}）} \\
+\midrule
+\endhead
+\isacode{I80\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{alu; mv; vec} & \isacode{\{\allowbreak{}5'b0,\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} vec[25:0],\allowbreak{} 2'b01\}} \\
+\isacode{I80\_\allowbreak{}LNG\_\allowbreak{}VEC} & \isacode{lng; vec} & \isacode{\{\allowbreak{}5'b0,\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} vec[25:0],\allowbreak{} 2'b01\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}ALU\_\allowbreak{}MV} & \isacode{lda; alu; mv} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 7'b0001011\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}LNG} & \isacode{lda; lng} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} 5'b0,\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} 7'b0001011\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}ALU\_\allowbreak{}VEC} & \isacode{lda; alu; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} 2'b00,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}MV} & \isacode{lda; ldb; mv} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 9'b0,\allowbreak{} mv[21:0],\allowbreak{} 8'b11101011\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}VEC} & \isacode{lda; ldb; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 11'b00000011101,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{lda; mv; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} mv[21:0],\allowbreak{} 5'b00010,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}ALU} & \isacode{lda; st; alu} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} st[20:0],\allowbreak{} 11'b0,\allowbreak{} alu[19:0],\allowbreak{} 3'b111\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}MV} & \isacode{lda; st; mv} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} st[20:0],\allowbreak{} 4'b0,\allowbreak{} mv[21:0],\allowbreak{} 8'b00101011\}} \\
+\isacode{I80\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}VEC} & \isacode{lda; st; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} st[20:0],\allowbreak{} 6'b001001,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I80\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}MV} & \isacode{ldb; alu; mv} & \isacode{\{\allowbreak{}5'b0,\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 7'b0000011\}} \\
+\isacode{I80\_\allowbreak{}LDB\_\allowbreak{}LNG} & \isacode{ldb; lng} & \isacode{\{\allowbreak{}5'b0,\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} 7'b0000011\}} \\
+\isacode{I80\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}VEC} & \isacode{ldb; alu; vec} & \isacode{\{\allowbreak{}5'b0,\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} 2'b10,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I80\_\allowbreak{}LDB\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{ldb; mv; vec} & \isacode{\{\allowbreak{}5'b0,\allowbreak{} ldb[15:0],\allowbreak{} mv[21:0],\allowbreak{} 5'b00110,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I80\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}MV} & \isacode{st; ldb; mv} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 9'b0,\allowbreak{} mv[21:0],\allowbreak{} 8'b01101011\}} \\
+\isacode{I80\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}VEC} & \isacode{st; ldb; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 11'b00000000001,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I80\_\allowbreak{}ST\_\allowbreak{}ALU\_\allowbreak{}MV} & \isacode{st; alu; mv} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 7'b0010011\}} \\
+\isacode{I80\_\allowbreak{}ST\_\allowbreak{}LNG} & \isacode{st; lng} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} 5'b0,\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} 7'b0010011\}} \\
+\isacode{I80\_\allowbreak{}ST\_\allowbreak{}ALU\_\allowbreak{}VEC} & \isacode{st; alu; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} 2'b01,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I80\_\allowbreak{}ST\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{st; mv; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} mv[21:0],\allowbreak{} 5'b00100,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{96-bit 与 112-bit 复合模板全表（共 28 种）}
+
+96-bit 模板最低 4 位固定为 \isacode{4'b0111}（下表列高 92-bit \isacode{instr96}）；112-bit 模板最低 4 位固定为 \isacode{4'b1111}（下表列高 108-bit \isacode{instr112}）：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{65.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{64.1mm}@{}}
+\toprule
+{\sffamily 模板名称} & {\sffamily 并发槽集合} & {\sffamily 高位载荷 \isacode{instr96} / \isacode{instr112} 精确位域} \\
+\midrule
+\endhead
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{lda; alu; mv; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}LNG\_\allowbreak{}VEC} & \isacode{lda; lng; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I96\_\allowbreak{}ST\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{st; alu; mv; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} vec[25:0],\allowbreak{} 2'b01\}} \\
+\isacode{I96\_\allowbreak{}ST\_\allowbreak{}LNG\_\allowbreak{}VEC} & \isacode{st; lng; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} vec[25:0],\allowbreak{} 2'b01\}} \\
+\isacode{I96\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{ldb; alu; mv; vec} & \isacode{\{\allowbreak{}ldb[15:0],\allowbreak{} 1'b0,\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 4'b1010,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I96\_\allowbreak{}LDB\_\allowbreak{}LNG\_\allowbreak{}VEC} & \isacode{ldb; lng; vec} & \isacode{\{\allowbreak{}ldb[15:0],\allowbreak{} 1'b0,\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} 4'b1010,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}MV} & \isacode{lda; ldb; alu; mv} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 7'b0001011\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}LNG} & \isacode{lda; ldb; lng} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} 7'b0001011\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}VEC} & \isacode{lda; ldb; alu; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} 2'b11,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{lda; ldb; mv; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} mv[21:0],\allowbreak{} 5'b00010,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}ST} & \isacode{lda; ldb; alu; st} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} st[20:0],\allowbreak{} 9'b000010011\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ST\_\allowbreak{}MV} & \isacode{lda; ldb; st; mv} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} st[20:0],\allowbreak{} 4'b0,\allowbreak{} mv[21:0],\allowbreak{} 8'b00001111\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ST\_\allowbreak{}VEC} & \isacode{lda; ldb; st; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} st[20:0],\allowbreak{} 6'b001110,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}ALU\_\allowbreak{}MV} & \isacode{lda; st; alu; mv} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} st[20:0],\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 7'b0000111\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}LNG} & \isacode{lda; st; lng} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} st[20:0],\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} 7'b0000111\}} \\
+\isacode{I96\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}ALU\_\allowbreak{}VEC} & \isacode{lda; st; alu; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} st[20:0],\allowbreak{} alu[19:0],\allowbreak{} 2'b00,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I96\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}MV} & \isacode{st; ldb; alu; mv} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} 7'b0000011\}} \\
+\isacode{I96\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}LNG} & \isacode{st; ldb; lng} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} 7'b0000011\}} \\
+\isacode{I96\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}VEC} & \isacode{st; ldb; alu; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} 5'b0,\allowbreak{} alu[19:0],\allowbreak{} 2'b01,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I96\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{st; ldb; mv; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} mv[21:0],\allowbreak{} 5'b00110,\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I112\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{lda; ldb; alu; mv; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I112\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}LNG\_\allowbreak{}VEC} & \isacode{lda; ldb; lng; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} vec[25:0],\allowbreak{} 2'b00\}} \\
+\isacode{I112\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{st; ldb; alu; mv; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} vec[25:0],\allowbreak{} 2'b01\}} \\
+\isacode{I112\_\allowbreak{}ST\_\allowbreak{}LDB\_\allowbreak{}LNG\_\allowbreak{}VEC} & \isacode{st; ldb; lng; vec} & \isacode{\{\allowbreak{}st[20:0],\allowbreak{} ldb[15:0],\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} vec[25:0],\allowbreak{} 2'b01\}} \\
+\isacode{I112\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}MV\_\allowbreak{}ST} & \isacode{lda; ldb; alu; mv; st} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} alu[19:0],\allowbreak{} mv[21:0],\allowbreak{} 1'b1,\allowbreak{} st[20:0],\allowbreak{} 7'b0000111\}} \\
+\isacode{I112\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}LNG\_\allowbreak{}ST} & \isacode{lda; ldb; lng; st} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} lng[41:0],\allowbreak{} 1'b0,\allowbreak{} st[20:0],\allowbreak{} 7'b0000111\}} \\
+\isacode{I112\_\allowbreak{}LDA\_\allowbreak{}LDB\_\allowbreak{}ALU\_\allowbreak{}ST\_\allowbreak{}VEC} & \isacode{lda; ldb; alu; st; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} ldb[15:0],\allowbreak{} alu[19:0],\allowbreak{} 2'b00,\allowbreak{} st[20:0],\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\isacode{I112\_\allowbreak{}LDA\_\allowbreak{}ST\_\allowbreak{}MV\_\allowbreak{}VEC} & \isacode{lda; st; mv; vec} & \isacode{\{\allowbreak{}lda[20:0],\allowbreak{} st[20:0],\allowbreak{} 16'b0000000000000001,\allowbreak{} mv[21:0],\allowbreak{} vec[25:0],\allowbreak{} 2'b10\}} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\par\medskip
+
+\section{流水线时序与资源冲突}
+
+AIE2 执行管线横跨 \isacode{E1}（译码后第一执行拍）至 \isacode{E11}（最深子字读改写提交拍）。由于没有硬件数据相关停顿互锁，编译器和汇编程序员必须严格遵守下表的可见延迟（Latency）与物理写端口冲突规则。
+
+\subsection{读写流水级、写回拍与最小 RAW 发射间隔总表}
+
+调度时须区分指令的目的写回阶段 $E_{\text{wb}}$ 与生产者—消费者最小发射间隔 $\Delta t_{\min}$：若生产者在第 $t$ 周期发射并在阶段 $E_{\text{wb}}$ 写回寄存器，消费者在自身阶段 $E_{\text{read}}$ 读取同一寄存器（旁路可节省 $B \in \{0, 1\}$ 拍），则消费者最早可在第 $t + \Delta t_{\min}$ 周期发射：
+
+\[\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)\]
+
+当消费者在 \isacode{E1} 读取且无旁路（$E_{\text{read}} = 1, B = 0$）时，$\Delta t_{\min} = E_{\text{wb}}$；当消费者在更晚流水级读取（如 \isacode{vmac} 在 \isacode{E3} 读取累加器）时，发射间隔按上式相应缩短：
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{20.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{10.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.6mm}@{}}
+\toprule
+{\sffamily 指令分类} & {\sffamily 典型指令族} & {\sffamily 源读取阶段 $E_{\text{read}}$} & {\sffamily 目的写回阶段 $E_{\text{wb}}$} & {\sffamily SRAM 阶段} & {\sffamily 关键最小发射间隔 $\Delta t_{\min}$ 与调度规则} \\
+\midrule
+\endhead
+标量单拍运算/移动 & \isacode{add/\allowbreak{}sub/\allowbreak{}and/\allowbreak{}shl/\allowbreak{}sel}, \isacode{mov}, \isacode{mova}, \isacode{movx}, \isacode{movxm}, \isacode{add.nc}, \isacode{padd*} & \isacode{E1} & \isacode{E1} & — & 对 \isacode{E1} 读者 $\Delta t_{\min} = 1$（下一拍立即可用）；后自增 \isacode{p}/\isacode{dc} 同样 1 拍可见 \\
+标量乘法 & \isacode{mul} & \isacode{E1} & \isacode{E2} & — & 对 \isacode{E1} 读者 $\Delta t_{\min} = 2$（中间至少隔 1 个包） \\
+标量延时搬运 & \isacode{mov.d1 .. mov.d6} & \isacode{E1} & \isacode{E2 .. E7} & — & \isacode{mov.dk} 在 \isacode{E(k+1)} 写回，对 \isacode{E1} 读者 $\Delta t_{\min} = k + 1$（实测 \isacode{2..7} 拍） \\
+子程序调用链接 & \isacode{jl} (imm / \isacode{\$p}) & \isacode{E1} & \isacode{lr}: \isacode{E4} & — & 固定 5 个分支延迟槽（$t+1 .. t+5$ 全部执行），\isacode{lr} 在 \isacode{E4} 写回 \\
+常规标量/向量/掩码加载 & \isacode{lda*}, \isacode{vlda}, \isacode{vldb*}, \isacode{vlda.conv}, \isacode{vldb.unpack} & \isacode{p/\allowbreak{}m/\allowbreak{}dj}: \isacode{E1} & \isacode{E7} & \isacode{E5} (读) & \isacode{E7} 写回，对 \isacode{E1} 读者 $\Delta t_{\min} = 7$（实测相隔 0..6 个包读旧值，第 7 个包读新值） \\
+在线升精度加载 & \isacode{vlda[.2d/\allowbreak{}.3d].ups.*} & \isacode{p}:\isacode{E1}, \isacode{s}:\isacode{E7}, \isacode{crSat}:\isacode{E8} & \isacode{E9} & \isacode{E5} (读) & \isacode{E7} 读 \isacode{s0..3}、\isacode{E8} 读 \isacode{crSat}、\isacode{E9} 写回 \isacode{bm/\allowbreak{}cm}（对 \isacode{E1} 读者 $\Delta t_{\min} = 9$） \\
+常规标量/向量/打包存储 & \isacode{st}, \isacode{vst}, \isacode{vst.128}, \isacode{vst.pack}, \isacode{st.tm} & \isacode{E1} (\isacode{q} 在 \isacode{E2}) & — & \isacode{E5} (写) & 源寄存器在 \isacode{E1} 读取，数据在 \isacode{E5} 写入本地或邻核 SRAM \\
+在线定点降精度存储 & \isacode{vst[.2d/\allowbreak{}.3d].srs.*} & \isacode{E1} & \isacode{srSRS\_\allowbreak{}of}: \isacode{E3} & \isacode{E7} (写) & 穿过 SRS 舍入饱和管线，\isacode{srSRS\_\allowbreak{}of} 在 \isacode{E3} 更新，SRAM 在 \isacode{E7} 写入 \\
+在线浮点降精度存储 & \isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{E1} & \isacode{srF2FFlags} & \isacode{E7} (写) & 读取 \isacode{crRnd}/\isacode{crF2FMask}，更新浮点转换标志 \isacode{srF2FFlags}（不改 \isacode{srSRS\_\allowbreak{}of}），\isacode{E7} 写 SRAM \\
+子字读改写存储 & \isacode{st[.2d/\allowbreak{}.3d].s8}, \isacode{st[.2d/\allowbreak{}.3d].s16} (\isacode{lda} 槽) & \isacode{p}: \isacode{E1}, \isacode{r}: \isacode{E7} & — & 读 \isacode{E5}, 写 \isacode{E11} & \isacode{E5} 读整字 \ensuremath{\rightarrow} \isacode{E7} 才读源标量 \isacode{r} 合并低字节/半字 \ensuremath{\rightarrow} \isacode{E11} 写回 SRAM \\
+1D 向量算术/混洗/移位 & \isacode{vadd/\allowbreak{}vsub/\allowbreak{}vsel/\allowbreak{}vcmp}, \isacode{vshuffle}, \isacode{vshift}, \isacode{vbcst}, \isacode{vinsert}, \isacode{vextract}, \isacode{vmov}, \isacode{vpack}, \isacode{vconv}, \isacode{vfloor} & \isacode{E1} & \isacode{E2} & — & 同处于 \isacode{MOV\_\allowbreak{}Bypass} 域（$B=1$）时可紧邻转发；到无旁路 \isacode{E1} 读者（如 \isacode{vst}）$\Delta t_{\min} = 2$ \\
+寄存器级解包 & \isacode{vunpack.*} (\isacode{ldb} 槽) & \isacode{w}: \isacode{E7} & \isacode{E7} & — & \isacode{E7} 读 \isacode{w}、当拍写 \isacode{x}；前序 \isacode{vlda} 在 $t$ 拍写 \isacode{w} 时，最早 $t+1$ 拍发射 \\
+寄存器级升/降精度 & \isacode{vups.*} (\isacode{mv} 槽) / \isacode{vsrs.*} (\isacode{st} 槽), \isacode{vsrsm.*} (\isacode{mv} 槽) & \isacode{E1} & \isacode{E3} / \isacode{E4} & — & \isacode{vups} 在 \isacode{E3} 写回（对 \isacode{E1} 读者 3 拍）；\isacode{vsrs*} 在 \isacode{E3} 写 \isacode{srSRS\_\allowbreak{}of}、\isacode{E4} 写 \isacode{w/\allowbreak{}x}（4 拍） \\
+2D 整数矩阵乘累加 & \isacode{vmac}, \isacode{vmul}, \isacode{vmsc}, \isacode{vaddmac}, \isacode{vadd}, \isacode{vsub}, \isacode{vneg}, \isacode{vclr}, \isacode{vmov.d} & \isacode{x/\allowbreak{}y/\allowbreak{}r}: \isacode{E1}, \isacode{cm\_\allowbreak{}in}: \isacode{E3} & \isacode{E5} (\isacode{VEC\_\allowbreak{}Bypass}: $B=1$) & — & 同 \isacode{cm} 累加 \isacode{vmac\ensuremath{\rightarrow}vmac}：$\Delta t_{\min} = 5 - 3 + 1 - 1 = \mathbf{2}$ 拍；交错使用 $\ge 2$ 个独立 \isacode{cm} 即可每拍满吞吐 \isacode{II = 1}；到 \isacode{vmov}/\isacode{vsrs}（\isacode{E1} 读）$\Delta t_{\min} = 5$ 拍 \\
+2D \isacode{bf16} 浮点矩阵乘累加 & \isacode{vmac.f}, \isacode{vmul.f}, \isacode{vmsc.f}, \isacode{vaddmac.f}, \isacode{vadd.f}, \isacode{vsub.f}, \isacode{vneg.f}, \isacode{vclr (bm)} & \isacode{x/\allowbreak{}y/\allowbreak{}r}: \isacode{E1}, \isacode{bm\_\allowbreak{}in}: \isacode{E3} & \isacode{E6} ($B=0$) & — & 同 \isacode{bm} 累加 \isacode{vmac.f\ensuremath{\rightarrow}vmac.f}：$\Delta t_{\min} = 6 - 3 + 1 = \mathbf{4}$ 拍（交错 4 个 \isacode{bm} 达 \isacode{II = 1}，见 \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 66 页）；\isacode{E7} 更新 \isacode{srFPFlags} \\
+Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{acq} / \isacode{rel} & \isacode{E1} & \isacode{SCD/\allowbreak{}SS}: \isacode{E7} & — & \isacode{SCD}/\isacode{SS} 数据在 \isacode{E7} 写回（\isacode{srSS0} 在 \isacode{E8}）；\isacode{acq}/\isacode{rel} 在 \isacode{E2..E5} 占用 \isacode{SEMAPHORE} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{跨槽结构冒险（Structural Hazards）清单}
+
+即使两条指令处于不同 VLIW 发射槽且能塞进同一个指令包，若它们在同一未来时钟周期争用同一个物理寄存器堆写端口或共享硬件单元，汇编器/硬件仍会产生跨槽结构冲突：
+
+\begin{enumerate}
+  \item 多周期与单周期写端口碰撞（WAW / Write-Port Hazard）：
+\begin{itemize}
+  \item 例如第 $t$ 拍发射 7 周期 \isacode{lda r0,\allowbreak{} [p0]}（将在 $t+6$ 占用 \isacode{R\_\allowbreak{}WA\_\allowbreak{}PORT}），或发射 2 周期 \isacode{mul r1,\allowbreak{} r2,\allowbreak{} r3}（将在 $t+1$ 占用 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT}），若在第 $t+1$ 拍同时发射单周期 \isacode{add r4,\allowbreak{} r5,\allowbreak{} r6}（当拍也要占用 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT}），两者将在同一拍争用 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT} 写口——编译器必须在 $t+1$ 拍避开 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT} 写指令。
+\end{itemize}
+  \item 共享量化与访存功能部件冲突：
+\begin{itemize}
+  \item \isacode{UPS\_\allowbreak{}UNIT} 冲突：\isacode{lda} 槽的 \isacode{vlda.ups} 在发射后第 7 拍（\isacode{E7}）占用共享 \isacode{UPS\_\allowbreak{}UNIT}，而 \isacode{mv} 槽的寄存器级 \isacode{vups} 在 \isacode{E1} 占用同一个 \isacode{UPS\_\allowbreak{}UNIT}——因此第 $t$ 拍发射 \isacode{vlda.ups} 后，第 $t+6$ 拍禁止发射 \isacode{vups}。
+  \item \isacode{UPPER\_\allowbreak{}SRS} 冲突：\isacode{st} 槽的 \isacode{vsrs}/\isacode{vst.srs} 与 \isacode{mv} 槽的 \isacode{vsrsm} 在 \isacode{E2} 共享高位 SRS 通路 \isacode{UPPER\_\allowbreak{}SRS}，不能在同一拍双发。
+  \item \isacode{LOAD\_\allowbreak{}UNIT\_\allowbreak{}A} 跨槽借用冲突：\isacode{ldb} 槽的 4 路聚集指令 \isacode{vldb.4x*} 在 \isacode{E2} 会借用 A 通道 \isacode{LOAD\_\allowbreak{}UNIT\_\allowbreak{}A}，因此不能与普通 \isacode{lda}/\isacode{vlda} 同拍发射。
+  \item 子字存储（\isacode{st.s8} / \isacode{st.s16}）排他窗口：由于 \isacode{st.s8/\allowbreak{}s16} 执行横跨 \isacode{E5}（读）至 \isacode{E11}（写）的 7 拍读改写原子序列，紧随其后的 6 拍内不得发射触碰 \isacode{PART\_\allowbreak{}WORD\_\allowbreak{}STORE} 保护窗口的其他 SRAM 访存指令。
+\end{itemize}
+\end{enumerate}
