@@ -1,6 +1,6 @@
 # 第 1 章：概述与阅读约定
 
-AMD AIE2（AI Engine-ML，`__AIE_ARCH__ = 20`，在 Ryzen AI 中称 XDNA1 NPU）的 Compute Tile 是一颗顺序发射、流水线完全暴露的 VLIW 处理器。每个指令包长 16～128 bit，最多 6 个槽并行执行。它没有数据 Cache、乱序执行和寄存器互锁，硬件资源主要用于 2D 矩阵乘累加阵列（256 INT8 MAC/拍）、面向 4 个单端口逻辑 Bank 的三端口 SRAM 通路（无 Bank 冲突时每拍峰值 64 B 读加 32 B 写）和 20-bit 三维地址生成器（AGU）。指令的时序由编译器静态安排。
+AMD AIE2（AI Engine-ML，`__AIE_ARCH__ = 20`，在 Ryzen AI 中称 XDNA1 NPU）的 Compute Tile 是一颗顺序发射、流水线完全暴露的 VLIW 处理器。每个指令包长 16～128 bit，最多 6 个槽并行执行。它没有数据 Cache、乱序执行和寄存器互锁。程序员可见的执行资源包括 `vec` 槽的 2D 矩阵乘累加、每拍两个读槽和一个写槽的数据存储访问，以及三套 20-bit 三维地址生成器（AGU）。指令的时序由编译器静态安排。
 
 ![AIE2 Compute Tile 程序员视图](pic/aie2-arch-overview.png)
 
@@ -12,7 +12,13 @@ AMD AIE2（AI Engine-ML，`__AIE_ARCH__ = 20`，在 Ryzen AI 中称 XDNA1 NPU）
 
 1. AMD 公开文档：AIE-ML 架构手册 [AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) v1.5、Intrinsics 手册 [UG1583](https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/index.html)（2026.2）、寄存器参考手册 [AM025](https://docs.amd.com/r/en-US/am025-versal-aie-ml-register-reference) 与浮点计算应用笔记 [XAPP1406](https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation)。
 2. 工具链：开源 [Xilinx/llvm-aie](https://github.com/Xilinx/llvm-aie)（Peano Clang 22，提交 `4f5df13df819`）与 [Xilinx/mlir-aie](https://github.com/Xilinx/mlir-aie) v1.4.5。
-3. 实机：AMD Ryzen 7 8845HS（XDNA1，PCI `1022:1502`，固件 `1.5.5.391`，4×4 Compute Tile 阵列）。
+3. 实机验证（非规范性）：AMD Ryzen 7 8845HS（XDNA1，PCI `1022:1502`，固件 `1.5.5.391`，4×4 Compute Tile 阵列）。正文中标注“实测”的结论来自该平台，只说明这一实现的行为。
+
+### 1.1.1 规范性与非规范性内容
+
+1. 正文描述指令集：编码、语义，以及程序正确性所依赖的发射约束与可见延迟。
+2. 标为“实现说明（非规范性）”的块和 §2.6.2 调用约定，描述参考实现的单元与端口组织、缓冲容量、吞吐、平台信息和编译器约定。这些内容依据 AMD 公开资料、llvm-aie 调度模型与 8845HS 实测整理，用来解释指令集为何如此设计（例如某些指令为何不能同包、为何有这些延迟），不构成对实现的要求。
+3. “未定义（UNPREDICTABLE）”表示本手册不保证任何结果，软件不得依赖。“待实测（P-xx）”表示该问题需要实机探针确认，清单见 §1.6。
 
 AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（`__AIE_ARCH__ = 21`）。本手册只讨论 AIE2。
 
@@ -103,3 +109,25 @@ Slot: alu (20-bit) | Format: AIE2_alu_r_rr_inst_alu
 
 > [!NOTE]
 > Peano 汇编语法中目的操作数在左、源操作数在右，例如 `add r0, r1, r2` 表示 `r0 = r1 + r2`。存储类指令（`st`、`vst`）和流写出指令（`mov MCD, src`）的源寄存器写在前面。具体方向以各条目的伪代码为准。
+
+## 1.6 待实测事项
+
+下列问题目前只有工具链或文档依据、或依据之间互相矛盾，正文中以“待实测（P-xx）”引用。实测结论出来后会直接修订正文。
+
+| 编号 | 待确认的问题 | 正文位置 |
+|---|---|---|
+| P-01 | `0x00000`～`0x3FFFF` 是否为 `0x40000`～`0x7FFFF` 的别名，以及方向排列 | §1.2.1 |
+| P-02 | `lc = 0` 进入零开销循环的行为 | §4.4.3 |
+| P-03 | 循环设置到末包距离不足 112 B 时的后果 | §4.4.3 |
+| P-04 | `done` 之后已发射的包是否执行、执行几个 | §8.4.2 |
+| P-05 | 分支、返回、`ls` 目标不按 16 B 对齐时的行为 | §4.4.2 |
+| P-06 | 停顿期间在途指令是否冻结、拍距是否保持 | §1.2 |
+| P-07 | 各旁路延迟与结构冒险违反后的实际后果 | §3.4 |
+| P-08 | SBZ 位写入非零值的行为 | §1.4.1 |
+| P-09 | `conf` 保留位与未列出模式值的行为 | §7.1 |
+| P-10 | `s0..s3` 的读回宽度与扩展方式；`CORE_ID` 的位域 | §2.1.2 |
+| P-11 | `vclr bm` 是否更新 `srFPFlags` | §7.3.2 |
+| P-12 | （已由实测关闭）`crSat = 0` 时 `srSRS_of` 是否置位：会置位 | §2.5.2 |
+| P-13 | 存储到加载的可见距离；子字存储窗口内访问其他地址是否安全 | §3.4 |
+| P-14 | `acq` 的 `v = -64` 与大幅度 `rel` 增量 | §8.1.2 |
+

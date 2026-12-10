@@ -14,7 +14,7 @@
 
 ### 5.1.1 三套通用 AGU 子字段逐 bit 编码总表
 
-| 寻址模式与语法 | `ag_all`（13-bit：`lda`/`st` 主力访存） | `ag_nospill`（9-bit：`ldb` / 子字 / `UPS` / `SRS` / `PACK`） | `ag_no_imm`（8-bit：`vldb.128` / `vldb.unpack`） | 立即数缩放步长（Scale） |
+| 寻址模式与语法 | `ag_all`（13-bit：`lda`/`st` 常规访存） | `ag_nospill`（9-bit：`ldb` / 子字 / `UPS` / `SRS` / `PACK`） | `ag_no_imm`（8-bit：`vldb.128` / `vldb.unpack`） | 立即数缩放步长（Scale） |
 |---|---|---|---|---|
 | 寄存器变址 `[$ptr, $dj]` | `{ptr[2:0], dj[2:0], 3'b100, 4'b0010}` | `{ptr[2:0], dj[2:0], 3'b100}` | `{ptr[2:0], dj[2:0], 2'b00}` | 字节偏移 `EA = ptr + dj`（`ptr` 不变） |
 | 立即数变址 `[$ptr, $imm]` | `{ptr[2:0], imm[5:0], 4'b1010}` (`6b`) | `{ptr[2:0], imm[2:0], 3'b011}` (`3b`) | 不支持 | 32b标量:`×4`; 128b`q`:`×16`; 256b向量:`×32`; 8b/16b:`×1` |

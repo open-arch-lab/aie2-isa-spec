@@ -1,6 +1,6 @@
 # 第 3 章：指令包编码与流水线
 
-AIE2 指令编码分两层：外层是 16-bit 对齐、8 档长度（16b～128b）、由包最低位前缀区分的 78 种复合包模板（Composite Formats）；内层是 7 类定宽指令槽（`ldb` 16b、`lda` 21b、`st` 21b、`alu` 20b、`mv` 22b、`vec` 26b、合并槽 `lng` 42b）。满载的 128-bit 包可同时驱动 6 个功能单元，只用 2 个格式位（编码效率 98.4%）；稀疏的标量代码可用 16-bit 或 32-bit 短包，避免定长 VLIW 的 `NOP` 膨胀。
+AIE2 指令编码分两层：外层是 16-bit 对齐、8 档长度（16b～128b）、由包最低位前缀区分的 78 种复合包模板（Composite Formats）；内层是 7 类定宽指令槽（`ldb` 16b、`lda` 21b、`st` 21b、`alu` 20b、`mv` 22b、`vec` 26b、合并槽 `lng` 42b）。满载的 128-bit 包同时携带 6 个槽的指令，只用 2 个格式位；稀疏的标量代码可用 16-bit 或 32-bit 短包，避免定长 VLIW 的 `NOP` 膨胀。
 
 ![AIE2 变长 VLIW 指令包前缀编码阶梯与完全暴露流水线 (Exposed Pipeline) 时序](pic/aie2-vliw-pipeline.png)
 
@@ -8,16 +8,16 @@ AIE2 指令编码分两层：外层是 16-bit 对齐、8 档长度（16b～128b�
 
 ## 3.1 发射槽
 
-AIE2 硬件解码器定义了 7 个实指令槽与 1 个仅用于包长消歧的虚拟空槽（`nop`），其精确位宽、单独成包最小字节数及功能边界对比如下：
+AIE2 定义了 7 个指令槽和 1 个只出现在 16-bit 空包与 `I64_NOP_LNG` 中的 1-bit `nop` 槽。各槽的位宽、单独成包的最小长度和典型指令如下（“工具链槽名”是 llvm-aie 中的命名，便于对照源码）：
 
-| 槽位标识符 | 槽净位宽 | 独立最小包长 | 硬件译码命名空间 | 核心执掌单元与典型指令 |
+| 槽位标识符 | 槽净位宽 | 独立最小包长 | 工具链槽名 | 主要功能与典型指令 |
 |---|---:|---:|---|---|
-| `ldb` | `16-bit` | 32-bit (4B) | `Ldb` | Load Unit B + AGU-B：`vldb`, `vldb.128`, `vldb.unpack`, `vldb.4x`, `vldb.sparse/compr`, `vunpack`, `paddb`, `nopb` |
-| `lda` | `21-bit` | 32-bit (4B) | `Lda` | Load Unit A + AGU-A + UPS：`lda*`, `vlda*`, `vlda.ups`, `vlda.conv`, 子字存储 `st.s8/s16`, `mova`, `padda`, `SCD`, `SS`, `nopa` |
-| `st` | `21-bit` | 32-bit (4B) | `St` | Store Unit + AGU-S + SRS：`st*`, `vst*`, `vst.srs`, `vsrs`, `vst.pack`, `vpack`, `vconv.bf16`, `vfloor`, `padds`, `MCD`, `MS`, `nops` |
-| `alu` | `20-bit` | 32-bit (4B) | `Alu` | 32b 标量 ALU + 锁控制：标量算术逻辑/移位/乘除步进、`movx`、`acq`/`rel`、间接跳转 `j/jl/jnzd`、`ret lr`、`event`、`done`、`nopx` |
-| `mv` | `22-bit` | 32-bit (4B) | `Mv` | 1D 向量引擎 + 跨堆搬运：`vadd/vsub/vcmp/vsel`, `vshuffle`, `vshift`, `vbcst/vinsert/vextract`, `vmov`, `vups`, `vsrsm`, `mov`, `add.nc`, `nopm` |
-| `vec` | `26-bit` | 32-bit (4B) | `Vec` | 2D 矩阵张量引擎 + 累加器 ALU：`vmac[.f]`, `vmul[.f]`, `vaddmac[.f]`, `vmsc[.f]`, `vadd/vsub[.f]`, `vneg[.f]`, `vclr`, `vmov.d`, `nopv` |
+| `ldb` | `16-bit` | 32-bit (4B) | `Ldb` | 加载 B（AGU-B）：`vldb`, `vldb.128`, `vldb.unpack`, `vldb.4x`, `vldb.sparse/compr`, `vunpack`, `paddb`, `nopb` |
+| `lda` | `21-bit` | 32-bit (4B) | `Lda` | 加载 A（AGU-A），含在线 UPS：`lda*`, `vlda*`, `vlda.ups`, `vlda.conv`, 子字存储 `st.s8/s16`, `mova`, `padda`, `SCD`, `SS`, `nopa` |
+| `st` | `21-bit` | 32-bit (4B) | `St` | 存储（AGU-S），含在线 SRS：`st*`, `vst*`, `vst.srs`, `vsrs`, `vst.pack`, `vpack`, `vconv.bf16`, `vfloor`, `padds`, `MCD`, `MS`, `nops` |
+| `alu` | `20-bit` | 32-bit (4B) | `Alu` | 32b 标量运算与锁：标量算术逻辑/移位/乘除步进、`movx`、`acq`/`rel`、间接跳转 `j/jl/jnzd`、`ret lr`、`event`、`done`、`nopx` |
+| `mv` | `22-bit` | 32-bit (4B) | `Mv` | 1D 向量运算与跨寄存器堆搬运：`vadd/vsub/vcmp/vsel`, `vshuffle`, `vshift`, `vbcst/vinsert/vextract`, `vmov`, `vups`, `vsrsm`, `mov`, `add.nc`, `nopm` |
+| `vec` | `26-bit` | 32-bit (4B) | `Vec` | 2D 矩阵乘累加与累加器运算：`vmac[.f]`, `vmul[.f]`, `vaddmac[.f]`, `vmsc[.f]`, `vadd/vsub[.f]`, `vneg[.f]`, `vclr`, `vmov.d`, `nopv` |
 | `lng` | `42-bit` | 48-bit (6B) | `Lng` | 占用 `alu + mv` 两槽：`movxm`（32-bit 立即数）、`j` / `jl` / `jz` / `jnz`（20-bit 绝对地址）、`nopxm` |
 | `nop` | `1-bit` | 16-bit (2B) | `Nop` | 16-bit 独立空包 `nop`，或与 `lng` 组合为 64-bit 对齐包 `I64_NOP_LNG` |
 
@@ -28,20 +28,20 @@ AIE2 硬件解码器定义了 7 个实指令槽与 1 个仅用于包长消歧的
 
 ## 3.2 指令包长度与字节序
 
-### 3.2.1 无前缀歧义包长判别树（LSB Prefix Tree）
+### 3.2.1 包长前缀编码（LSB Prefix Tree）
 
-在程序存储器（`.text` 段）中，所有指令包按 小端序（Little-Endian）16-bit 半字流连续紧致存放（包首字节 `Byte[0]` 的 `bit[3:0]` 即整个指令包的最低 4 位 `Inst[3:0]`）。取指对齐器只需检查 `Byte[0]` 的最低 1～4 位，就能在单拍内零歧义确定当前 VLIW 包的总字节长度：
+在程序存储器（`.text` 段）中，所有指令包按 小端序（Little-Endian）16-bit 半字流连续紧致存放（包首字节 `Byte[0]` 的 `bit[3:0]` 即整个指令包的最低 4 位 `Inst[3:0]`）。包长由 `Inst[3:0]`（即 `Byte[0]` 的最低 1～4 位）唯一确定：
 
-| 指令包位宽（字节数） | 最低位判别前缀 `Inst[lsb]` | 有效载荷位宽 | 模板数量 | 编码空间占比与设计考量 |
+| 指令包位宽（字节数） | 最低位判别前缀 `Inst[lsb]` | 有效载荷位宽 | 模板数量 | 编码空间占比与用途 |
 |---|---:|---:|---:|---|
 | 128-bit (16 B) | `...0` (`1-bit`: `Inst[0] = 0`) | 127-bit | 2 种 | 占 50% 顶层编码空间，6 槽全并发包只需 1 位长度标志 |
 | 48-bit (6 B) | `...101` (`3-bit`: `Inst[2:0] = 3'b101`) | 45-bit | 9 种 | 占 12.5% 编码空间，承载紧凑双槽包及单条 `lng` 指令 |
 | 16-bit (2 B) | `...0001` (`4-bit`: `Inst[3:0] = 4'b0001`) | 12-bit | 1 种 | 占 6.25% 空间，专用于最短 2 字节 `I16_NOP`（`0x0001`） |
 | 32-bit (4 B) | `...1001` (`4-bit`: `Inst[3:0] = 4'b1001`) | 28-bit | 6 种 | 占 6.25% 空间，承载 6 类单槽独立指令包 |
-| 64-bit (8 B) | `...0011` (`4-bit`: `Inst[3:0] = 4'b0011`) | 60-bit | 11 种 | 占 6.25% 空间，承载高频双槽（如 `mv+vec`）与三槽访存包 |
+| 64-bit (8 B) | `...0011` (`4-bit`: `Inst[3:0] = 4'b0011`) | 60-bit | 11 种 | 占 6.25% 空间，承载双槽（如 `mv+vec`）与三槽访存包 |
 | 80-bit (10 B) | `...1011` (`4-bit`: `Inst[3:0] = 4'b1011`) | 76-bit | 21 种 | 占 6.25% 空间，承载三槽计算访存并发包（如 `lda+ldb+vec`） |
-| 96-bit (12 B) | `...0111` (`4-bit`: `Inst[3:0] = 4'b0111`) | 92-bit | 20 种 | 占 6.25% 空间，承载四槽主力内循环包 |
-| 112-bit (14 B) | `...1111` (`4-bit`: `Inst[3:0] = 4'b1111`) | 108-bit | 8 种 | 占 6.25% 空间，承载五槽高密并发包 |
+| 96-bit (12 B) | `...0111` (`4-bit`: `Inst[3:0] = 4'b0111`) | 92-bit | 20 种 | 占 6.25% 空间，承载四槽包 |
+| 112-bit (14 B) | `...1111` (`4-bit`: `Inst[3:0] = 4'b1111`) | 108-bit | 8 种 | 占 6.25% 空间，承载五槽包 |
 
 在汇编语法中，同一 VLIW 包内的多条并发槽指令以分号 `;` 分隔（顺序任意，汇编器会自动匹配能容纳这些槽位的最短合法复合模板）；若程序员需要强制将 48-bit `movxm` 扩充至 64-bit 以对齐后续硬件循环首地址，可在包内显式拼入一条虚拟 `nop`（匹配 `I64_NOP_LNG`）。
 

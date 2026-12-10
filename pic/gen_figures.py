@@ -53,11 +53,11 @@ b+= [R(30,50,190,50),T(125,70,'A：x / y',13,CJK,'middle'),T(125,90,'例 INT8：
      R(60,140,350,64),T(235,164,'乘法树 + 累加',13,CJK,'middle'),T(235,188,'C = ±acc ± Σk A[m,k]·B[k,n]',12,MONO,'middle'),
      L(235,204,235,240,True),
      R(60,240,350,50),T(235,262,'累加器 am / bm / cm',13,CJK,'middle'),T(235,280,'模式与符号由 conf 控制字选择',11,CJK,'middle'),
-     T(30,322,'同一累加器上背靠背 vmac 至少隔 2 拍（整数）或 4 拍（bf16）；',12,CJK,fill='#444444'),
+     T(30,322,'同一累加器上背靠背 vmac 至少隔 2 拍（整数）或 4 拍（bf16，工具链模型）；',12,CJK,fill='#444444'),
      T(30,342,'交替使用多个累加器时，每拍可发射一条 vmac。',12,CJK,fill='#444444'),
      L(470,20,470,350,False).replace('#000000','#BBBBBB',1)]
-b.append(T(490,28,'(b) 常用矩阵形状（M×K×N）与峰值',15))
-hdr=['A × B','M×K×N','累加器','MAC/拍']; xs=[490,600,700,800]
+b.append(T(490,28,'(b) 常用矩阵形状（M×K×N）与每条指令乘加数',15))
+hdr=['A × B','M×K×N','累加器','MAC/条']; xs=[490,600,700,800]
 for x,h in zip(xs,hdr): b.append(T(x,60,h,12))
 b.append(L(490,68,880,68))
 data=[('int8×int8','4×8×8','cm acc32','256'),('int8×int8 稀疏','4×16×8','cm acc32','512*'),('int8×int4','4×16×8','cm acc32','512'),('int16×int8','4×4×8','cm acc32','128'),('int16×int16','4×2×8','cm acc32','64'),('bf16×bf16','4×8×4','bm fp32','128')]
@@ -65,7 +65,7 @@ y=90
 for r in data:
     for x,c in zip(xs,r): b.append(T(x,y,c,12,MONO if x>490 else CJK))
     y+=26
-b.append(L(490,y-14,880,y-14)); b.append(T(490,y+6,'* 按稠密等效计算。',11,CJK,fill='#444444'))
+b.append(L(490,y-14,880,y-14)); b.append(T(490,y+6,'* 按稠密等效计算。每拍吞吐属于实现参数，见 §7 实现说明。',11,CJK,fill='#444444'))
 open(sys.argv[1]+'/aie2-vmac-datapath.svg','w').write(svg(900,360,b))
 
 # ---- 总览 ----

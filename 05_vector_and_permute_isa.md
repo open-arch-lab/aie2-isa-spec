@@ -1,6 +1,6 @@
 # 第 6 章：向量指令
 
-AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 `VSHUFFLE` 重排、字节移位 `VSHIFT`、标量广播/插入/提取和跨寄存器堆搬运 `VMOV` 都在 22-bit `mv` 槽执行，多数延迟 2 周期并支持 `MOV_Bypass` 转发，可与 26-bit `vec` 槽的矩阵乘累加并行发射。
+AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 `VSHUFFLE` 重排、字节移位 `VSHIFT`、标量广播/插入/提取和跨寄存器堆搬运 `VMOV` 都在 22-bit `mv` 槽执行，多数延迟 2 拍，相互之间可经旁路背靠背发射（§3.4.1），可与 26-bit `vec` 槽的矩阵乘累加并行发射。
 
 向量与累加器之间的转换由寄存器级指令完成：`vunpack`（`ldb` 槽）、`vpack`（`st` 槽），以及 `vups` / `vsrs` / `vsrsm` / `vconv` / `vfloor`。
 
@@ -142,7 +142,7 @@ Slot: mv (22-bit) | Format: VBCST / VBCSTSHFL / VINSERT / VEXTBCST / VEXTRACT / 
 
 | 助记符家族 | 完整 22-bit 位串 `{mv[21:0]}`（`sz`: `00=8b, 01=16b, 10=32b, 11=64b`） | 关键操作数与隐式寄存器 | 延迟 |
 |---|---|---|---:|
-| `vshuffle $dst, $s1, $s2, $mod` | `{dst[4:0], 2'b00, mod[4:0], s1[3:0], s2[3:0], 2'b11}` | `$dst ∈ x0..11` (`{x,0}`) 或 `bm0..7` (`{hilo,k[2:0],1}`); `$mod ∈ eR` 取低 6 位（`0..47` 有效；XDNA1 实测保留码 `48..63` 返回 `dst[7:0]=s1[7:0], dst[511:8]=0`） | 2 拍 |
+| `vshuffle $dst, $s1, $s2, $mod` | `{dst[4:0], 2'b00, mod[4:0], s1[3:0], s2[3:0], 2'b11}` | `$dst ∈ x0..11` (`{x,0}`) 或 `bm0..7` (`{hilo,k[2:0],1}`); `$mod ∈ eR` 取低 6 位（`0..47` 有效；`48..63` 保留，结果未定义。非规范性：8845HS 上实测为 `dst[7:0]=s1[7:0]`、其余字节为 0） | 2 拍 |
 | `vshift $d, $s1, $s2, $shift` | `{d[3:0], 3'b010, shift[4:0], s1[3:0], s2[3:0], 2'b11}` | `$shift ∈ eR`（按字节从 `{s2, s1}` 1024b 拼接窗口右移截取 64B） | 2 拍 |
 | `vshift.align $d, $s1, $pre, $s2, $shift` | `{d[3:0], pre[1:0], 1'b1, shift[4:0], s1[3:0], s2[3:0], 2'b11}` | `$pre ∈ s0..s3` 取低 3 位：`1..4` 使低输入从字节 `4/8/16/32` 起始，`0/5/6/7` 同普通 `vshift` | 2 拍 |
 | `vbcst.{8,16,32,64} $dst, $s0` | `{dst[3:0], sz[1:0], 1'b0, s0_enc[4:0], 1'b0, 1'b0, 2'b00, 4'b1111, 2'b01}` | `8/16/32b`: `s0_enc=r[4:0]`; `64b`: `s0_enc={l[2:0],2'bxx}` → 广播填满 512b `$dst` | 2 拍 |
@@ -288,5 +288,5 @@ Slot: mv (22-bit) | Format: AIE2_mv_w_srs1_inst_mv (VSRSM — MV-Slot BM->W SRS!
 | `vsrs.{d32,s32}.s64 $x, $cm, $s` | `st` | `mv_x_srs: md=1, sgn=0/1` | `x0..11 ← cm0..8` | `crRnd, crSat, crSRSSign` | 4 拍 | `v16acc64` 量化至 512b `x` (`16×i32/u32`, 低 4 位为 `0010`) |
 | `vsrsm.{d16.s32, s16.s32, d32.s64, s32.s64}` | `mv` | `mv_w_srs1: md=0/1, sgn=0/1` | `wl/wh ← bm0..8` | `crRnd, crSat, crSRSSign` | 4 拍 | `st` 槽被 `vst` 占用时，由 `mv` 槽执行 `bm→w` SRS |
 | `vconv.fp32.bf16 $bm, $w` | `mv` | `{dst5, 6'b0, src5, 4'b1111, 2'b10}` | `bm0..8 ← wl/wh` | — | 2 拍 | 16×`bf16` 左移 16 位转 16×`fp32` |
-| `vconv.bf16.fp32 $w, $bm` | `st` | `{dst5, 8'b00000000, src5, 3'b111}` | `wl/wh ← bm0..8` | `crRnd, crF2FMask`, `srF2FFlags` | 2 拍 | 16×`fp32` 舍入转 16×`bf16`（常用于 Softmax/FlashAttention） |
+| `vconv.bf16.fp32 $w, $bm` | `st` | `{dst5, 8'b00000000, src5, 3'b111}` | `wl/wh ← bm0..8` | `crRnd, crF2FMask`, `srF2FFlags` | 2 拍 | 16×`fp32` 舍入转 16×`bf16` |
 | `vfloor.s32.bf16 $x, $src, $s` | `st` | `{dst4, is_am, 4'b0000, shft2, 2'b00, src6, 2'b01}` | `x0..11 ← am` 或 `w` | `crF2IMask`, `srF2IFlags` | 2 拍 | 16×`bf16` 按 `$s` 定点缩放后向下取整为 16×`int32` |

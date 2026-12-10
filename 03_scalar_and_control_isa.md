@@ -48,7 +48,7 @@ Slot: alu (20-bit) | Format: AIE2_add_r_ri_inst_alu (ADD Immediate)
 | `ltu $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b1100` | — | — | 1 拍 | `dst = (UInt(a) < UInt(b)) ? 1 : 0` |
 | `lshl $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b1101` | — | — | 1 拍 | 双向逻辑移位：`SInt32(b) >= 0 ? (a << (b & 31)) : (UInt32(a) >> ((-UInt32(b)) & 31))` |
 | `ashl $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b1110` | — | — | 1 拍 | 双向算术移位：`SInt32(b) >= 0 ? (a << (b & 31)) : (SInt32(a) >> ((-UInt32(b)) & 31))` |
-| `mul $mRx, $mRx0, $mRy` | `mul_r_rr` | `0b1111` | — | — | 2 拍 | `dst = (SInt(a) * SInt(b))[31:0]`（`E2` 写回 `R_WX_PORT`） |
+| `mul $mRx, $mRx0, $mRy` | `mul_r_rr` | `0b1111` | — | — | 2 拍 | `dst = (SInt(a) * SInt(b))[31:0]`（`E2` 写回；与单拍 `alu` 写回的冲突见 §3.4.2） |
 
 > [!NOTE]
 > AIE2 没有单独的 `lshr` / `ashr`。`lshl` 和 `ashl` 按 `mRy` 的符号位 `b[31]`（`SInt32(mRy) < 0`）决定方向，按 `abs(SInt32(mRy)) mod 32` 决定位数。例如 `mRy = +33` 左移 `33 & 31 = 1` 位；`mRy = -4` 时 `lshl` 逻辑右移、`ashl` 算术右移 `4` 位。
