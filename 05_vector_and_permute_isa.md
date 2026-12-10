@@ -272,7 +272,7 @@ Slot: mv (22-bit) | Format: AIE2_mv_w_srs1_inst_mv (VSRSM — MV-Slot BM->W SRS!
 
 | 助记符家族 | 所属槽 | 编码区分位 | 目的 ← 源寄存器 | 控制/状态寄存器 | 延迟 | 架构行为与特殊时序说明 |
 |---|---|---|---|---|---:|---|
-| `vunpack.{d8.d4, s8.s4, d16.d8, s16.s8} $x, $w` | `ldb` | `sgn=0(d)/1(s), sz=0/1` | `x0..11 ← wl/wh` | `crUnpackSign` | 7 拍 | `E7` 读 `$w` 并当拍输出 `$x`（复用 `ldb` 尾段解包器） |
+| `vunpack.{d8.d4, s8.s4, d16.d8, s16.s8} $x, $w` | `ldb` | `sgn=0(d)/1(s), sz=0/1` | `x0..11 ← wl/wh` | `crUnpackSign` | 7 拍 | `$w` 在 `E7` 读取，`$x` 在 `E7` 写回（对 `E1` 读者 RAW 距离为 7，见 §3.4.1） |
 | `vpack.{d4.d8, s4.s8, d8.d16, s8.s16} $w, $x` | `st` | `sgn=0(d)/1(s), sz=0/1` | `wl/wh ← x0..11` | `crSat, crPackSign` | 2 拍 | 将 512b 窄化饱和打包为 256b |
 | `vups.s32.{d8,s8} $cm, $w, $s` | `mv` | `[12:11]=11, md=0, sgn=0/1` | `cm0..8 ← wl/wh` | `crSat, crUPSSign`, `srUPS_of` | 3 拍 | 32×`8b` 左移 `s` 位升精度至 `v32acc32` |
 | `vups.s64.{d16,s16} $cm, $w, $s` | `mv` | `[12:11]=11, md=1, sgn=0/1` | `cm0..8 ← wl/wh` | `crSat, crUPSSign`, `srUPS_of` | 3 拍 | 16×`16b` 左移 `s` 位升精度至 `v16acc64` |

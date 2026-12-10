@@ -2,7 +2,7 @@
 
 AIE2 的 26-bit `vec` 槽用于二维张量收缩和宽累加器运算，不含 1D 混洗或访存寻址。槽内只编码寄存器编号和静态加减极性；分块形状、元素位宽、A/B 符号、第一累加器清零、16-bit 预左移和复数逐项符号掩码由 32-bit 控制字寄存器 `$c`（`conf`）给出。14 个编码格式覆盖 `int4`（512 MAC/cyc）、`int8`（256 MAC/cyc）、`int16/int32`、`cint16/cint32`、`bfloat16`（128 FMA/cyc）及 2:4 结构化稀疏。
 
-同一累加器上相邻两条 `vmac` 至少间隔 2 拍（整数）或 4 拍（`bf16`）；交替使用多个累加器时可每拍发射一条。
+同一累加器上相邻两条 `vmac` 至少间隔 2 拍（整数）或 4 拍（`bf16`），交替使用多个累加器时可每拍发射一条。这两个间隔由工具链调度模型推出，尚未实测（§3.4.1）。
 
 ![AIE2 VEC 槽 2D 矩阵乘累加阵列 (VMAC) 数据流与多精度张量形状](pic/aie2-vmac-datapath.png)
 
@@ -34,7 +34,7 @@ Register: conf ($c in r0..r31, 32-bit Matrix & Accumulator Control Word)
 
 ### 7.1.2 硬件矩阵/卷积/逐元素/稀疏模式 `(amode, bmode, variant)` 对照总表
 
-下表列出全部 26 种合法模式：
+下表列出全部 26 种合法模式。`conf[15:14]` 保留，软件应写 `0`。保留位非零、或使用下表未列出的 `(amode, bmode, variant)` 组合时，行为未定义（待实测，见探针 P-09）。
 
 | 累加器类型 (`amode`) | `bmode` | `variant` | 形状标识 | 左操作数 A (`$s1`) | 右操作数 B (`$s2`) | 单拍乘加规模 ($M \times K \times N$ 或并行度) |
 |---|---:|---:|---|---|---|---|
@@ -208,4 +208,4 @@ Slot: vec (26-bit) | Format: Floating-Point VACC.F (Row 1) & VNEG.F / VCLR_BF (R
 | `vadd.f` / `vsub.f` `$dst, $acc1, $acc2, $c` | `bm0..8` | `{c[4:0], acc1[4:0], 1'b0, 2'b00, acc2[4:0], dst[4:0], md2, 2'b10}` | 6 拍 | `md2=0`: `acc1+acc2`; `md2=1`: `acc1-acc2` (`16×fp32`) |
 | `vnegsub.f` / `vnegadd.f` | `bm0..8` | `{c[4:0], acc1[4:0], 1'b1, 2'b00, acc2[4:0], dst[4:0], md2, 2'b10}` | 6 拍 | `md2=0`: `-acc1+acc2`; `md2=1`: `-acc1-acc2` (`16×fp32`) |
 | `vneg.f $dst, $acc1, $c` | `bm0..8` | `{c[4:0], acc1[4:0], 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 16×`fp32` 逐元素取负 |
-| `vclr $dst` (`bml0..bmh8`) | `bm0..8` | `{5'b00000, 5'b11111, 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 512-bit `$dst = 0`（注：硬件勘误提示会采样 `crFPMask` 并更新 `srFPFlags`） |
+| `vclr $dst` (`bml0..bmh8`) | `bm0..8` | `{5'b00000, 5'b11111, 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 512-bit `$dst = 0`。工具链调度模型（`II_VCLRf`）显示它在 `E7` 读 `crFPMask`、写 `srFPFlags`；它是否真的会改变 `srFPFlags` 未经实测（见探针 P-11） |

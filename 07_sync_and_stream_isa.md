@@ -26,12 +26,18 @@ Slot: alu (20-bit) | Format: AIE2_acquire / release[_cond]_inst_alu
 
 ### 8.1.2 获取/释放原语编码与语义
 
-| 助记符与语法 | `mode[1:0]` | 隐式寄存器 | 占用阶段 | 语义（`L` 为锁当前值，`$mRy` 为请求/增量） |
+| 助记符与语法 | `mode[1:0]` | 隐式寄存器 | 执行级 | 语义（`L` 为锁当前值，`$mRy` 为请求/增量） |
 |---|---:|---|---|---|
-| `acq $id/$mRx, $mRy` | `0b01` | — | `E2..E5` (`SEMAPHORE`) | 取有符号 `v = SInt(mRy[6:0])`：若 `v >= 0`（`acquire_equal`），阻塞至 `L == v`，不修改 `L`；若 `v < 0`（`acquire_greater_equal`），阻塞至 `L >= -v` 并原子扣减 `L -= (-v)` |
-| `acq.cond $id/$mRx, $mRy, r26` | `0b11` | 读 `r26` | `E2..E5` (`SEMAPHORE`) | 条件获取：`r26 != 0` 时执行 `acq`；`r26 == 0` 时为空操作 |
-| `rel $id/$mRx, $mRy` | `0b00` | — | `E2..E5` (`SEMAPHORE`) | 向锁模块提交有符号修正量 `delta = SInt(mRy[6:0])`：`L = (L + delta) & 0x3F`（`L + delta > 63` 或 `< 0` 时置位 `Locks_Overflow` / `Locks_Underflow`，见 [AM025](https://docs.amd.com/r/en-US/am025-versal-aie-ml-register-reference)） |
-| `rel.cond $id/$mRx, $mRy, r26` | `0b10` | 读 `r26` | `E2..E5` (`SEMAPHORE`) | 条件释放：`r26 != 0` 时执行 `rel(id, mRy)`；`r26 == 0` 时不修改锁 |
+| `acq $id/$mRx, $mRy` | `0b01` | — | `E2..E5` | 取有符号 `v = SInt(mRy[6:0])`：若 `v >= 0`（`acquire_equal`），阻塞至 `L == v`，不修改 `L`；若 `v < 0`（`acquire_greater_equal`），阻塞至 `L >= -v` 并原子扣减 `L -= (-v)` |
+| `acq.cond $id/$mRx, $mRy, r26` | `0b11` | 读 `r26` | `E2..E5` | 条件获取：`r26 != 0` 时执行 `acq`；`r26 == 0` 时为空操作 |
+| `rel $id/$mRx, $mRy` | `0b00` | — | `E2..E5` | 向锁模块提交有符号修正量 `delta = SInt(mRy[6:0])`：`L = (L + delta) & 0x3F`（`L + delta > 63` 或 `< 0` 时置位 `Locks_Overflow` / `Locks_Underflow`，见 [AM025](https://docs.amd.com/r/en-US/am025-versal-aie-ml-register-reference)） |
+| `rel.cond $id/$mRx, $mRy, r26` | `0b10` | 读 `r26` | `E2..E5` | 条件释放：`r26 != 0` 时执行 `rel(id, mRy)`；`r26 == 0` 时不修改锁 |
+
+锁值的合法范围与边界行为：
+
+1. `acq` 的 `v` 取 `mRy` 低 7 位的有符号值，范围 `[-64, 63]`。`v` 在 `[0, 63]` 为相等获取；`v` 在 `[-63, -1]` 为大于等于获取。`v = -64` 要求 `L >= 64`，6-bit 锁值永远无法满足，行为未定义（可能永久阻塞，待实测，见探针 P-14）。
+2. `rel` 的 `delta` 同样取 7 位有符号值，结果按模 64 回卷并置上溢/下溢状态。实机只验证了 `±1` 的回卷与状态位；更大的 `|delta|` 是否同样按模 64 处理，待实测。
+3. `acq`/`rel` 在 `E2..E5` 执行；与流指令的最小间隔见 §3.4.2 第 4 条。
 
 ```c
 // AIE2 6-bit Semaphore Lock 经典生产者-消费者双缓冲同步惯用法:
@@ -54,7 +60,10 @@ void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) 
 
 ## 8.2 Cascade 流
 
-相邻 Compute Tile 之间有 512-bit 单向级联总线，带 2 项 FIFO 握手，方向为西→东（West → East）和北→南（North → South），在阵列边缘终止（[AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) 第 83 页）。上游核的主端口 `MCD` 经可配置多路器接到下游核的从端口 `SCD`。FIFO 满且 `crMCDEn == 1` 时 `vmov MCD` 停顿；FIFO 空且 `crSCDEn == 1` 时 `vmov SCD` 停顿。
+相邻 Compute Tile 之间有 512-bit 单向级联通路，方向为西→东（West → East）和北→南（North → South），在阵列边缘终止；除水平级联外还有垂直级联，方向由存储映射配置寄存器选择（[AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) 第 24 页）。上游核的主端口 `MCD` 经可配置多路器接到下游核的从端口 `SCD`。通路带有限深度的缓冲：缓冲满且 `crMCDEn == 1` 时 `vmov MCD` 停顿；缓冲空且 `crSCDEn == 1` 时 `vmov SCD` 停顿。
+
+> [!NOTE]
+> 实现说明（非规范性）：AM020 第 24、67 页写输入、输出两端各有一个两级 512-bit FIFO，两个核之间“最多可存 4 个值”。8845HS 实测：接收端暂停读取时，发送端前两次 `vmov MCD` 入队，第三次停顿超过 128 拍，恢复后 8 个字按序到达。官方容量与实测值的差异尚未解释。软件不应依赖缓冲容量。
 
 ### 8.2.1 槽内逐 bit 二进制编码
 
@@ -182,4 +191,4 @@ Slot: alu (20-bit) | Format: AIE2_done_inst_alu (DONE)
 ### 8.4.2 语义
 
 1. `event $val`（`$val ∈ {0, 1, 2, 3}`）：向本 Tile 的事件逻辑（Event Trace Unit）发出单周期事件脉冲，对应事件号 `0 → 33 INSTR_EVENT_0`、`1 → 34 INSTR_EVENT_1`、`2 → 68 INSTR_WARNING`、`3 → 69 INSTR_ERROR`。延迟 1 周期，不修改寄存器。
-2. `done`：表示本次内核任务完成，在 `E4..E6` 由 `DONE_UNIT` 使核心停止（Core Disabled / Done 状态位置 1）。与分支类似，`done` 生效前其后若干条指令仍会进入流水线，因此惯例在 `done` 后填充 `nop`，避免有副作用的指令被执行。
+2. `done`：表示本次内核任务完成，使核心停止（Core Disabled / Done 状态位置 1；实测 Trace 在 `done` 后记录到一次 `DISABLED` 转换）。工具链调度模型中 `done` 在 `E4..E6` 生效，按此推算其后最多 5 个包可能已经发射。这些包是否执行、是否完成写回或访存，公开资料没有说明（待实测，见探针 P-04）。软件应在 `done` 之后放至少 5 个无副作用的包（如 `nop`）。

@@ -186,45 +186,71 @@ Bundle: I128_LDB_LDA_ST_ALU_MV_VEC (128-bit Full 6-Slot VLIW Packet)
 
 ---
 
-## 3.4 流水线时序与资源冲突
+## 3.4 流水线时序与发射约束
 
-AIE2 执行管线横跨 `E1`（译码后第一执行拍）至 `E11`（最深子字读改写提交拍）。由于没有硬件数据相关停顿互锁，编译器和汇编程序员必须严格遵守下表的可见延迟（Latency）与物理写端口冲突规则。
+AIE2 执行管线从 `E1`（译码后第一执行拍）延伸到 `E11`（子字存储的写回拍）。硬件不检测数据相关，也不因寄存器相关而停顿，软件必须遵守本节的可见延迟与发射约束。
 
-### 3.4.1 读写流水级、写回拍与最小 RAW 发射间隔总表
+本节数据的来源与效力：
 
-调度时须区分指令的目的写回阶段 $E_{\text{wb}}$ 与生产者—消费者最小发射间隔 $\Delta t_{\min}$：若生产者在第 $t$ 周期发射并在阶段 $E_{\text{wb}}$ 写回寄存器，消费者在自身阶段 $E_{\text{read}}$ 读取同一寄存器（旁路可节省 $B \in \{0, 1\}$ 拍），则消费者最早可在第 $t + \Delta t_{\min}$ 周期发射：
+1. 除标注“实测”的条目外，拍数都来自 llvm-aie `AIE2Schedule.td` 调度模型（itinerary 中的 `OperandCycles`、`Bypass` 与资源占用），尚未逐项在硬件上测量（待实测，见探针 P-07）。
+2. 违反本节约束的程序行为未定义（UNPREDICTABLE）。公开资料没有说明此时硬件会停顿、写回错误结果还是由汇编器拒绝。
+3. 工具链调度器生成的代码满足这些约束；手写汇编由程序员负责。
+
+### 3.4.1 读写流水级与最小 RAW 发射间隔
+
+记生产者在第 $t$ 拍发射、在 $E_{\text{wb}}$ 级写回目的寄存器，消费者在 $E_{\text{read}}$ 级读取同一寄存器。消费者最早可在第 $t + \Delta t_{\min}$ 拍发射：
 
 $$\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)$$
 
-当消费者在 `E1` 读取且无旁路（$E_{\text{read}} = 1, B = 0$）时，$\Delta t_{\min} = E_{\text{wb}}$；当消费者在更晚流水级读取（如 `vmac` 在 `E3` 读取累加器）时，发射间隔按上式相应缩短：
+其中 $B = 1$ 当且仅当生产者的该结果与消费者的该操作数属于同一条旁路（下表“旁路”列，`mv` 槽向量旁路或 `vec` 槽累加器旁路），否则 $B = 0$。消费者在 `E1` 读取且无旁路时 $\Delta t_{\min} = E_{\text{wb}}$；消费者在更晚的级读取（如 `vmac` 在 `E3` 读累加器）时间隔相应缩短。
 
-| 指令分类 | 典型指令族 | 源读取阶段 $E_{\text{read}}$ | 目的写回阶段 $E_{\text{wb}}$ | SRAM 阶段 | 关键最小发射间隔 $\Delta t_{\min}$ 与调度规则 |
+| 指令分类 | 典型指令族 | 源读取级 $E_{\text{read}}$ | 目的写回级 $E_{\text{wb}}$ | 访存级（工具链模型） | 最小发射间隔与说明 |
 |---|---|---:|---:|---:|---|
-| 标量单拍运算/移动 | `add/sub/and/shl/sel`, `mov`, `mova`, `movx`, `movxm`, `add.nc`, `padd*` | `E1` | `E1` | — | 对 `E1` 读者 $\Delta t_{\min} = 1$（下一拍立即可用）；后自增 `p`/`dc` 同样 1 拍可见 |
-| 标量乘法 | `mul` | `E1` | `E2` | — | 对 `E1` 读者 $\Delta t_{\min} = 2$（中间至少隔 1 个包） |
-| 标量延时搬运 | `mov.d1 .. mov.d6` | `E1` | `E2 .. E7` | — | `mov.dk` 在 `E(k+1)` 写回，对 `E1` 读者 $\Delta t_{\min} = k + 1$（实测 `2..7` 拍） |
-| 子程序调用链接 | `jl` (imm / `$p`) | `E1` | `lr`: `E4` | — | 固定 5 个分支延迟槽（$t+1 .. t+5$ 全部执行），`lr` 在 `E4` 写回 |
-| 常规标量/向量/掩码加载 | `lda*`, `vlda`, `vldb*`, `vlda.conv`, `vldb.unpack` | `p/m/dj`: `E1` | `E7` | `E5` (读) | `E7` 写回，对 `E1` 读者 $\Delta t_{\min} = 7$（实测相隔 0..6 个包读旧值，第 7 个包读新值） |
-| 在线升精度加载 | `vlda[.2d/.3d].ups.*` | `p`:`E1`, `s`:`E7`, `crSat`:`E8` | `E9` | `E5` (读) | `E7` 读 `s0..3`、`E8` 读 `crSat`、`E9` 写回 `bm/cm`（对 `E1` 读者 $\Delta t_{\min} = 9$） |
-| 常规标量/向量/打包存储 | `st`, `vst`, `vst.128`, `vst.pack`, `st.tm` | `E1` (`q` 在 `E2`) | — | `E5` (写) | 源寄存器在 `E1` 读取，数据在 `E5` 写入本地或邻核 SRAM |
-| 在线定点降精度存储 | `vst[.2d/.3d].srs.*` | `E1` | `srSRS_of`: `E3` | `E7` (写) | 穿过 SRS 舍入饱和管线，`srSRS_of` 在 `E3` 更新，SRAM 在 `E7` 写入 |
-| 在线浮点降精度存储 | `vst[.2d/.3d].conv.bf16.fp32` | `E1` | `srF2FFlags` | `E7` (写) | 读取 `crRnd`/`crF2FMask`，更新浮点转换标志 `srF2FFlags`（不改 `srSRS_of`），`E7` 写 SRAM |
-| 子字读改写存储 | `st[.2d/.3d].s8`, `st[.2d/.3d].s16` (`lda` 槽) | `p`: `E1`, `r`: `E7` | — | 读 `E5`, 写 `E11` | `E5` 读整字 → `E7` 才读源标量 `r` 合并低字节/半字 → `E11` 写回 SRAM |
-| 1D 向量算术/混洗/移位 | `vadd/vsub/vsel/vcmp`, `vshuffle`, `vshift`, `vbcst`, `vinsert`, `vextract`, `vmov`, `vpack`, `vconv`, `vfloor` | `E1` | `E2` | — | 同处于 `MOV_Bypass` 域（$B=1$）时可紧邻转发；到无旁路 `E1` 读者（如 `vst`）$\Delta t_{\min} = 2$ |
-| 寄存器级解包 | `vunpack.*` (`ldb` 槽) | `w`: `E7` | `E7` | — | `E7` 读 `w`、当拍写 `x`；前序 `vlda` 在 $t$ 拍写 `w` 时，最早 $t+1$ 拍发射 |
-| 寄存器级升/降精度 | `vups.*` (`mv` 槽) / `vsrs.*` (`st` 槽), `vsrsm.*` (`mv` 槽) | `E1` | `E3` / `E4` | — | `vups` 在 `E3` 写回（对 `E1` 读者 3 拍）；`vsrs*` 在 `E3` 写 `srSRS_of`、`E4` 写 `w/x`（4 拍） |
-| 2D 整数矩阵乘累加 | `vmac`, `vmul`, `vmsc`, `vaddmac`, `vadd`, `vsub`, `vneg`, `vclr`, `vmov.d` | `x/y/r`: `E1`, `cm_in`: `E3` | `E5` (`VEC_Bypass`: $B=1$) | — | 同 `cm` 累加 `vmac→vmac`：$\Delta t_{\min} = 5 - 3 + 1 - 1 = \mathbf{2}$ 拍；交错使用 $\ge 2$ 个独立 `cm` 即可每拍满吞吐 `II = 1`；到 `vmov`/`vsrs`（`E1` 读）$\Delta t_{\min} = 5$ 拍 |
-| 2D `bf16` 浮点矩阵乘累加 | `vmac.f`, `vmul.f`, `vmsc.f`, `vaddmac.f`, `vadd.f`, `vsub.f`, `vneg.f`, `vclr (bm)` | `x/y/r`: `E1`, `bm_in`: `E3` | `E6` ($B=0$) | — | 同 `bm` 累加 `vmac.f→vmac.f`：$\Delta t_{\min} = 6 - 3 + 1 = \mathbf{4}$ 拍（交错 4 个 `bm` 达 `II = 1`，见 [AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) 第 66 页）；`E7` 更新 `srFPFlags` |
-| Cascade / AXI-Stream / 锁 | `vmov SCD` / `mov SS` / `acq` / `rel` | `E1` | `SCD/SS`: `E7` | — | `SCD`/`SS` 数据在 `E7` 写回（`srSS0` 在 `E8`）；`acq`/`rel` 在 `E2..E5` 占用 `SEMAPHORE` |
+| 标量单拍运算/移动 | `add/sub/and/shl/sel`, `mov`, `mova`, `movx`, `movxm`, `add.nc`, `padd*` | `E1` | `E1` | — | 对 `E1` 读者 $\Delta t_{\min} = 1$；后自增的 `p`/`dc` 同样下一拍可见 |
+| 标量乘法 | `mul` | `E1` | `E2` | — | 对 `E1` 读者 $\Delta t_{\min} = 2$（实测：相隔 2 个包可见） |
+| 标量延时搬运 | `mov.d1 .. mov.d6` | `E1` | `E2 .. E7` | — | `mov.dk` 在 `E(k+1)` 写回，对 `E1` 读者 $\Delta t_{\min} = k + 1$（实测 2～7） |
+| 子程序调用链接 | `jl` (imm / `$p`) | `E1` | `lr`: `E4` | — | 5 个分支延迟槽（$t+1 .. t+5$ 全部执行），`lr` 在 `E4` 写回 |
+| 常规标量/向量/掩码加载 | `lda*`, `vlda`, `vldb*`, `vlda.conv`, `vldb.unpack` | `p/m/dj`: `E1` | `E7` | 读 `E5` | 对 `E1` 读者 $\Delta t_{\min} = 7$（实测：相隔 0～6 个包读到旧值，第 7 个包读到新值） |
+| 在线升精度加载 | `vlda[.2d/.3d].ups.*` | `p`:`E1`, `s`:`E7`, `crSat`:`E8` | `E9` | 读 `E5` | `E7` 读 `s0..3`、`E8` 读 `crSat`、`E9` 写回 `bm/cm`（对 `E1` 读者 $\Delta t_{\min} = 9$） |
+| 常规标量/向量/打包存储 | `st`, `vst`, `vst.128`, `vst.pack`, `st.tm` | `E1` (`q` 在 `E2`) | — | 写 `E5` | 源寄存器在 `E1` 读取 |
+| 在线定点降精度存储 | `vst[.2d/.3d].srs.*` | `E1` | `srSRS_of`: `E3` | 写 `E7` | `srSRS_of` 在 `E3` 更新 |
+| 在线浮点降精度存储 | `vst[.2d/.3d].conv.bf16.fp32` | `E1` | `srF2FFlags` | 写 `E7` | 读 `crRnd`/`crF2FMask`，更新 `srF2FFlags`（不改 `srSRS_of`） |
+| 子字读改写存储 | `st[.2d/.3d].s8`, `st[.2d/.3d].s16`（`lda` 槽） | `p`: `E1`, `r`: `E7` | — | 读 `E5`，写 `E11` | `E5` 读整字，`E7` 读源 `r` 合并低字节/半字，`E11` 写回；发射约束见 §3.4.2 第 3 条 |
+| 1D 向量运算/重排/广播（带旁路） | `vadd/vsub/vsel/vaddsub`, `vlt/vge/veqz`, `vmin_ge/vmax_lt/vmaxdiff_lt/vsub_lt/vsub_ge`, `vabs_gtz/vneg_gtz/vbneg_ltz`, `vband/vbor`, `vshuffle`, `vshift[.align]`, `vbcst[shfl]`, `vextbcst`, `vinsert`, `vextract`, `vpush` | `E1` | `E2` | — | 旁路：`mv` 槽向量旁路。同类指令之间 $\Delta t_{\min} = 1$；到不带旁路的读者（如 `vst`、`vpack`）$\Delta t_{\min} = 2$（实测：`vadd.32`、`vshuffle` 到 `vst` 相隔 2 个包可见） |
+| 寄存器搬运 | `vmov`（`mv` 槽） | `E1` | `E2` | — | 只有 `x`/`wl` 操作数（无论作源还是目的）接入 `mv` 槽向量旁路；`wh`、`q`、`am/bm/cm` 操作数不接入，$\Delta t_{\min} = 2$ |
+| 寄存器级转换（无结果旁路） | `vpack`, `vconv.bf16.fp32`, `vfloor`（`st` 槽）；`vconv.fp32.bf16`（`mv` 槽） | `E1` | `E2` | — | 结果不经旁路，对任何 `E1` 读者 $\Delta t_{\min} = 2$；`vconv.fp32.bf16` 的 `wl` 源可接收旁路 |
+| 寄存器级解包 | `vunpack.*`（`ldb` 槽） | `w`: `E7` | `E7` | — | `$w` 在 `E7` 读取，`$x` 在 `E7` 写回：对 `E1` 读者 $\Delta t_{\min} = 7$；前序 `vlda`（`E7` 写 `w`）到 `vunpack` 的 $\Delta t_{\min} = 1$ |
+| 寄存器级升/降精度 | `vups.*`（`mv` 槽）/ `vsrs.*`（`st` 槽）、`vsrsm.*`（`mv` 槽） | `E1` | `E3` / `E4` | — | `vups` 在 `E3` 写回（对 `E1` 读者 3 拍）；`vsrs*` 在 `E3` 写 `srSRS_of`、`E4` 写 `w/x`（4 拍） |
+| 2D 整数矩阵乘累加 | `vmac`, `vmul`, `vmsc`, `vaddmac`, `vadd`, `vsub`, `vneg`, `vclr`, `vmov.d` | `x/y/r`: `E1`，`cm_in`: `E3` | `E5` | — | 旁路：`vec` 槽累加器旁路。同 `cm` 的 `vmac→vmac`：$\Delta t_{\min} = 5 - 3 + 1 - 1 = \mathbf{2}$；交替使用 2 个以上累加器可每拍发射一条；到 `vmov`/`vsrs`（`E1` 读）$\Delta t_{\min} = 5$（实测：`vmul` 到 `vmov` 相隔 5 个包可见） |
+| 2D `bf16` 浮点矩阵乘累加 | `vmac.f`, `vmul.f`, `vmsc.f`, `vaddmac.f`, `vadd.f`, `vsub.f`, `vneg.f`, `vclr (bm)` | `x/y/r`: `E1`，`bm_in`: `E3` | `E6` | — | 无旁路。同 `bm` 的 `vmac.f→vmac.f`：$\Delta t_{\min} = 6 - 3 + 1 = \mathbf{4}$，因此交替使用 4 个累加器可每拍发射一条；`E7` 读 `crFPMask` 并更新 `srFPFlags` |
+| Cascade / AXI-Stream / 锁 | `vmov SCD` / `mov SS` / `acq` / `rel` | `E1` | `SCD/SS`: `E7` | — | `SCD`/`SS` 数据在 `E7` 写回（`srSS0` 在 `E8`）；锁与流指令的间隔见 §3.4.2 第 4 条 |
 
-### 3.4.2 跨槽结构冒险（Structural Hazards）清单
+“访存级”列是工具链模型中存储器被读写的流水级。一条存储写入的数据最早从第几个包起对后续加载可见，公开资料与工具链都没有直接给出（待实测，见探针 P-13）；在测得结果之前，保守做法是让依赖的加载在访存级上晚于存储：例如普通 `st`（写 `E5`）之后至少隔 1 个包再加载同一地址，`vst.srs`（写 `E7`）之后至少隔 3 个包。
 
-即使两条指令处于不同 VLIW 发射槽且能塞进同一个指令包，若它们在同一未来时钟周期争用同一个物理寄存器堆写端口或共享硬件单元，汇编器/硬件仍会产生跨槽结构冲突：
+### 3.4.2 发射约束（结构冒险）
 
-1. 多周期与单周期写端口碰撞（WAW / Write-Port Hazard）：
-   - 例如第 $t$ 拍发射 7 周期 `lda r0, [p0]`（将在 $t+6$ 占用 `R_WA_PORT`），或发射 2 周期 `mul r1, r2, r3`（将在 $t+1$ 占用 `R_WX_PORT`），若在第 $t+1$ 拍同时发射单周期 `add r4, r5, r6`（当拍也要占用 `R_WX_PORT`），两者将在同一拍争用 `R_WX_PORT` 写口——编译器必须在 $t+1$ 拍避开 `R_WX_PORT` 写指令。
-2. 共享量化与访存功能部件冲突：
-   - `UPS_UNIT` 冲突：`lda` 槽的 `vlda.ups` 在发射后第 7 拍（`E7`）占用共享 `UPS_UNIT`，而 `mv` 槽的寄存器级 `vups` 在 `E1` 占用同一个 `UPS_UNIT`——因此第 $t$ 拍发射 `vlda.ups` 后，第 $t+6$ 拍禁止发射 `vups`。
-   - `UPPER_SRS` 冲突：`st` 槽的 `vsrs`/`vst.srs` 与 `mv` 槽的 `vsrsm` 在 `E2` 共享高位 SRS 通路 `UPPER_SRS`，不能在同一拍双发。
-   - `LOAD_UNIT_A` 跨槽借用冲突：`ldb` 槽的 4 路聚集指令 `vldb.4x*` 在 `E2` 会借用 A 通道 `LOAD_UNIT_A`，因此不能与普通 `lda`/`vlda` 同拍发射。
-   - 子字存储（`st.s8` / `st.s16`）排他窗口：由于 `st.s8/s16` 执行横跨 `E5`（读）至 `E11`（写）的 7 拍读改写原子序列，紧随其后的 6 拍内不得发射触碰 `PART_WORD_STORE` 保护窗口的其他 SRAM 访存指令。
+下列组合即使能装进同一个包、或分处不同的包，也不得按所述拍距发射。规则以“指令 A 在第 $t$ 拍发射”表述。来源均为 llvm-aie `AIE2Schedule.td`（其注释称这些资源对应 AMD 内部 ISA 文档 “Hazards and Conflicts” 一章中的表），除注明外均未实测，违反后果未定义（见探针 P-07）。
+
+1. **结果写回冲突。** 下表同一组内的两条指令，若写回拍 $t + E_{\text{wb}} - 1$ 相同，则不得这样发射，即使两者的目的寄存器不同。例如：`mul` 在 $t$ 发射（`E2` 写回），则 $t+1$ 不得发射单拍 `alu` 写 `r` 指令；`vlda $w` 在 $t$ 发射（`E7`），则 $t+5$ 不得在 `st` 槽发射 `vpack`（`E2`）。`lda r0` 与单拍 `add` 分属不同的组，互不冲突。
+
+| 写回组 | 成员（写回级） |
+|---|---|
+| 标量 X：`alu` 槽写 `r` | 单拍 `alu` 运算与 `movx`（`E1`），`mul`（`E2`） |
+| 标量 A：`lda` 槽写 `r` | `mova`（`E1`），`lda*`、`lda.tm`、`mov $r, SS`（`E7`） |
+| 标量 M：`mv`/`lng` 槽写标量 | `mov`、`movxm`、`add.nc`（`E1`），`vextract` 与带比较掩码输出的 1D 向量指令（`E2`），`mov.dk`（`E(k+1)`） |
+| 向量 A：`st`/`lda` 槽写 `w`/`x` | `vpack`、`vconv.bf16.fp32`、`vfloor`（`E2`），`vsrs`（`E4`），`vlda $w`、`vmov $dst, SCD`（`E7`） |
+| 向量 M：`mv` 槽写 `w`/`x` | 1D 向量运算、`vshuffle`、`vmov` 等（`E2`），`vsrsm`（`E4`） |
+| 累加器 V：`vec` 槽 | 整数矩阵与累加器指令（`E5`），浮点矩阵与累加器指令（`E6`） |
+| 累加器 M：`mv`/`lda` 槽写 `am/bm/cm` | `vmov`、`vshuffle`、`vbcstshfl`、`vconv.fp32.bf16` 写累加器（`E2`），`vups`（`E3`），`vlda $am`、`vlda.conv`、`vmov $bm, SCD`（`E7`），`vlda.ups`（`E9`） |
+
+2. **共享通路冲突。**
+   - `lda` 槽的 `vlda.ups` 在 $t$ 发射，则 $t+6$ 不得在 `mv` 槽发射 `vups`。
+   - `st` 槽的 SRS 类（`vsrs`、`vst.srs`）与 `mv` 槽的 `vsrsm` 不得同包。
+   - `ldb` 槽的 `vldb.4x*` 不得与 `lda` 槽中任何访存类指令（`lda*`、`vlda*`、`st.s8/s16`、`lda.tm`）同包。
+   - `lda.tm` 与 `st.tm` 不得同包。
+   - `vst.srs` 在 $t$ 发射，则 $t+2$ 不得在 `st` 槽发射其他存储（`st`、`vst`、`vst.128`、`vst.pack`、`vst.conv`、`st.tm`、`st $q`）。
+3. **子字存储窗口。** `st.s8/s16` 在 `E5` 读整字、`E11` 写回。工具链保证：与它同包或在其后 6 个包内（$t .. t+6$）不发射其他加载或存储，`vst.srs`/`vst.conv` 不在 $t-2 .. t+4$ 发射。LLVM 把这条约束建模为“弱资源”，注释说明其目的是在读改写期间与其他访存保持距离，并未说明硬件要求。因此本手册只规定：在此窗口内访问同一 32-bit 字的结果未定义；访问其他地址是否安全待实测（探针 P-13）。
+4. **锁与流指令的间隔。** 锁指令（`acq`/`rel` 及其 `.cond` 形式）占用 `E2..E5`。工具链让流指令的下列区间不与之重叠：`mov $r, SS` 的 `E1..E7`、`mov ms` 的 `E2..E3`、`mov.ph`/`mov.cph` 的 `E2..E6`、Cascade 读写的 `E2..E7`。这是调度模型中的弱约束，硬件是否要求未公开。
+
+> [!NOTE]
+> 实现说明（非规范性）：以上规则是对参考实现调度模型的 ISA 级改写，用来解释这些约束的来源。llvm-aie 用以下资源名建模：写回组依次对应 `R_WX_PORT`、`R_WA_PORT`、`RS_WM_PORT`、`W_WA_PORT`、`W_WM_PORT`、`CM_WA_PORT`、`CM_WM_PORT`（即各寄存器堆的写口）；共享通路依次对应 `UPS_UNIT`（`vlda.ups` 在 itinerary 第 6 拍即 `E7`、`vups` 在 `E1` 使用）、`UPPER_SRS`（三者都在 `E1` 使用）、`LOAD_UNIT_A`（`E2`）、`PROC_BUS`（`E1`）、`STORE_UNIT`（普通存储 `E2`、`vst.srs` `E4`、`st.s8/s16` `E8`）；子字存储窗口对应 `PART_WORD_STORE`（`st.s8/s16` 占用 `E1..E7`，其他访存以弱资源方式在 `E1` 或 `E3` 检查）；锁与流的间隔对应 `SEMAPHORE`（锁指令强占用，流指令弱占用）。旁路网络名为 `MOV_Bypass`（`mv` 槽向量旁路）和 `VEC_Bypass`（`vec` 槽累加器旁路）。itinerary 的第 $c$ 拍（从 0 计）对应 `E(c+1)`。

@@ -157,14 +157,14 @@ Slot: lda / st (21-bit) | Format: Tile Memory-Map LDA.TM (Row 1) & ST.TM (Row 2)
 
 ### 5.3.2 标量与掩码访存指令变体汇总表
 
-| 助记符家族 | 所属槽 | 操作码参数 | 目的/源寄存器 | 寻址集 | 延迟 / 内存阶段 | 精确行为说明 |
+| 助记符家族 | 所属槽 | 操作码参数 | 目的/源寄存器 | 寻址集 | 延迟 / 访存级 | 精确行为说明 |
 |---|---|---|---|---|---|---|
 | `lda[.2d/.3d] $dst, ...` | `lda` | `lsb = 1` | `OP_mLdaScl` (`r/p/m/dj/dn/dc/lr`) | `ag_all` (全 7 种) | `7 拍` / `E5 读` | 4B 对齐读取 32-bit（写入 20b 寄存器时取低 20 位） |
 | `lda[.2d/.3d].{s8,u8,s16,u16}` | `lda` | `op=00(s8),01(u8),10(s16),11(u16)` | `$mRa ∈ eR` (`r0..31`) | `ag_nospill` (6 种) | `7 拍` / `E5 读` | 字节/半字读取并符号扩展或零扩展至 32-bit `mRa` |
 | `lda.tm $dst, [$ptr]` | `lda` | `[11:8]=1110, [2:0]=000` | `$dst ∈ eR` | 仅 `[$ptr]` | `7 拍` | 读本 Tile 存储映射寄存器（TM 窗口，`$ptr` 自 `0x80000` 起，偏移即寄存器地址，见 §1.2.1） |
 | `lda[.2d/.3d] $q, ...` | `lda` | `[5:0] = 000011` | `q0..q3` (128-bit) | `ag_all` (`×16B`) | `7 拍` / `E5 读` | 16B 对齐加载 128-bit 稀疏掩码至 `q0..q3` |
 | `st[.2d/.3d] $src, ...` | `st` | `lsb = 0` | `OP_mSclSt` | `ag_all` (全 7 种) | `1 拍读` / `E5 写` | 4B 对齐写出 32-bit 标量或零扩展后的 20-bit 指针/修饰符 |
-| `st[.2d/.3d].{s8,s16}` `$mRv, ...` | `lda` | `op=0/1` | `$mRv ∈ eR` | `ag_nospill` | `E7` 读 `r` / `E5` 读 `E11` 写 | 占 `lda` 槽；`E5` 读整字，`E7` 合并 `mRv` 低 8/16b，`E11` 写回 |
+| `st[.2d/.3d].{s8,s16}` `$mRv, ...` | `lda` | `op=0/1` | `$mRv ∈ eR` | `ag_nospill` | `E7` 读 `r` / 访存级 `E5` 读、`E11` 写 | 占 `lda` 槽；读改写同一 32-bit 字中的低 8/16b 所在字节，保留其他字节（实测）。发射窗口约束见 §3.4.2 第 3 条 |
 | `st.tm $src, [$ptr]` | `st` | `[17:8]=100111_1000` | `mSclSt` | 仅 `[$ptr]` | `E1` 读源 | 写本 Tile 存储映射寄存器（TM 窗口，同上）；与 `lda.tm` 不得同包 |
 | `st[.2d/.3d] $q, ...` | `st` | `[5:0] = 101010` | `q0..q3` (128-bit) | `ag_all` (`×16B`) | `E2 读 q` / `E5 写` | 16B 对齐写出 128-bit 掩码寄存器 |
 
@@ -278,15 +278,20 @@ Slot: ldb (16-bit) | Format: VLDB.COMPR (Row 1, smode=00) & VLDB.SPARSE (Row 2, 
 
 | 助记符家族 | 关键位编码 | 寄存器操作数 | 隐式控制/状态 | 延迟 | 精确硬件行为 |
 |---|---|---|---|---:|---|
-| `vldb.4x{16,32,64}.{lo,hi} $dst, $src` | `sz=00(16b),01(32b),10(64b)`; `off=0(lo),1(hi)` | `$dst, $src ∈ wl/wh` | 借用 `LOAD_UNIT_A` (`E2`) | 7 拍 | 取 `$src` 低/高 4 个地址，依次拼接 4 个 8B 块：第 `k` 块取自 `addr & ~15` 所在 16B 行，行内偏移 `8*(k&1) + ((addr>>1) & (8-elemB))`，跨出该 16B 行部分补零 |
+| `vldb.4x{16,32,64}.{lo,hi} $dst, $src` | `sz=00(16b),01(32b),10(64b)`; `off=0(lo),1(hi)` | `$dst, $src ∈ wl/wh` | 不得与 `lda` 槽访存同包（§3.4.2） | 7 拍 | 取 `$src` 低/高 4 个地址，依次拼接 4 个 8B 块：第 `k` 块取自 `addr & ~15` 所在 16B 行，行内偏移 `8*(k&1) + ((addr>>1) & (8-elemB))`，跨出该 16B 行部分补零 |
 | `vldb[.2d/.3d].unpack.s8.s4` | `sgn=1, sz=0` | `$dst ∈ x0..11` | — | 7 拍 | 从内存读 32B（64×`int4`），逐元素有符号扩展为 64×`int8` 写入 512b `$dst` |
 | `vldb[.2d/.3d].unpack.s16.s8` | `sgn=1, sz=1` | `$dst ∈ x0..11` | — | 7 拍 | 从内存读 32B（32×`int8`），逐元素有符号扩展为 32×`int16` 写入 512b `$dst` |
 | `vldb[.2d/.3d].unpack.d8.d4` | `sgn=0, sz=0` | `$dst ∈ x0..11` | 读 `crUnpackSign` (`E7`) | 7 拍 | 按 `crUnpackSign`（`1`=有符号，`0`=零扩展）将 64×`4b` 解包为 64×`8b` |
 | `vldb[.2d/.3d].unpack.d16.d8` | `sgn=0, sz=1` | `$dst ∈ x0..11` | 读 `crUnpackSign` (`E7`) | 7 拍 | 按 `crUnpackSign` 将 32×`8b` 解包为 32×`16b` |
-| `vldb.compr.{reset,fill} [$ptr]` | `smode=00`, `op=10(reset),00(fill)` | `$ptr ∈ p0..7` | 读写 `dp` (`E6`) | 6 拍 | 从 `$ptr & ~31` 预取 32B 入 320B 解压 FIFO（未满时 `$ptr += 32`）；`reset` 清空 FIFO、置 `dp = orig_ptr` 并丢弃首行低 `orig_ptr & 31` 字节 |
+| `vldb.compr.{reset,fill} [$ptr]` | `smode=00`, `op=10(reset),00(fill)` | `$ptr ∈ p0..7` | 读写 `dp` (`E6`) | 6 拍 | 从 `$ptr & ~31` 预取 32B 入解压缓冲（缓冲未满时 `$ptr += 32`）；`reset` 清空 FIFO、置 `dp = orig_ptr` 并丢弃首行低 `orig_ptr & 31` 字节 |
 | `vldb.compr.{peek,pop} $w, [$ptr]` | `smode=00`, `op=11(peek),01(pop)` | `$w ∈ wl/wh` | 写 `srCompr_uf`, `dp` | 7 拍 | 同样尝试从 `$ptr` 补充 32B（未满时 `$ptr += 32`）；按 32b 掩码解压产出 32B（`peek` 保持 `dp`；`pop` 推进 `dp += (4 + popcnt(mask) + 3) & ~3`，发射前余量不足置 `srCompr_uf`） |
-| `vldb.sparse.{reset,fill}.{4,8,16} [$ptr]` | `smode=01(4b),10(8b),11(16b)`; `op=10/00` | `$ptr ∈ p0..7` | 读写 `dp`, `srSparse_of` | 6 拍 | 同上初始化/预取 32B 入 320B 解压 FIFO（未满时 `$ptr += 32`），面向 2:4 稀疏流 |
+| `vldb.sparse.{reset,fill}.{4,8,16} [$ptr]` | `smode=01(4b),10(8b),11(16b)`; `op=10/00` | `$ptr ∈ p0..7` | 读写 `dp`, `srSparse_of` | 6 拍 | 同上初始化/预取 32B 入解压缓冲（未满时 `$ptr += 32`），面向 2:4 稀疏流 |
 | `vldb.sparse.{peek,pop}.{4,8,16} $qw, [$ptr]` | `smode=01/10/11`, `op=11/01` | `$qw ∈ qwl0..3, qwh0..3` | 写 `srSparse_of, srCompr_uf, dp` | 7 拍 | 尝试补充 32B 后解析 64b 掩码 + 非零数据装入 320b `qwl/qwh`（`pop` 推进 `dp += (8 + popcnt(mask) + 3) & ~3`；4 选 >2 置 `srSparse_of`；`.16` 每元素占 2 位掩码） |
+
+压缩与稀疏加载的软件可见规则是：`reset` 之后，须先用 `fill`（及 `reset` 自身的预取）让缓冲中有足够数据，`peek`/`pop` 才能产出有效结果；发射前缓冲余量不足时置 `srCompr_uf`；`dp` 按上表公式推进。[UG1583](https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html) 给出的初始化流程是 `reset` 后再发 4～5 次 `fill`。
+
+> [!NOTE]
+> 实现说明（非规范性）：解压缓冲容量是实现参数，公开文档没有给出。8845HS 实测：从同一对齐地址连续发射 `fill`，缓冲中积累到 320 B 后停止预取（`$ptr` 不再前进），腾出一个 32 B 块后恢复。参考模型按 320 B 建模。软件不应依赖该容量。
 
 ---
 
@@ -343,20 +348,20 @@ Slot: st (21-bit) | Format: AIE2_dmw_sts_pack_inst_st (VST.PACK)
 
 以下指令均支持 `ag_nospill` 的 6 种寻址形式（`[$ptr, $imm]`、`[$ptr, $dj]`、`[$ptr], $mod`、`[$ptr], $imm`、`.2d`、`.3d`）：
 
-| 助记符家族 | 槽位 | `(md, sgn)` | 寄存器端 ↔ 内存端 | 关联控制 / 状态寄存器 | 延迟 / 内存阶段 |
+| 助记符家族 | 槽位 | `(md, sgn)` | 寄存器端 ↔ 内存端 | 关联控制 / 状态寄存器 | 延迟 / 访存级 |
 |---|---|---:|---|---|---|
 | `vlda[.2d/.3d].ups.s32.{d8,s8}` | `lda` | `(0, 0/1)` | `$dst ∈ cm0..8` (`v32acc32`) ← `32×i8/u8` | `crSat`, `crUPSSign`(`d8`), 写 `srUPS_of` | `9 拍` / `E5 读` |
 | `vlda[.2d/.3d].ups.s64.{d16,s16}` | `lda` | `(1, 0/1)` | `$dst ∈ cm0..8` (`v16acc64`) ← `16×i16/u16` | `crSat`, `crUPSSign`(`d16`), 写 `srUPS_of` | `9 拍` / `E5 读` |
 | `vlda[.2d/.3d].ups.s32.{d16,s16}` | `lda` | `(0, 0/1)` | `$dst ∈ bml0..bmh8` (`v16acc32`) ← `16×i16/u16` | `crSat`, `crUPSSign`(`d16`), 写 `srUPS_of` | `9 拍` / `E5 读` |
 | `vlda[.2d/.3d].ups.s64.{d32,s32}` | `lda` | `(1, 0/1)` | `$dst ∈ bml0..bmh8` (`v8acc64`) ← `8×i32/u32` | `crSat`, `crUPSSign`(`d32`), 写 `srUPS_of` | `9 拍` / `E5 读` |
 | `vlda[.2d/.3d].conv.fp32.bf16` | `lda` | `010 / 000` | `$dst ∈ bml0..bmh8` (`16×fp32`) ← `16×bf16` | —（左移 16 位补零，得 FP32） | `7 拍` / `E5 读` |
-| `vst[.2d/.3d].srs.{d8,s8}.s32` | `st` | `(0, 0/1)` | `$src ∈ cm0..8` (`v32acc32`) → `32×i8/u8` | `crRnd, crSat, crSRSSign`(`d8`), 写 `srSRS_of` | `E7 写 SRAM` |
-| `vst[.2d/.3d].srs.{d16,s16}.s64` | `st` | `(1, 0/1)` | `$src ∈ cm0..8` (`v16acc64`) → `16×i16/u16` | `crRnd, crSat, crSRSSign`(`d16`), 写 `srSRS_of` | `E7 写 SRAM` |
-| `vst[.2d/.3d].srs.{d16,s16}.s32` | `st` | `(0, 0/1)` | `$src ∈ bm0..8` (`v16acc32`) → `16×i16/u16` | `crRnd, crSat, crSRSSign`(`d16`), 写 `srSRS_of` | `E7 写 SRAM` |
-| `vst[.2d/.3d].srs.{d32,s32}.s64` | `st` | `(1, 0/1)` | `$src ∈ bm0..8` (`v8acc64`) → `8×i32/u32` | `crRnd, crSat, crSRSSign`(`d32`), 写 `srSRS_of` | `E7 写 SRAM` |
-| `vst[.2d/.3d].conv.bf16.fp32` | `st` | `100 / 111` | `$src ∈ bm0..8` (`16×fp32`) → `16×bf16` | `crRnd, crF2FMask`, 写 `srF2FFlags` | `E7 写 SRAM` |
-| `vst[.2d/.3d].pack.{d4.d8, s4.s8}` | `st` | `sz=0, sgn=0/1` | `$src ∈ x0..11` (`64×i8`) → `64×i4/u4` (32B) | `crSat`, `crPackSign`(`d4`) | `E5 写 SRAM` |
-| `vst[.2d/.3d].pack.{d8.d16, s8.s16}` | `st` | `sz=1, sgn=0/1` | `$src ∈ x0..11` (`32×i16`) → `32×i8/u8` (32B) | `crSat`, `crPackSign`(`d8`) | `E5 写 SRAM` |
+| `vst[.2d/.3d].srs.{d8,s8}.s32` | `st` | `(0, 0/1)` | `$src ∈ cm0..8` (`v32acc32`) → `32×i8/u8` | `crRnd, crSat, crSRSSign`(`d8`), 写 `srSRS_of` | 访存级 `E7`（写） |
+| `vst[.2d/.3d].srs.{d16,s16}.s64` | `st` | `(1, 0/1)` | `$src ∈ cm0..8` (`v16acc64`) → `16×i16/u16` | `crRnd, crSat, crSRSSign`(`d16`), 写 `srSRS_of` | 访存级 `E7`（写） |
+| `vst[.2d/.3d].srs.{d16,s16}.s32` | `st` | `(0, 0/1)` | `$src ∈ bm0..8` (`v16acc32`) → `16×i16/u16` | `crRnd, crSat, crSRSSign`(`d16`), 写 `srSRS_of` | 访存级 `E7`（写） |
+| `vst[.2d/.3d].srs.{d32,s32}.s64` | `st` | `(1, 0/1)` | `$src ∈ bm0..8` (`v8acc64`) → `8×i32/u32` | `crRnd, crSat, crSRSSign`(`d32`), 写 `srSRS_of` | 访存级 `E7`（写） |
+| `vst[.2d/.3d].conv.bf16.fp32` | `st` | `100 / 111` | `$src ∈ bm0..8` (`16×fp32`) → `16×bf16` | `crRnd, crF2FMask`, 写 `srF2FFlags` | 访存级 `E7`（写） |
+| `vst[.2d/.3d].pack.{d4.d8, s4.s8}` | `st` | `sz=0, sgn=0/1` | `$src ∈ x0..11` (`64×i8`) → `64×i4/u4` (32B) | `crSat`, `crPackSign`(`d4`) | 访存级 `E5`（写） |
+| `vst[.2d/.3d].pack.{d8.d16, s8.s16}` | `st` | `sz=1, sgn=0/1` | `$src ∈ x0..11` (`32×i16`) → `32×i8/u8` (32B) | `crSat`, `crPackSign`(`d8`) | 访存级 `E5`（写） |
 
 `SRS` 通道的公开有效移位范围为 `[-4, 59]`（移位寄存器低 6 位编码 `60..63` 对应左移 `4..1` 位，`0..59` 对应右移；`-4..-2` 档位仅保证无饱和截断或饱和至零模式，通用饱和应使用 `>= -1` 档位，参见 [UG1583](https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/index.html)）：
 
@@ -372,5 +377,5 @@ for (int lane = 0; lane < 32; ++lane) {
     Mem[EA + lane, 1] = (uint8_t)clamped;
     any_ovf |= ovf;
 }
-srSRS_of |= (any_ovf ? 1 : 0); // 黏滞置位（即使 crSat==0 越界亦置 1），E7 阶段完成 32B SRAM 写入
+srSRS_of |= (any_ovf ? 1 : 0); // 黏滞置位（即使 crSat==0 越界亦置 1），访存级 E7 写出 32B
 ```

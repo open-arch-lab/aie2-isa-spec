@@ -251,21 +251,28 @@ Slot: alu (20-bit) | Format: Indirect Jump / Call / Return / JNZD
 | `jnz $mRx, $cpmaddr` | `lng` (42b) | `op=1, opc=110` | — | 5 拍 | `E1` 采样 `mRx`：若 `mRx != 0`，5 槽后 `PC = cpmaddr` |
 | `j $mPm` | `alu` (20b) | `mRx*=0, sub_opc=000100` | — | 5 拍 | `E1` 采样指针 `p`：5 槽后 `PC = p[mPm]` |
 | `jl $mPm` | `alu` (20b) | `mRx*=0, sub_opc=010100` | `Defs: lr` (`E4`) | 5 拍 | `lr = PC_after_slot5`，5 槽后 `PC = p[mPm]` |
-| `jnzd $mRx, $mRx0, $mPm` | `alu` (20b) | `sub_opc=001100` | `Defs: srCarry` | 5 拍 | 软流水循环尾：`mRx = mRx0 - 1`；若 `mRx0 != 0`（递减前非零或结果判定），5 槽后跳至 `p[mPm]` |
+| `jnzd $mRx, $mRx0, $mPm` | `alu` (20b) | `sub_opc=001100` | `Defs: srCarry` | 5 拍 | 设 `old` 为 `E1` 读到的 `mRx0`：`taken = (old != 0)`；无论是否跳转都写回 `mRx = old - 1`、`srCarry = (UInt(old) >= 1)`（无借位）；`taken` 时 5 槽后跳至 `p[mPm]`。因判定用原值，`mRx` 与 `mRx0` 可为同一寄存器（实测） |
 | `ret lr` | `alu` (20b) | `mRx*=0, mPm=0, sub_opc=011000` | `Uses: lr` | 5 拍 | 5 个延迟槽包执行完毕后，`PC = lr` |
 
 > [!NOTE]
-> 分支 `B` 之后的 5 个包（$t+1$～$t+5$）是延迟槽，无论是否跳转都会执行。`lr` 指向第 5 个延迟槽之后的包。延迟槽内不能放分支指令。
+> 分支 `B` 之后的 5 个包（$t+1$～$t+5$）是延迟槽，无论是否跳转都会执行。`lr` 指向第 5 个延迟槽之后的包。
+
+延迟槽的内容与控制转移目标有以下约束，违反时行为未定义（UNPREDICTABLE）：
+
+1. 延迟槽内不得放任何控制转移指令（`j`、`jl`、`jz`、`jnz`、`jnzd`、`ret`）。
+2. 延迟槽内放 `done`、可能阻塞的 `acq`、`event`，或延迟槽与零开销循环末包（`le`）重叠时的行为没有公开资料，本手册不作规定（待实测）。
+3. 目标对齐：工具链要求函数入口 16 B 对齐（llvm-aie `AIEBaseISelLowering.cpp`：“Functions must be aligned on 16 byte boundaries”），并把调用返回点（`jl` 之后第 6 个包）和零开销循环首包 `ls` 填充到 16 B 边界（llvm-aie 回归用例 `pad-align-w-bundle.mir`）。实测在 16 B 对齐的调用与返回下行为正确。分支、返回或 `ls` 目标只按包（2 B）对齐时的行为未定义（待实测，见探针 P-05）。
 
 ### 4.4.3 零开销硬件循环（Zero-Overhead Loop, ZOL）状态机
 
 AIE2 支持不占任何分支延迟槽、不在循环体内消耗 `alu`/`lng` 槽位的零开销硬件循环。其机制完全由三个专用寄存器驱动，无需专用跳转指令：
 
-1. 循环前置配置（Prologue）与距离约束：软件通过 `movxm ls, #loop_body_start`、`movxm le, #loop_last_bundle_addr` 及 `movx lc, #N`（或 `add.nc lc, $trip_reg, #adj`）设置循环首包字节地址 `ls`、循环体最后一个 VLIW 包的起始字节地址 `le` 以及正整数迭代次数 `lc = N`（$N \ge 1$）。受取指管线建立窗口约束，`ls/le/lc` 写入包与首轮到达 `le` 之间须保持至少 112 Bytes 的指令间距（不足时需展开前序迭代或填充 `nop`）。
+1. 循环前置配置（Prologue）与距离约束：软件通过 `movxm ls, #loop_body_start`、`movxm le, #loop_last_bundle_addr` 及 `movx lc, #N`（或 `add.nc lc, $trip_reg, #adj`）设置循环首包字节地址 `ls`、循环体最后一个 VLIW 包的起始字节地址 `le` 以及正整数迭代次数 `lc = N`（$N \ge 1$）。写 `ls`、`le`、`lc` 的包与 `le` 所指的循环末包之间，程序存储中至少相隔 112 B。工具链按 7 个 16 B 包计算这一距离（llvm-aie `AIE2InstrInfo.cpp`：“112 bytes distance from the loop setup to the loop end label”），不足时填充 `nop` 或展开前序迭代。距离不足时的后果未公开，行为未定义（待实测，见探针 P-03）。
 2. 硬件自动回跳判定（`PC == le && lc > 1`）：每当取指到达起始地址等于 `le` 的循环末包时，取指状态机检查无符号计数器 `lc`：
    - 若 `lc > 1`：`lc = lc - 1`，下一拍取指转到 `ls`，无气泡、无延迟槽。
    - 若 `lc == 1`：末包执行后不回跳、不递减，顺序执行 `le` 之后的包。退出后 `lc` 为 `1`，因此 `lc = N` 执行循环体 $N$ 次。
-   - 零次迭代：硬件不会在入口跳过循环体。若次数可能为 `0`，软件须在进入前用条件跳转绕过，不得写入 `lc = 0`。
+   - 零次迭代：硬件不会在入口跳过循环体。若次数可能为 `0`，软件须在进入前用条件跳转绕过。
+   - `lc = 0` 进入循环的行为未定义（UNPREDICTABLE）。实机观察到 `lc` 从 `0` 回卷到 `0xFFFFFFFF` 后继续循环，也观察到一次直接落下，触发条件未确认（待实测，见探针 P-02）。
 
 ---
 
