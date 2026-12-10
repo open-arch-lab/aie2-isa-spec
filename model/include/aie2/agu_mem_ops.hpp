@@ -58,10 +58,30 @@ inline void step_3d(State& state, unsigned pointer, unsigned dimension) {
     state.dc[upper] = outer.count;
 }
 
+// Data-memory windows used by the toolchain (mlir-aie AIETargetModel, Peano linker
+// script): the S/W/N/E memory modules start at 0x40000/0x50000/0x60000/0x70000 and
+// the core's own (east) module is E. AM020 instead lists an AGU range of
+// 0x00000..0x3FFFF; whether hardware aliases that range is unverified (spec probe
+// P-01). The model holds only the local module: it accepts the E window and, for
+// compatibility with existing callers, plain module offsets 0x00000..0x0FFFF.
+constexpr uint32_t memory_module_size = 0x10000;
+constexpr uint32_t local_memory_base = 0x70000;
+
+constexpr size_t local_memory_offset(Word20 address) {
+    const uint32_t value = address.value();
+    if (value >= local_memory_base && value < local_memory_base + memory_module_size) {
+        return value - local_memory_base;
+    }
+    if (value < memory_module_size) {
+        return value;
+    }
+    throw std::out_of_range("AIE2 address outside the modeled local data memory");
+}
+
 template<class T>
 T load_local(const State& state, Word20 address) {
     std::span bytes(state.local_sram);
-    size_t offset = address.value();
+    size_t offset = local_memory_offset(address);
     if (offset > bytes.size() - sizeof(T)) {
         throw std::out_of_range("load outside modeled tile SRAM");
     }
@@ -71,7 +91,7 @@ T load_local(const State& state, Word20 address) {
 template<class T>
 void store_local(State& state, Word20 address, T value) {
     std::span bytes(state.local_sram);
-    size_t offset = address.value();
+    size_t offset = local_memory_offset(address);
     if (offset > bytes.size() - sizeof(T)) {
         throw std::out_of_range("store outside modeled tile SRAM");
     }
@@ -176,7 +196,7 @@ inline std::array<std::byte, 32> vldb_4x(std::span<const std::byte> memory,
                                         GatherElement element, bool high) {
     std::array<std::byte, 32> result{};
     for (unsigned lane = 0; lane < 4; ++lane) {
-        const auto address = addresses[(high ? 4 : 0) + lane].value();
+        const auto address = unsigned(local_memory_offset(addresses[(high ? 4 : 0) + lane]));
         const unsigned aligned = address & ~15u;
         const unsigned byte_offset = 8 * (lane & 1u) + ((address >> 1) & (8u - unsigned(element)));
         const unsigned count = std::min(8u, 16u - byte_offset);
@@ -190,11 +210,13 @@ inline std::array<std::byte, 32> vldb_4x(std::span<const std::byte> memory,
 
 inline void compression_fill(State& state, Word20& pointer) {
     constexpr size_t block_size = 32;
+    // Implementation parameter measured on 8845HS silicon (fill stops once 320 B are
+    // buffered); the ISA only guarantees the reset/fill/peek/pop protocol.
     constexpr size_t buffer_capacity = 320;
     if (state.decompression.size() + block_size > buffer_capacity) {
         return;
     }
-    const auto word_address = pointer.value() & ~(block_size - 1);
+    const auto word_address = local_memory_offset(pointer.value() & ~uint32_t(block_size - 1));
     if (word_address > state.local_sram.size() - block_size) {
         throw std::out_of_range("AIE2 compression fetch exceeds tile SRAM");
     }

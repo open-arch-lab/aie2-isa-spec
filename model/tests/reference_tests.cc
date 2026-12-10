@@ -39,6 +39,16 @@ void registers_and_memory() {
     require(load_local<uint8_t>(state, 65533) == 0x33, "little-endian SRAM byte ordering");
     require(load_agu<uint16_t>(state, 65535) == 0x1122 &&
             load_agu<uint32_t>(state, 65535) == 0x11223344, "AGU aligns halfword and word addresses");
+    store_agu(state, 0x70010, uint32_t{0xcafef00d});
+    require(load_agu<uint32_t>(state, 0x00010) == 0xcafef00d &&
+            load_agu<uint32_t>(state, 0x7fffc) == 0x11223344, "local module E window 0x70000");
+    bool neighbor_rejected = false;
+    try {
+        (void)load_agu<uint32_t>(state, 0x40000);
+    } catch (const std::out_of_range&) {
+        neighbor_rejected = true;
+    }
+    require(neighbor_rejected, "neighbor memory modules are not modeled");
 }
 
 void integer_scalar() {
