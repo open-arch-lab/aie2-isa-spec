@@ -187,7 +187,7 @@ Slot: alu (20-bit) | Format: AIE2_alu_cg_inst_alu (MOVX $dst, simm11)
 Slot: alu (20-bit) | Format: AIE2_mvx_scl_inst_alu (MOVX $mCRm, $mRx)
  19        15 14       11 10      7   6   5         1   0
 +------------+-----------+---------+-----+-----------+---+
-|  mRx[4:0]  | mCRm[3:0] |  xxxx   |  1  |   00000   | 0 |
+|  mRx[4:0]  | mCRm[3:0] |  0000   |  1  |   00000   | 0 |
 +------------+-----------+---------+-----+-----------+---+
       5b          4b         4b      1b       5b      1b
 ```
@@ -252,7 +252,7 @@ Slot: alu (20-bit) | Format: Indirect Jump / Call / Return / JNZD
 | `j $mPm` | `alu` (20b) | `mRx*=0, sub_opc=000100` | — | 5 拍 | `E1` 采样指针 `p`：5 槽后 `PC = p[mPm]` |
 | `jl $mPm` | `alu` (20b) | `mRx*=0, sub_opc=010100` | `Defs: lr` (`E4`) | 5 拍 | `lr = PC_after_slot5`，5 槽后 `PC = p[mPm]` |
 | `jnzd $mRx, $mRx0, $mPm` | `alu` (20b) | `sub_opc=001100` | `Defs: srCarry` | 5 拍 | 软流水循环尾：`mRx = mRx0 - 1`；若 `mRx0 != 0`（递减前非零或结果判定），5 槽后跳至 `p[mPm]` |
-| `ret lr` | `alu` (20b) | `mRx*=0, mPm=0, sub_opc=11000` | `Uses: lr` | 5 拍 | 5 个延迟槽包执行完毕后，`PC = lr` |
+| `ret lr` | `alu` (20b) | `mRx*=0, mPm=0, sub_opc=011000` | `Uses: lr` | 5 拍 | 5 个延迟槽包执行完毕后，`PC = lr` |
 
 > [!NOTE]
 > 分支 `B` 之后的 5 个包（$t+1$～$t+5$）是延迟槽，无论是否跳转都会执行。`lr` 指向第 5 个延迟槽之后的包。延迟槽内不能放分支指令。

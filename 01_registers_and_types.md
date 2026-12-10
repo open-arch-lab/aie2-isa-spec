@@ -91,7 +91,7 @@ Register: mMvSclSrc / mMvSclDst (7-bit Polymorphic Scalar Encoding)
 | `s0 .. s3` (`k=0..3`) | `{k[1:0], 5'b01011}` | 不支持 | 不支持 |
 | `cr*` (`enc=0..11`) | `{enc[3:0], 3'b001}` | 不支持 | `movx` 专用 4-bit 槽位 |
 | `sr*` (`enc=0..9`) | `{enc[3:0], 3'b101}`（可读写） | 不支持 | 不支持 |
-| `ls/dp/lr/le/sp` 及 `lc`、`CORE_ID` | `{enc4[3:0], 3'b111}`（`CORE_ID` 仅限 `Src`） | 仅 `lr=7'b0000101`（`mova` 另含 `lc=7'b0010101`） | 仅 `lc=6'b000001` |
+| `ls/dp/lr/le/sp` 及 `lc`、`CORE_ID` | `{enc4[3:0], 3'b111}`（`CORE_ID` 仅限 `Src`） | `lda`/`st`：仅 `lr=7'b0000101`；`mova`（`mLdaCg`）：仅 `lc=7'b0010101`，不接受 `lr` | 仅 `lc=6'b000001`（不接受 `lr`） |
 
 ---
 
