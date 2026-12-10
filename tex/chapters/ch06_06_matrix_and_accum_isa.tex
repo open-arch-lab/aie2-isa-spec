@@ -1,9 +1,13 @@
 % Auto-generated from 06_matrix_and_accum_isa.md by build_spec.py — DO NOT EDIT BY HAND
 \chapter{矩阵与累加器指令}\label{ch:06_matrix_and_accum_isa}
 
-AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算，不含 1D 混洗或访存寻址。槽内只编码寄存器编号和静态加减极性；分块形状、元素位宽、A/B 符号、第一累加器清零、16-bit 预左移和复数逐项符号掩码由 32-bit 控制字寄存器 \isacode{\$c}（\isacode{conf}）给出。14 个编码格式覆盖 \isacode{int4}（512 MAC/cyc）、\isacode{int8}（256 MAC/cyc）、\isacode{int16/\allowbreak{}int32}、\isacode{cint16/\allowbreak{}cint32}、\isacode{bfloat16}（128 FMA/cyc）及 2:4 结构化稀疏。
+AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算，不含 1D 混洗或访存寻址。槽内只编码寄存器编号和静态加减极性；分块形状、元素位宽、A/B 符号、第一累加器清零、16-bit 预左移和复数逐项符号掩码由 32-bit 控制字寄存器 \isacode{\$c}（\isacode{conf}）给出。\isacode{vec} 槽共有 14 个编码格式（含 \isacode{nopv}、\isacode{vmov.d}、\isacode{vclr}），覆盖 \isacode{int8×int4}、\isacode{int8}、\isacode{int16/\allowbreak{}int32}、\isacode{cint16/\allowbreak{}cint32}、\isacode{bfloat16} 及 2:4 结构化稀疏。每条指令的乘加数由模式决定，见 §7.1.2。
 
-同一累加器上相邻两条 \isacode{vmac} 至少间隔 2 拍（整数）或 4 拍（\isacode{bf16}）；交替使用多个累加器时可每拍发射一条。
+\begin{isanote}{说明}
+实现说明（非规范性）：吞吐不属于指令集。AM020 第 56 页表 7 给出 int8×int8 每拍 256 MAC、bf16 每拍 128 MAC；同页注 5 说 int8×int4 “以与 int8×int8 相同的性能仿真”，第 83 页却写 “512 (4b x 8b) MAC”，两处原文互相矛盾。模式表中 int8×int4 的 512 是每条指令的乘加数，不代表每拍吞吐。
+\end{isanote}
+
+同一累加器上相邻两条 \isacode{vmac} 至少间隔 2 拍（整数）或 4 拍（\isacode{bf16}），交替使用多个累加器时可每拍发射一条。这两个间隔由工具链调度模型推出，尚未实测（§3.4.1）。
 
 \begin{figure}[htbp]
   \centering
@@ -28,14 +32,14 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
   \draw[line width=0.45pt,fill=white,draw=black] (11.067,-44.267) rectangle (75.622,-53.489);
   \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (43.344,-48.324) {{\fontsize{6.96pt}{8.35pt}\selectfont\sffamily 累加器 am / bm / cm}};
   \node[anchor=base,inner sep=0pt,outer sep=0pt,text=black] at (43.344,-51.644) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily 模式与符号由 conf 控制字选择}};
-  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (5.533,-59.391) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 同一累加器上背靠背 vmac 至少隔 2 拍（整数）或 4 拍（bf16）；}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (5.533,-59.391) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 同一累加器上背靠背 vmac 至少隔 2 拍（整数）或 4 拍（bf16，工具链模型）；}};
   \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (5.533,-63.080) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 交替使用多个累加器时，每拍可发射一条 vmac。}};
   \draw[line width=0.45pt,draw=IsaRule] (86.689,-3.689) -- (86.689,-64.556);
-  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (90.378,-5.164) {{\fontsize{8.03pt}{9.64pt}\selectfont\sffamily (b) 常用矩阵形状（M×K×N）与峰值}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (90.378,-5.164) {{\fontsize{8.03pt}{9.64pt}\selectfont\sffamily (b) 常用矩阵形状（M×K×N）与每条指令乘加数}};
   \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (90.378,-11.067) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily A × B}};
   \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (110.667,-11.067) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily M×K×N}};
   \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (129.111,-11.067) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily 累加器}};
-  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (147.556,-11.067) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily MAC/拍}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (147.556,-11.067) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily MAC/条}};
   \draw[line width=0.45pt,draw=black] (90.378,-12.542) -- (162.311,-12.542);
   \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (90.378,-16.600) {{\fontsize{6.42pt}{7.71pt}\selectfont\sffamily int8×int8}};
   \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (110.667,-16.600) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 4×8×8}};
@@ -62,7 +66,7 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
   \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (129.111,-40.578) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily bm fp32}};
   \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=black] at (147.556,-40.578) {{\fontsize{6.80pt}{8.16pt}\selectfont\ttfamily 128}};
   \draw[line width=0.45pt,draw=black] (90.378,-42.791) -- (162.311,-42.791);
-  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (90.378,-46.480) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily * 按稠密等效计算。}};
+  \node[anchor=base west,inner sep=0pt,outer sep=0pt,text=IsaGray] at (90.378,-46.480) {{\fontsize{5.89pt}{7.07pt}\selectfont\sffamily * 按稠密等效计算。每拍吞吐属于实现参数，见 §7 实现说明。}};
 \end{tikzpicture}
   \caption{AIE2 VEC 槽 2D 矩阵乘累加阵列 (VMAC) 数据流与多精度张量形状}
 \end{figure}
@@ -75,7 +79,7 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
 
 \par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
 \begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
-  \draw[line width=0.4pt] (0.00,0) rectangle (40.00,6.0);
+  \draw[line width=0.4pt] (0.00,0) rectangle (80.00,6.0);
   \draw[line width=0.3pt] (5.00,0) -- (5.00,0.8);
   \draw[line width=0.3pt] (10.00,0) -- (10.00,0.8);
   \draw[line width=0.3pt] (15.00,0) -- (15.00,0.8);
@@ -83,10 +87,7 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
   \draw[line width=0.3pt] (25.00,0) -- (25.00,0.8);
   \draw[line width=0.3pt] (30.00,0) -- (30.00,0.8);
   \draw[line width=0.3pt] (35.00,0) -- (35.00,0.8);
-  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 31};
-  \node[anchor=south east,inner sep=1pt] at (40.00,6.0) {\scriptsize 24};
-  \node[inner sep=0pt] at (20.00,3.00) {\isabitlabel{39.20mm}{\footnotesize\ttfamily 0000\_\allowbreak{}0000}};
-  \draw[line width=0.4pt] (40.00,0) rectangle (80.00,6.0);
+  \draw[line width=0.3pt] (40.00,0) -- (40.00,0.8);
   \draw[line width=0.3pt] (45.00,0) -- (45.00,0.8);
   \draw[line width=0.3pt] (50.00,0) -- (50.00,0.8);
   \draw[line width=0.3pt] (55.00,0) -- (55.00,0.8);
@@ -94,9 +95,9 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
   \draw[line width=0.3pt] (65.00,0) -- (65.00,0.8);
   \draw[line width=0.3pt] (70.00,0) -- (70.00,0.8);
   \draw[line width=0.3pt] (75.00,0) -- (75.00,0.8);
-  \node[anchor=south west,inner sep=1pt] at (40.00,6.0) {\scriptsize 23};
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 31};
   \node[anchor=south east,inner sep=1pt] at (80.00,6.0) {\scriptsize 16};
-  \node[inner sep=0pt] at (60.00,3.00) {\isabitlabel{39.20mm}{\footnotesize\ttfamily sub\_\allowbreak{}mask}};
+  \node[inner sep=0pt] at (40.00,3.00) {\isabitlabel{79.20mm}{\footnotesize\ttfamily sub\_\allowbreak{}mask [15:0]}};
   \draw[line width=0.4pt] (80.00,0) rectangle (90.00,6.0);
   \draw[line width=0.3pt] (85.00,0) -- (85.00,0.8);
   \node[anchor=south west,inner sep=1pt] at (80.00,6.0) {\scriptsize 15};
@@ -153,22 +154,22 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
   \item \isacode{conf[8]}（\isacode{sgn\_\allowbreak{}y}）、\isacode{conf[9]}（\isacode{sgn\_\allowbreak{}x}）：分别为 B（\isacode{\$s2}）和 A（\isacode{\$s1}）的符号位，\isacode{1} = 有符号，\isacode{0} = 无符号。四种符号组合均支持。
   \item \isacode{conf[10]}（\isacode{shift16}）：置 \isacode{1} 时先计算 \isacode{acc1 << 16} 再加本拍乘积，用于以两拍 \isacode{16b×16b} 合成 \isacode{32b×16b} 或 \isacode{32b×32b} 乘法。
   \item \isacode{conf[11]}（\isacode{sub0} / \isacode{sub\_\allowbreak{}mul}）、\isacode{conf[12]}（\isacode{sub1} / \isacode{sub\_\allowbreak{}acc1}）、\isacode{conf[13]}（\isacode{sub2} / \isacode{sub\_\allowbreak{}acc2}）：运行时取负位，分别作用于乘积 \isacode{A×B}、\isacode{acc1}、\isacode{acc2}。
-  \item \isacode{conf[23:16]}（\isacode{sub\_\allowbreak{}mask}）：8-bit 复数逐项符号掩码。复数乘 \isacode{(ar+j·ai)(br+j·bi)} 用 \isacode{OP\_\allowbreak{}TERM\_\allowbreak{}NEG\_\allowbreak{}COMPLEX = 0x0A}，共轭 X 用 \isacode{0xA0}，共轭 Y 用 \isacode{0x50}。
+  \item \isacode{conf[31:16]}（\isacode{sub\_\allowbreak{}mask}）：16-bit 复数逐项符号掩码（工具链 \isacode{aiev2\_\allowbreak{}compute\_\allowbreak{}control} 以 \isacode{sub\_\allowbreak{}mask << 16} 打包，不截断）。\isacode{aiev2\_\allowbreak{}core.h} 预定义的取值都只用到低 8 位：复数乘 \isacode{(ar+j·ai)(br+j·bi)} 用 \isacode{OP\_\allowbreak{}TERM\_\allowbreak{}NEG\_\allowbreak{}COMPLEX = 0x0A}，共轭 X 用 \isacode{0xA0}，共轭 Y 用 \isacode{0x50}，同时共轭用 \isacode{0xFA}，蝶形用 \isacode{0x9C}/\isacode{0xC6}。高 8 位 \isacode{conf[31:24]} 目前没有已知语义，软件应写 \isacode{0}，非零时的行为未定义（待实测，见探针 P-09）。
 \end{enumerate}
 
 \subsection{硬件矩阵/卷积/逐元素/稀疏模式 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)} 对照总表}
 
-下表列出全部 26 种合法模式：
+下表列出全部 26 种合法模式。\isacode{conf[15:14]} 保留，软件应写 \isacode{0}。保留位非零、或使用下表未列出的 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)} 组合时，行为未定义（待实测，见探针 P-09）。
 
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{12.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.6mm}@{}}
 \toprule
-{\sffamily 累加器类型 (\isacode{amode})} & {\sffamily \isacode{bmode}} & {\sffamily \isacode{variant}} & {\sffamily 形状标识} & {\sffamily 左操作数 A (\isacode{\$s1})} & {\sffamily 右操作数 B (\isacode{\$s2})} & {\sffamily 单拍乘加规模 ($M \times K \times N$ 或并行度)} \\
+{\sffamily 累加器类型 (\isacode{amode})} & {\sffamily \isacode{bmode}} & {\sffamily \isacode{variant}} & {\sffamily 形状标识} & {\sffamily 左操作数 A (\isacode{\$s1})} & {\sffamily 右操作数 B (\isacode{\$s2})} & {\sffamily 每条指令乘加数 ($M \times K \times N$ 或并行度)} \\
 \midrule
 \endhead
 \isacode{v32acc32} (\isacode{0}) & \isacode{0} & \isacode{0} & \isacode{4x16\_\allowbreak{}16x8} & \isacode{x}: \isacode{v64(u)int8} & \isacode{x}: \isacode{v128(u)int4} & 稠密 INT8×INT4：$4 \times 16 \times 8 = 512\text{ MAC}$ \\
 \isacode{v32acc32} (\isacode{0}) & \isacode{0} & \isacode{1} & \isacode{4x32\_\allowbreak{}32x8} & \isacode{y}: \isacode{v128(u)int8} & \isacode{qx}: \isacode{v256(u)int4\_\allowbreak{}sparse} & 2:4 稀疏 INT8×INT4：等效 $4 \times 32 \times 8 = 1024\text{ MAC}$ \\
-\isacode{v32acc32} (\isacode{0}) & \isacode{1} & \isacode{0} & \isacode{4x8\_\allowbreak{}8x8} & \isacode{x}: \isacode{v64(u)int8} & \isacode{x}: \isacode{v64(u)int8} & 主力稠密 INT8 GEMM：$4 \times 8 \times 8 = 256\text{ MAC}$ \\
+\isacode{v32acc32} (\isacode{0}) & \isacode{1} & \isacode{0} & \isacode{4x8\_\allowbreak{}8x8} & \isacode{x}: \isacode{v64(u)int8} & \isacode{x}: \isacode{v64(u)int8} & 稠密 INT8 GEMM：$4 \times 8 \times 8 = 256\text{ MAC}$ \\
 \isacode{v32acc32} (\isacode{0}) & \isacode{1} & \isacode{1} & \isacode{elem\_\allowbreak{}32\_\allowbreak{}2} & \isacode{x}: \isacode{v64(u)int8} & \isacode{x}: \isacode{v64(u)int8} & 32 通道 × 2 深度逐对点积（64 MAC） \\
 \isacode{v32acc32} (\isacode{0}) & \isacode{1} & \isacode{2} & \isacode{conv\_\allowbreak{}4x4\_\allowbreak{}8ch} & \isacode{x}: \isacode{v64(u)int8} & \isacode{x}: \isacode{v64(u)int8} & 8 通道 $4\times 4$ 卷积局部累加 \\
 \isacode{v32acc32} (\isacode{0}) & \isacode{1} & \isacode{3} & \isacode{conv\_\allowbreak{}8x8\_\allowbreak{}4ch} & \isacode{x}: \isacode{v64(u)int8} & \isacode{x}: \isacode{v64(u)int8} & 4 通道 $8\times 8$ 卷积局部累加 \\
@@ -221,6 +222,15 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
 
 整数矩阵指令 \isacode{vec[0] = 0}，目的寄存器为 4-bit \isacode{cm0..cm8}；\isacode{bfloat16} 矩阵指令 \isacode{vec[0] = 1}，目的寄存器为 5-bit \isacode{bml0..bmh8}。
 
+整数格式的两个取负位 \isacode{m3 = vec[3]}、\isacode{m2 = vec[2]} 含义随形式而变：
+
+\begin{itemize}
+  \item 非 \isacode{addmac} 形式（\isacode{bit[16] = 0}）：\isacode{m3 = mdm}（乘积取负），\isacode{m2 = md1}（\isacode{acc1} 取负）。
+  \item \isacode{addmac} 形式（\isacode{bit[16] = 1}）：\isacode{m3 = md2}（\isacode{acc2} 取负），\isacode{m2 = mdm}（乘积取负）。
+\end{itemize}
+
+浮点格式只有 \isacode{mdm = vec[2]}（乘积取负）和 \isacode{b1 = vec[1]}（\isacode{addmac} 形式）。
+
 \par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
 \begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
   \draw[line width=0.4pt] (0.00,0) rectangle (30.77,6.0);
@@ -261,10 +271,10 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
   \node[inner sep=0pt] at (123.08,3.00) {\isabitlabel{23.82mm}{\scriptsize\ttfamily dst /\allowbreak{} acc2}};
   \draw[line width=0.4pt] (135.38,0) rectangle (141.54,6.0);
   \node[anchor=south,inner sep=1pt] at (138.46,6.0) {\scriptsize 3};
-  \node[inner sep=0pt] at (138.46,3.00) {\isabitlabel{5.35mm}{\scriptsize\ttfamily mdx}};
+  \node[inner sep=0pt] at (138.46,3.00) {\isabitlabel{5.35mm}{\scriptsize\ttfamily m3}};
   \draw[line width=0.4pt] (141.54,0) rectangle (147.69,6.0);
   \node[anchor=south,inner sep=1pt] at (144.62,6.0) {\scriptsize 2};
-  \node[inner sep=0pt] at (144.62,3.00) {\isabitlabel{5.35mm}{\scriptsize\ttfamily mdy}};
+  \node[inner sep=0pt] at (144.62,3.00) {\isabitlabel{5.35mm}{\scriptsize\ttfamily m2}};
   \draw[line width=0.4pt] (147.69,0) rectangle (153.85,6.0);
   \node[anchor=south,inner sep=1pt] at (150.77,6.0) {\scriptsize 1};
   \node[inner sep=0pt] at (150.77,3.00) {\isabitlabel{5.35mm}{\footnotesize\ttfamily 0}};
@@ -330,9 +340,9 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
 \isacode{VADDMAC*}（双累加器乘加）的目的寄存器必须等于第一累加器（\isacode{\$dst == \$acc1}），槽内 \isacode{[7:4]}（整数）或 \isacode{[7:3]}（浮点）改为编码第二累加器 \isacode{\$acc2}。
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{29.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{24.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{20.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{56.8mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{29.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{56.0mm}@{}}
 \toprule
-{\sffamily 助记符（各含稠密/窄稀疏/宽稀疏 3 变体）} & {\sffamily 精度域} & {\sffamily \isacode{bit[16]}} & {\sffamily \isacode{(mdx,\allowbreak{} mdy)} / \isacode{(mdm,\allowbreak{} b1)}} & {\sffamily 延迟} & {\sffamily 精确矩阵代数语义（记 $P = \text{MatMul}(s_1, s_2, c)$）} \\
+{\sffamily 助记符（各含稠密/窄稀疏/宽稀疏 3 变体）} & {\sffamily 精度域} & {\sffamily \isacode{bit[16]}} & {\sffamily 整数 \isacode{(m3,\allowbreak{} m2)} / 浮点 \isacode{(mdm,\allowbreak{} b1)}} & {\sffamily 延迟} & {\sffamily 精确矩阵代数语义（记 $P = \text{MatMul}(s_1, s_2, c)$）} \\
 \midrule
 \endhead
 \isacode{vmul \$dst,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$c} & 整数 \isacode{cm} & \isacode{0} (\isacode{acc1=1111}) & \isacode{(mdm=0,\allowbreak{} 0)} & 5 拍 & \isacode{\$dst = +P} \\
@@ -407,14 +417,14 @@ for (int m = 0; m < 4; ++m) {
   \draw[line width=0.3pt] (24.62,0) -- (24.62,0.8);
   \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 25};
   \node[anchor=south east,inner sep=1pt] at (30.77,6.0) {\scriptsize 21};
-  \node[inner sep=0pt] at (15.38,3.00) {\isabitlabel{29.97mm}{\footnotesize\ttfamily c /\allowbreak{} xxxxx}};
+  \node[inner sep=0pt] at (15.38,3.00) {\isabitlabel{29.97mm}{\footnotesize\ttfamily c /\allowbreak{} 0}};
   \draw[line width=0.4pt] (30.77,0) rectangle (55.38,6.0);
   \draw[line width=0.3pt] (36.92,0) -- (36.92,0.8);
   \draw[line width=0.3pt] (43.08,0) -- (43.08,0.8);
   \draw[line width=0.3pt] (49.23,0) -- (49.23,0.8);
   \node[anchor=south west,inner sep=1pt] at (30.77,6.0) {\scriptsize 20};
   \node[anchor=south east,inner sep=1pt] at (55.38,6.0) {\scriptsize 17};
-  \node[inner sep=0pt] at (43.08,3.00) {\isabitlabel{23.82mm}{\scriptsize\ttfamily acc1 /\allowbreak{} xxxx}};
+  \node[inner sep=0pt] at (43.08,3.00) {\isabitlabel{23.82mm}{\scriptsize\ttfamily acc1 /\allowbreak{} 0}};
   \draw[line width=0.4pt] (55.38,0) rectangle (61.54,6.0);
   \node[anchor=south,inner sep=1pt] at (58.46,6.0) {\scriptsize 16};
   \node[inner sep=0pt] at (58.46,3.00) {\isabitlabel{5.35mm}{\scriptsize\ttfamily 0/\allowbreak{}1}};
@@ -431,7 +441,7 @@ for (int m = 0; m < 4; ++m) {
   \draw[line width=0.3pt] (104.62,0) -- (104.62,0.8);
   \node[anchor=south west,inner sep=1pt] at (86.15,6.0) {\scriptsize 11};
   \node[anchor=south east,inner sep=1pt] at (110.77,6.0) {\scriptsize 8};
-  \node[inner sep=0pt] at (98.46,3.00) {\isabitlabel{23.82mm}{\scriptsize\ttfamily acc2/\allowbreak{}0000}};
+  \node[inner sep=0pt] at (98.46,3.00) {\isabitlabel{23.82mm}{\scriptsize\ttfamily acc2 /\allowbreak{} 0}};
   \draw[line width=0.4pt] (110.77,0) rectangle (135.38,6.0);
   \draw[line width=0.3pt] (116.92,0) -- (116.92,0.8);
   \draw[line width=0.3pt] (123.08,0) -- (123.08,0.8);
@@ -480,7 +490,7 @@ for (int m = 0; m < 4; ++m) {
   \draw[line width=0.3pt] (73.85,0) -- (73.85,0.8);
   \node[anchor=south west,inner sep=1pt] at (67.69,6.0) {\scriptsize 14};
   \node[anchor=south east,inner sep=1pt] at (80.00,6.0) {\scriptsize 13};
-  \node[inner sep=0pt] at (73.85,3.00) {\isabitlabel{11.51mm}{\footnotesize\ttfamily xx}};
+  \node[inner sep=0pt] at (73.85,3.00) {\isabitlabel{11.51mm}{\footnotesize\ttfamily 00}};
   \draw[line width=0.4pt] (80.00,0) rectangle (110.77,6.0);
   \draw[line width=0.3pt] (86.15,0) -- (86.15,0.8);
   \draw[line width=0.3pt] (92.31,0) -- (92.31,0.8);
@@ -514,7 +524,7 @@ for (int m = 0; m < 4; ++m) {
   \draw[line width=0.3pt] (24.62,0) -- (24.62,0.8);
   \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 25};
   \node[anchor=south east,inner sep=1pt] at (30.77,6.0) {\scriptsize 21};
-  \node[inner sep=0pt] at (15.38,3.00) {\isabitlabel{29.97mm}{\footnotesize\ttfamily c /\allowbreak{} xxxxx}};
+  \node[inner sep=0pt] at (15.38,3.00) {\isabitlabel{29.97mm}{\footnotesize\ttfamily c /\allowbreak{} 0}};
   \draw[line width=0.4pt] (30.77,0) rectangle (61.54,6.0);
   \draw[line width=0.3pt] (36.92,0) -- (36.92,0.8);
   \draw[line width=0.3pt] (43.08,0) -- (43.08,0.8);
@@ -558,7 +568,7 @@ for (int m = 0; m < 4; ++m) {
 \subsection{纯累加器指令变体表}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{35.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{47.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{42.7mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{31.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{42.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{53.5mm}@{}}
 \toprule
 {\sffamily 助记符与语法} & {\sffamily 目标域} & {\sffamily 精确 26-bit 编码公式 \isacode{\{\allowbreak{}vec[25:0]\}}} & {\sffamily 延迟} & {\sffamily 逐通道运算语义} \\
 \midrule
@@ -568,11 +578,11 @@ for (int m = 0; m < 4; ++m) {
 \isacode{vnegsub \$dst,\allowbreak{} \$acc1,\allowbreak{} \$acc2,\allowbreak{} \$c} & \isacode{cm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[3:0],\allowbreak{} 1'b0,\allowbreak{} 4'b1110,\allowbreak{} acc2[3:0],\allowbreak{} dst[3:0],\allowbreak{} 4'b0100\}} & 5 拍 & \isacode{\$dst = -acc\_\allowbreak{}1 + acc\_\allowbreak{}2} \\
 \isacode{vnegadd \$dst,\allowbreak{} \$acc1,\allowbreak{} \$acc2,\allowbreak{} \$c} & \isacode{cm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[3:0],\allowbreak{} 1'b0,\allowbreak{} 4'b1110,\allowbreak{} acc2[3:0],\allowbreak{} dst[3:0],\allowbreak{} 4'b1100\}} & 5 拍 & \isacode{\$dst = -acc\_\allowbreak{}1 - acc\_\allowbreak{}2} \\
 \isacode{vneg \$dst,\allowbreak{} \$acc1,\allowbreak{} \$c} & \isacode{cm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[3:0],\allowbreak{} 1'b1,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[3:0],\allowbreak{} 4'b0100\}} & 5 拍 & \isacode{\$dst = -acc\_\allowbreak{}1} \\
-\isacode{vclr \$dst} (\isacode{cm0..8}) & \isacode{cm0..8} & \isacode{\{\allowbreak{}9'bx,\allowbreak{} 1'b0,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[3:0],\allowbreak{} 4'b1000\}} & 5 拍 & 1024-bit \isacode{\$dst = 0}（无源寄存器依赖） \\
-\isacode{vadd.f} / \isacode{vsub.f} \isacode{\$dst,\allowbreak{} \$acc1,\allowbreak{} \$acc2,\allowbreak{} \$c} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 1'b0,\allowbreak{} 2'bxx,\allowbreak{} acc2[4:0],\allowbreak{} dst[4:0],\allowbreak{} md2,\allowbreak{} 2'b10\}} & 6 拍 & \isacode{md2=0}: \isacode{acc1+acc2}; \isacode{md2=1}: \isacode{acc1-acc2} (\isacode{16×fp32}) \\
-\isacode{vnegsub.f} / \isacode{vnegadd.f} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 1'b1,\allowbreak{} 2'bxx,\allowbreak{} acc2[4:0],\allowbreak{} dst[4:0],\allowbreak{} md2,\allowbreak{} 2'b10\}} & 6 拍 & \isacode{md2=0}: \isacode{-acc1+acc2}; \isacode{md2=1}: \isacode{-acc1-acc2} (\isacode{16×fp32}) \\
+\isacode{vclr \$dst} (\isacode{cm0..8}) & \isacode{cm0..8} & \isacode{\{\allowbreak{}9'b000000000,\allowbreak{} 1'b0,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[3:0],\allowbreak{} 4'b1000\}} & 5 拍 & 1024-bit \isacode{\$dst = 0}（无源寄存器依赖） \\
+\isacode{vadd.f} / \isacode{vsub.f} \isacode{\$dst,\allowbreak{} \$acc1,\allowbreak{} \$acc2,\allowbreak{} \$c} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 1'b0,\allowbreak{} 2'b00,\allowbreak{} acc2[4:0],\allowbreak{} dst[4:0],\allowbreak{} md2,\allowbreak{} 2'b10\}} & 6 拍 & \isacode{md2=0}: \isacode{acc1+acc2}; \isacode{md2=1}: \isacode{acc1-acc2} (\isacode{16×fp32}) \\
+\isacode{vnegsub.f} / \isacode{vnegadd.f} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 1'b1,\allowbreak{} 2'b00,\allowbreak{} acc2[4:0],\allowbreak{} dst[4:0],\allowbreak{} md2,\allowbreak{} 2'b10\}} & 6 拍 & \isacode{md2=0}: \isacode{-acc1+acc2}; \isacode{md2=1}: \isacode{-acc1-acc2} (\isacode{16×fp32}) \\
 \isacode{vneg.f \$dst,\allowbreak{} \$acc1,\allowbreak{} \$c} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 16×\isacode{fp32} 逐元素取负 \\
-\isacode{vclr \$dst} (\isacode{bml0..bmh8}) & \isacode{bm0..8} & \isacode{\{\allowbreak{}5'bx,\allowbreak{} 5'b11111,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 512-bit \isacode{\$dst = 0}（注：硬件勘误提示会采样 \isacode{crFPMask} 并更新 \isacode{srFPFlags}） \\
+\isacode{vclr \$dst} (\isacode{bml0..bmh8}) & \isacode{bm0..8} & \isacode{\{\allowbreak{}5'b00000,\allowbreak{} 5'b11111,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 512-bit \isacode{\$dst = 0}。工具链调度模型（\isacode{II\_\allowbreak{}VCLRf}）显示它在 \isacode{E7} 读 \isacode{crFPMask}、写 \isacode{srFPFlags}；它是否真的会改变 \isacode{srFPFlags} 未经实测（见探针 P-11） \\
 \bottomrule
 \end{longtable}
 \endgroup

@@ -39,6 +39,18 @@ cmake --build model/build -j
 ctest --test-dir model/build --output-on-failure
 ```
 
+## 修订记录
+
+- 2026-12-10：依据对提交 `202f608` 的全文审计（52 项）修订：
+  1. 更正槽位编码图与字段：`ret lr`、`movx cr`、`lda.tm/st.tm`、VSRS/VCONV/VFLOOR、VACC、`conf` 等。
+  2. 与合法编码冲突的 x 位改为真实取值，工具链固定为 0 的位标为 0/SBZ。
+  3. 数据存储地址映射改为 `0x40000–0x7FFFF`（S/W/N/E，本地 = E），并补充 `0x80000` 起的 TM 窗口。
+  4. `jnzd` 改为按旧值判定。
+  5. 流水线冒险改写为 ISA 级发射约束。
+  6. 未定义或未经证实的行为标为“未定义（实现相关）”或“待实测”，汇总见 [aie2_isa.md](aie2_isa.md) §1.6 探针 P-01..P-14。
+  7. 功能单元、吞吐、8845HS 平台与 ABI 内容移入“实现说明（非规范性）”块，并删去营销措辞。
+  8. 参考模型同步更新本地存储窗口 `0x70000–0x7FFFF`。
+
 ## 开源协议
 
 本仓库全部文档、插图与代码遵循 [Apache License 2.0](LICENSE) 开源协议。

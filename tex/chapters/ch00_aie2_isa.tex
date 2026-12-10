@@ -1,7 +1,7 @@
 % Auto-generated from aie2_isa.md by build_spec.py — DO NOT EDIT BY HAND
 \chapter{概述与阅读约定}\label{ch:aie2_isa}
 
-AMD AIE2（AI Engine-ML，\isacode{\_\allowbreak{}\_\allowbreak{}AIE\_\allowbreak{}ARCH\_\allowbreak{}\_\allowbreak{} = 20}，在 Ryzen AI 中称 XDNA1 NPU）的 Compute Tile 是一颗顺序发射、流水线完全暴露的 VLIW 处理器。每个指令包长 16～128 bit，最多 6 个槽并行执行。它没有数据 Cache、乱序执行和寄存器互锁，硬件资源主要用于 2D 矩阵乘累加阵列（256 INT8 MAC/拍）、面向 4 个单端口逻辑 Bank 的三端口 SRAM 通路（无 Bank 冲突时每拍峰值 64 B 读加 32 B 写）和 20-bit 三维地址生成器（AGU）。指令的时序由编译器静态安排。
+AMD AIE2（AI Engine-ML，\isacode{\_\allowbreak{}\_\allowbreak{}AIE\_\allowbreak{}ARCH\_\allowbreak{}\_\allowbreak{} = 20}，在 Ryzen AI 中称 XDNA1 NPU）的 Compute Tile 是一颗顺序发射、流水线完全暴露的 VLIW 处理器。每个指令包长 16～128 bit，最多 6 个槽并行执行。它没有数据 Cache、乱序执行和寄存器互锁。程序员可见的执行资源包括 \isacode{vec} 槽的 2D 矩阵乘累加、每拍两个读槽和一个写槽的数据存储访问，以及三套 20-bit 三维地址生成器（AGU）。指令的时序由编译器静态安排。
 
 \begin{figure}[htbp]
   \centering
@@ -85,22 +85,71 @@ AMD AIE2（AI Engine-ML，\isacode{\_\allowbreak{}\_\allowbreak{}AIE\_\allowbrea
 \begin{enumerate}
   \item AMD 公开文档：AIE-ML 架构手册 \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} v1.5、Intrinsics 手册 \href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/index.html}{UG1583}（2026.2）、寄存器参考手册 \href{https://docs.amd.com/r/en-US/am025-versal-aie-ml-register-reference}{AM025} 与浮点计算应用笔记 \href{https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation}{XAPP1406}。
   \item 工具链：开源 \href{https://github.com/Xilinx/llvm-aie}{Xilinx/llvm-aie}（Peano Clang 22，提交 \isacode{4f5df13df819}）与 \href{https://github.com/Xilinx/mlir-aie}{Xilinx/mlir-aie} v1.4.5。
-  \item 实机：AMD Ryzen 7 8845HS（XDNA1，PCI \isacode{1022:1502}，固件 \isacode{1.5.5.391}，4×4 Compute Tile 阵列）。
+  \item 实机验证（非规范性）：AMD Ryzen 7 8845HS（XDNA1，PCI \isacode{1022:1502}，固件 \isacode{1.5.5.391}，4×4 Compute Tile 阵列）。正文中标注“实测”的结论来自该平台，只说明这一实现的行为。
+\end{enumerate}
+
+\subsection{规范性与非规范性内容}
+
+\begin{enumerate}
+  \item 正文描述指令集：编码、语义，以及程序正确性所依赖的发射约束与可见延迟。
+  \item 标为“实现说明（非规范性）”的块和 §2.6.2 调用约定，描述参考实现的单元与端口组织、缓冲容量、吞吐、平台信息和编译器约定。这些内容依据 AMD 公开资料、llvm-aie 调度模型与 8845HS 实测整理，用来解释指令集为何如此设计（例如某些指令为何不能同包、为何有这些延迟），不构成对实现的要求。
+  \item “未定义（UNPREDICTABLE）”表示本手册不保证任何结果，软件不得依赖。“待实测（P-xx）”表示该问题需要实机探针确认，清单见 §1.6。
 \end{enumerate}
 
 AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\allowbreak{}\_\allowbreak{}AIE\_\allowbreak{}ARCH\_\allowbreak{}\_\allowbreak{} = 21}）。本手册只讨论 AIE2。
 
 \section{架构特点}
 
-与 x86、Arm、RISC-V 等通用处理器相比，AIE2 的编程模型有五点主要不同。
+与 x86、Arm、RISC-V 等通用处理器相比，AIE2 的编程模型有以下几点主要不同。
 
 \begin{enumerate}
   \item \textbf{变长 VLIW。} 取指单元每拍从 16 KB 程序存储器取一个指令包，由包的最低若干位判定长度（16、32、48、64、80、96、112 或 128 bit），再分发到 \isacode{ldb}、\isacode{lda}、\isacode{st}、\isacode{alu}、\isacode{mv}、\isacode{vec} 六个槽。\isacode{alu} 与 \isacode{mv} 也可合并为 42-bit 的 \isacode{lng} 槽。
-  \item \textbf{流水线暴露。} 硬件不检测寄存器相关。例如 \isacode{vlda} 延迟 7 拍，写回前读目的寄存器只能得到旧值，发射间距由编译器保证。硬件只在三种情况下停顿：锁请求阻塞（\isacode{acq}）；阻塞型流端口为空或满（AXI-Stream 的 \isacode{SS}/\isacode{MS}，Cascade 的 \isacode{SCD}/\isacode{MCD}）；多个请求同拍访问同一个单端口逻辑 Bank（128-bit 访存则为同一 512×128-bit 物理子 Bank），此时轮转仲裁，其余请求停一拍（\href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 26 页）。
+  \item \textbf{流水线暴露。} 硬件不检测寄存器相关。例如 \isacode{vlda} 延迟 7 拍，写回前读目的寄存器只能得到旧值，发射间距由编译器保证（规则见 §3.4）。核心会整体停顿（暂停发射新包）的来源至少包括以下几类（\href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 25 页 Stall Handling、第 26 页 Memory Arbitration）：
+\begin{itemize}
+  \item 锁请求阻塞（\isacode{acq}）。
+  \item 阻塞型流端口为空或满（AXI-Stream 的 \isacode{SS}/\isacode{MS}，Cascade 的 \isacode{SCD}/\isacode{MCD}）。
+  \item 数据存储访问冲突：同一拍内多个请求访问同一存储 Bank 时，轮转仲裁每拍只放行一个，其余请求方停顿一拍后重试。请求方除本核的三个访存槽外，还包括 DMA 和访问同一存储模块的相邻核。
+  \item 外部存储映射 AXI4 主设备（如 PS 或主机）对本 Tile 的访问。
+  \item 事件单元的动作（event actions）和调试器暂停。
+\end{itemize}
+  \item \textbf{停顿期间的在途指令。} 停顿时已发射指令是整体冻结、还是继续推进并按原拍写回，公开资料没有说明，本手册暂不作规定（待实测，见探针 P-06）。依赖精确拍距的代码不应跨越可能停顿的指令。
   \item \textbf{5 个分支延迟槽。} 控制转移指令（\isacode{j}、\isacode{jl}、\isacode{jz}、\isacode{jnz}、\isacode{jnzd}、\isacode{ret lr}）没有分支预测。紧随其后的 5 个指令包无论是否跳转都会执行。
-  \item \textbf{相邻共享存储。} 每个 Tile 的 64 KB 数据存储位于核心东侧，划分为 4 个 16 KB 单端口逻辑 Bank（每个逻辑 Bank 由 2 个按 16 B 交错的 512×128-bit 单端口物理子 Bank 组成，见 \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 19–20、26、83 页）。阵列内部的核可以用 20-bit 字节地址访问本地及北、南、西三个相邻存储模块，共 4×64 KB（16 个 16 KB 逻辑 Bank），地址范围 \isacode{[0x00000,\allowbreak{} 0x3FFFF]}，同时可见 4×16 把 6-bit 锁。阵列边缘的 Tile 可见的相邻模块相应减少。
+  \item \textbf{相邻共享存储。} 每个 Tile 的 64 KB 数据存储模块位于核心东侧，程序员视角下分为 4 个 16 KB Bank。阵列内部的核可以用 20-bit 字节地址访问南、西、北三个相邻存储模块和本地（东侧）模块，共 4×64 KB，地址映射见 §1.2.1。同时可见 4×16 把 6-bit 锁，锁号的方向顺序与存储模块相同（§8.1）。阵列边缘的 Tile 可见的相邻模块相应减少。
   \item \textbf{计算与数据整形分离。} \isacode{vec} 槽负责矩阵乘累加和累加器运算；1D SIMD 运算、比较和 \isacode{vshuffle} 在 \isacode{mv} 槽；升精度（UPS）、移位舍入饱和（SRS）、4/8-bit 打包解包和稀疏解压嵌在 \isacode{lda}、\isacode{ldb}、\isacode{st} 的访存通路中。
 \end{enumerate}
+
+\subsection{数据存储地址映射}
+
+核心访存指令使用的 20-bit 字节地址按下表划分。每个窗口 64 KB，方向顺序 S/W/N/E 与锁号分组一致；本核自己的存储模块就是东侧（E）窗口。
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{69.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{59.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{29.2mm}@{}}
+\toprule
+{\sffamily 地址范围} & {\sffamily 内容} & {\sffamily 对应锁号} \\
+\midrule
+\endhead
+\isacode{0x40000}～\isacode{0x4FFFF} & 南侧（S）相邻存储模块 & \isacode{0..15} \\
+\isacode{0x50000}～\isacode{0x5FFFF} & 西侧（W）相邻存储模块 & \isacode{16..31} \\
+\isacode{0x60000}～\isacode{0x6FFFF} & 北侧（N）相邻存储模块 & \isacode{32..47} \\
+\isacode{0x70000}～\isacode{0x7FFFF} & 本地（东侧，E）存储模块 & \isacode{48..63} \\
+\isacode{0x80000} 起 & Tile 存储映射寄存器窗口（TM），只能用 \isacode{lda.tm}/\isacode{st.tm} 访问 & — \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+依据与待定事项：
+
+\begin{enumerate}
+  \item 上表取自工具链实际生成的机器码。mlir-aie \isacode{AIETargetModel} 给出 AIE2 的 S/W/N/E 基址 \isacode{0x40000/\allowbreak{}0x50000/\allowbreak{}0x60000/\allowbreak{}0x70000}，其链接脚本把本核 \isacode{.data} 与栈放在 \isacode{0x70000} 起；Peano \isacode{aiev2intrin.h} 的 \isacode{read\_\allowbreak{}tm}/\isacode{write\_\allowbreak{}tm} 默认 TM 基址为 \isacode{0x80000}。
+  \item \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 61 页写 AGU 地址范围为 \isacode{0x00000}～\isacode{0x3FFFF}（256 KB），与工具链不一致。该区间是否是上表窗口的别名、各方向在其中如何排列，待实测（探针 P-01）。软件应使用上表窗口。
+  \item 阵列边缘的 Tile 访问不存在的方向窗口，结果未定义。
+\end{enumerate}
+
+每个 64 KB 模块内，程序员视角的 4 个 Bank 各占连续 16 KB（地址位 \isacode{[15:14]}）。同一拍内两个访存请求落在同一 Bank 时可能发生冲突并停顿（见上文第 2 点）。
+
+\begin{isanote}{说明}
+实现说明（非规范性）：AM020 第 26 页描述每个模块由 8 个 512×128-bit 单端口物理 Bank 组成，每两个物理 Bank 交错成一个程序员视角的 Bank，每个物理 Bank 有独立仲裁器；第 61 页图 34 显示交错粒度为 16 B（\isacode{0x0000} 偶、\isacode{0x0010} 奇）。据此推测，只触及 16 B 半行的 128-bit 及更窄访存可能只与同一物理 Bank 的请求冲突，这一点没有公开说明，也未实测。
+\end{isanote}
 
 \section{章节结构}
 
@@ -167,8 +216,8 @@ AIE2 指令集包含 608 种槽内指令编码、78 种 VLIW 包模板和 393 �
 图中字段分三类：
 
 \begin{enumerate}
-  \item 二进制常量（如 \isacode{1}、\isacode{00}、\isacode{1110}）：固定的操作码位。
-  \item \isacode{x}、\isacode{xx} 或 \isacode{dc}：不参与译码的无关位（Don't-Care）。硬件对非零值的容忍范围没有公开说明，编码时应置 0，解码时不检查。
+  \item 二进制常量（如 \isacode{1}、\isacode{00}、\isacode{1110}）：固定位，软件必须按图写入。它们多数是区分操作码的位；另有一部分是工具链编码表中固定写 \isacode{0} 的保留位（SBZ，Should-Be-Zero），硬件是否检查这些位没有公开资料，写入非零值的行为未定义（待实测，见探针 P-08）。
+  \item \isacode{x}、\isacode{xx}：真正的无关位（Don't-Care），只用于工具链编码表中明确标为 dontcare 的位，例如寄存器锁号的 \isacode{[14]}、64-bit 标量操作数的低 2 位、\isacode{padd*} 的填充位。工具链汇编时写 \isacode{0}，反汇编时忽略。软件应写 \isacode{0}。
   \item 命名字段（如 \isacode{mRx0}、\isacode{dst}、\isacode{imm[10:6]}、\isacode{ag\_\allowbreak{}all}）：操作数或子编码。拆到不连续位段的立即数用 \isacode{[hi:lo]} 标出各段，如 \isacode{movxm} 的 \isacode{i[31:12]} 和 \isacode{i[11:0]}。
 \end{enumerate}
 
@@ -188,3 +237,32 @@ AIE2 指令集包含 608 种槽内指令编码、78 种 VLIW 包模板和 393 �
 \begin{isanote}{说明}
 Peano 汇编语法中目的操作数在左、源操作数在右，例如 \isacode{add r0,\allowbreak{} r1,\allowbreak{} r2} 表示 \isacode{r0 = r1 + r2}。存储类指令（\isacode{st}、\isacode{vst}）和流写出指令（\isacode{mov MCD,\allowbreak{} src}）的源寄存器写在前面。具体方向以各条目的伪代码为准。
 \end{isanote}
+
+\section{待实测事项}
+
+下列问题目前只有工具链或文档依据、或依据之间互相矛盾，正文中以“待实测（P-xx）”引用。实测结论出来后会直接修订正文。
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{116.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{25.0mm}@{}}
+\toprule
+{\sffamily 编号} & {\sffamily 待确认的问题} & {\sffamily 正文位置} \\
+\midrule
+\endhead
+P-01 & \isacode{0x00000}～\isacode{0x3FFFF} 是否为 \isacode{0x40000}～\isacode{0x7FFFF} 的别名，以及方向排列 & §1.2.1 \\
+P-02 & \isacode{lc = 0} 进入零开销循环的行为 & §4.4.3 \\
+P-03 & 循环设置到末包距离不足 112 B 时的后果 & §4.4.3 \\
+P-04 & \isacode{done} 之后已发射的包是否执行、执行几个 & §8.4.2 \\
+P-05 & 分支、返回、\isacode{ls} 目标不按 16 B 对齐时的行为 & §4.4.2 \\
+P-06 & 停顿期间在途指令是否冻结、拍距是否保持 & §1.2 \\
+P-07 & 各旁路延迟与结构冒险违反后的实际后果 & §3.4 \\
+P-08 & SBZ 位写入非零值的行为 & §1.4.1 \\
+P-09 & \isacode{conf} 保留位与未列出模式值的行为 & §7.1 \\
+P-10 & \isacode{s0..s3} 的读回宽度与扩展方式；\isacode{CORE\_\allowbreak{}ID} 的位域 & §2.1.2 \\
+P-11 & \isacode{vclr bm} 是否更新 \isacode{srFPFlags} & §7.3.2 \\
+P-12 & （已由实测关闭）\isacode{crSat = 0} 时 \isacode{srSRS\_\allowbreak{}of} 是否置位：会置位 & §2.5.2 \\
+P-13 & 存储到加载的可见距离；子字存储窗口内访问其他地址是否安全 & §3.4 \\
+P-14 & \isacode{acq} 的 \isacode{v = -64} 与大幅度 \isacode{rel} 增量 & §8.1.2 \\
+\bottomrule
+\end{longtable}
+\endgroup
+

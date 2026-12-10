@@ -1,7 +1,7 @@
 % Auto-generated from 04_memory_and_agu_isa.md by build_spec.py — DO NOT EDIT BY HAND
 \chapter{访存指令}\label{ch:04_memory_and_agu_isa}
 
-每个 Tile 的 64 KB 数据存储划分为 4 个 16 KB 单端口逻辑 Bank（每个逻辑 Bank 由 2 个按 16 B 交错的 \isacode{512×128-bit} 单端口物理子 Bank 组成）。AIE2 每周期可经 \isacode{lda}（21-bit 槽，256b 读端口 A）、\isacode{ldb}（16-bit 槽，256b 读端口 B）和 \isacode{st}（21-bit 槽，256b 写端口 S）并发发起 2 读 1 写（峰值 64 B 读加 32 B 写），前提是各端口访问不同的单端口逻辑 Bank（128-bit 访存则须落入不同物理子 Bank）；同拍冲突时轮转仲裁器使败方停顿 1 拍（见 \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 26 页）。每个端口有独立的 20-bit 三维 AGU，在同一拍内更新指针和维度计数器，不占用算术槽。
+每个 Tile 的 64 KB 数据存储在程序员视角下分为 4 个 16 KB Bank，地址映射见 §1.2.1。核心每拍最多可经 \isacode{lda}（21-bit 槽，256-bit 读）、\isacode{ldb}（16-bit 槽，256-bit 读）和 \isacode{st}（21-bit 槽，256-bit 写）三个访存槽各发起一次访问。同一拍内多个请求落在同一 Bank 时，轮转仲裁每拍放行一个，其余请求方停顿 1 拍后重试（\href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 26 页）。每个槽有独立的 20-bit 三维 AGU，在同一拍内更新指针和维度计数器，不占用算术槽。
 
 访存通道还附带格式转换：\isacode{lda} 支持 \isacode{UPS} 和 \isacode{bf16\ensuremath{\rightarrow}fp32}；\isacode{ldb} 支持 4b/8b \isacode{UNPACK}、\isacode{4X} 子字聚集和 2:4 稀疏解压 \isacode{SPARSE/\allowbreak{}COMPR}；\isacode{st} 支持 \isacode{SRS}、\isacode{PACK} 和 \isacode{fp32\ensuremath{\rightarrow}bf16}。
 
@@ -78,7 +78,7 @@
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{31.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{36.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{39.4mm}@{}}
 \toprule
-{\sffamily 寻址模式与语法} & {\sffamily \isacode{ag\_\allowbreak{}all}（13-bit：\isacode{lda}/\isacode{st} 主力访存）} & {\sffamily \isacode{ag\_\allowbreak{}nospill}（9-bit：\isacode{ldb} / 子字 / \isacode{UPS} / \isacode{SRS} / \isacode{PACK}）} & {\sffamily \isacode{ag\_\allowbreak{}no\_\allowbreak{}imm}（8-bit：\isacode{vldb.128} / \isacode{vldb.unpack}）} & {\sffamily 立即数缩放步长（Scale）} \\
+{\sffamily 寻址模式与语法} & {\sffamily \isacode{ag\_\allowbreak{}all}（13-bit：\isacode{lda}/\isacode{st} 常规访存）} & {\sffamily \isacode{ag\_\allowbreak{}nospill}（9-bit：\isacode{ldb} / 子字 / \isacode{UPS} / \isacode{SRS} / \isacode{PACK}）} & {\sffamily \isacode{ag\_\allowbreak{}no\_\allowbreak{}imm}（8-bit：\isacode{vldb.128} / \isacode{vldb.unpack}）} & {\sffamily 立即数缩放步长（Scale）} \\
 \midrule
 \endhead
 寄存器变址 \isacode{[\$ptr,\allowbreak{} \$dj]} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} dj[2:0],\allowbreak{} 3'b100,\allowbreak{} 4'b0010\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} dj[2:0],\allowbreak{} 3'b100\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} dj[2:0],\allowbreak{} 2'b00\}} & 字节偏移 \isacode{EA = ptr + dj}（\isacode{ptr} 不变） \\
@@ -393,7 +393,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
   \draw[line width=0.3pt] (60.95,0) -- (60.95,0.8);
   \node[anchor=south west,inner sep=1pt] at (22.86,6.0) {\scriptsize 17};
   \node[anchor=south east,inner sep=1pt] at (68.57,6.0) {\scriptsize 12};
-  \node[inner sep=0pt] at (45.71,3.00) {\isabitlabel{44.91mm}{\footnotesize\ttfamily xxxxxx}};
+  \node[inner sep=0pt] at (45.71,3.00) {\isabitlabel{44.91mm}{\footnotesize\ttfamily 000000}};
   \draw[line width=0.4pt] (68.57,0) rectangle (99.05,6.0);
   \draw[line width=0.3pt] (76.19,0) -- (76.19,0.8);
   \draw[line width=0.3pt] (83.81,0) -- (83.81,0.8);
@@ -431,7 +431,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
   \draw[line width=0.3pt] (60.95,0) -- (60.95,0.8);
   \node[anchor=south west,inner sep=1pt] at (22.86,6.0) {\scriptsize 17};
   \node[anchor=south east,inner sep=1pt] at (68.57,6.0) {\scriptsize 12};
-  \node[inner sep=0pt] at (45.71,3.00) {\isabitlabel{44.91mm}{\footnotesize\ttfamily 1x0111}};
+  \node[inner sep=0pt] at (45.71,3.00) {\isabitlabel{44.91mm}{\footnotesize\ttfamily 100111}};
   \draw[line width=0.4pt] (68.57,0) rectangle (99.05,6.0);
   \draw[line width=0.3pt] (76.19,0) -- (76.19,0.8);
   \draw[line width=0.3pt] (83.81,0) -- (83.81,0.8);
@@ -459,18 +459,18 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \subsection{标量与掩码访存指令变体汇总表}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.8mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{32.6mm}@{}}
 \toprule
-{\sffamily 助记符家族} & {\sffamily 所属槽} & {\sffamily 操作码参数} & {\sffamily 目的/源寄存器} & {\sffamily 寻址集} & {\sffamily 延迟 / 内存阶段} & {\sffamily 精确行为说明} \\
+{\sffamily 助记符家族} & {\sffamily 所属槽} & {\sffamily 操作码参数} & {\sffamily 目的/源寄存器} & {\sffamily 寻址集} & {\sffamily 延迟 / 访存级} & {\sffamily 精确行为说明} \\
 \midrule
 \endhead
 \isacode{lda[.2d/\allowbreak{}.3d] \$dst,\allowbreak{} ...} & \isacode{lda} & \isacode{lsb = 1} & \isacode{OP\_\allowbreak{}mLdaScl} (\isacode{r/\allowbreak{}p/\allowbreak{}m/\allowbreak{}dj/\allowbreak{}dn/\allowbreak{}dc/\allowbreak{}lr}) & \isacode{ag\_\allowbreak{}all} (全 7 种) & \isacode{7 拍} / \isacode{E5 读} & 4B 对齐读取 32-bit（写入 20b 寄存器时取低 20 位） \\
 \isacode{lda[.2d/\allowbreak{}.3d].\{\allowbreak{}s8,\allowbreak{}u8,\allowbreak{}s16,\allowbreak{}u16\}} & \isacode{lda} & \isacode{op=00(s8),\allowbreak{}01(u8),\allowbreak{}10(s16),\allowbreak{}11(u16)} & \isacode{\$mRa \ensuremath{\in} eR} (\isacode{r0..31}) & \isacode{ag\_\allowbreak{}nospill} (6 种) & \isacode{7 拍} / \isacode{E5 读} & 字节/半字读取并符号扩展或零扩展至 32-bit \isacode{mRa} \\
-\isacode{lda.tm \$dst,\allowbreak{} [\$ptr]} & \isacode{lda} & \isacode{[11:8]=1110,\allowbreak{} [2:0]=000} & \isacode{\$dst \ensuremath{\in} eR} & 仅 \isacode{[\$ptr]} & \isacode{7 拍} / \isacode{E5 读} & 通过 \isacode{PROC\_\allowbreak{}BUS} 读取本 Tile 控制状态寄存器映射空间 \\
+\isacode{lda.tm \$dst,\allowbreak{} [\$ptr]} & \isacode{lda} & \isacode{[11:8]=1110,\allowbreak{} [2:0]=000} & \isacode{\$dst \ensuremath{\in} eR} & 仅 \isacode{[\$ptr]} & \isacode{7 拍} & 读本 Tile 存储映射寄存器（TM 窗口，\isacode{\$ptr} 自 \isacode{0x80000} 起，偏移即寄存器地址，见 §1.2.1） \\
 \isacode{lda[.2d/\allowbreak{}.3d] \$q,\allowbreak{} ...} & \isacode{lda} & \isacode{[5:0] = 000011} & \isacode{q0..q3} (128-bit) & \isacode{ag\_\allowbreak{}all} (\isacode{×16B}) & \isacode{7 拍} / \isacode{E5 读} & 16B 对齐加载 128-bit 稀疏掩码至 \isacode{q0..q3} \\
 \isacode{st[.2d/\allowbreak{}.3d] \$src,\allowbreak{} ...} & \isacode{st} & \isacode{lsb = 0} & \isacode{OP\_\allowbreak{}mSclSt} & \isacode{ag\_\allowbreak{}all} (全 7 种) & \isacode{1 拍读} / \isacode{E5 写} & 4B 对齐写出 32-bit 标量或零扩展后的 20-bit 指针/修饰符 \\
-\isacode{st[.2d/\allowbreak{}.3d].\{\allowbreak{}s8,\allowbreak{}s16\}} \isacode{\$mRv,\allowbreak{} ...} & \isacode{lda} & \isacode{op=0/\allowbreak{}1} & \isacode{\$mRv \ensuremath{\in} eR} & \isacode{ag\_\allowbreak{}nospill} & \isacode{E7} 读 \isacode{r} / \isacode{E5} 读 \isacode{E11} 写 & 占 \isacode{lda} 槽；\isacode{E5} 读整字，\isacode{E7} 合并 \isacode{mRv} 低 8/16b，\isacode{E11} 写回 \\
-\isacode{st.tm \$src,\allowbreak{} [\$ptr]} & \isacode{st} & \isacode{1x0111\_\allowbreak{}1000} & \isacode{mSclSt} & 仅 \isacode{[\$ptr]} & \isacode{E1} 读 / \isacode{E5} 写 & 通过 \isacode{PROC\_\allowbreak{}BUS} 写本 Tile 内存映射控制寄存器 \\
+\isacode{st[.2d/\allowbreak{}.3d].\{\allowbreak{}s8,\allowbreak{}s16\}} \isacode{\$mRv,\allowbreak{} ...} & \isacode{lda} & \isacode{op=0/\allowbreak{}1} & \isacode{\$mRv \ensuremath{\in} eR} & \isacode{ag\_\allowbreak{}nospill} & \isacode{E7} 读 \isacode{r} / 访存级 \isacode{E5} 读、\isacode{E11} 写 & 占 \isacode{lda} 槽；读改写同一 32-bit 字中的低 8/16b 所在字节，保留其他字节（实测）。发射窗口约束见 §3.4.2 第 3 条 \\
+\isacode{st.tm \$src,\allowbreak{} [\$ptr]} & \isacode{st} & \isacode{[17:8]=100111\_\allowbreak{}1000} & \isacode{mSclSt} & 仅 \isacode{[\$ptr]} & \isacode{E1} 读源 & 写本 Tile 存储映射寄存器（TM 窗口，同上）；与 \isacode{lda.tm} 不得同包 \\
 \isacode{st[.2d/\allowbreak{}.3d] \$q,\allowbreak{} ...} & \isacode{st} & \isacode{[5:0] = 101010} & \isacode{q0..q3} (128-bit) & \isacode{ag\_\allowbreak{}all} (\isacode{×16B}) & \isacode{E2 读 q} / \isacode{E5 写} & 16B 对齐写出 128-bit 掩码寄存器 \\
 \bottomrule
 \end{longtable}
@@ -776,24 +776,66 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
   \draw[line width=0.3pt] (60.00,0) -- (60.00,0.8);
   \node[anchor=south west,inner sep=1pt] at (50.00,6.0) {\scriptsize 10};
   \node[anchor=south east,inner sep=1pt] at (70.00,6.0) {\scriptsize 9};
-  \node[inner sep=0pt] at (60.00,3.00) {\isabitlabel{19.20mm}{\footnotesize\ttfamily smode}};
-  \draw[line width=0.4pt] (70.00,0) rectangle (150.00,6.0);
+  \node[inner sep=0pt] at (60.00,3.00) {\isabitlabel{19.20mm}{\footnotesize\ttfamily 00}};
+  \draw[line width=0.4pt] (70.00,0) rectangle (90.00,6.0);
   \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
-  \draw[line width=0.3pt] (90.00,0) -- (90.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (70.00,6.0) {\scriptsize 8};
+  \node[anchor=south east,inner sep=1pt] at (90.00,6.0) {\scriptsize 7};
+  \node[inner sep=0pt] at (80.00,3.00) {\isabitlabel{19.20mm}{\footnotesize\ttfamily 10}};
+  \draw[line width=0.4pt] (90.00,0) rectangle (140.00,6.0);
   \draw[line width=0.3pt] (100.00,0) -- (100.00,0.8);
   \draw[line width=0.3pt] (110.00,0) -- (110.00,0.8);
   \draw[line width=0.3pt] (120.00,0) -- (120.00,0.8);
   \draw[line width=0.3pt] (130.00,0) -- (130.00,0.8);
-  \draw[line width=0.3pt] (140.00,0) -- (140.00,0.8);
-  \node[anchor=south west,inner sep=1pt] at (70.00,6.0) {\scriptsize 8};
-  \node[anchor=south east,inner sep=1pt] at (150.00,6.0) {\scriptsize 1};
-  \node[inner sep=0pt] at (110.00,3.00) {\isabitlabel{79.20mm}{\footnotesize\ttfamily 10,\allowbreak{}dst5,\allowbreak{}x /\allowbreak{} 1000,\allowbreak{}dst3,\allowbreak{}x}};
-  \draw[line width=0.4pt] (150.00,0) rectangle (160.00,6.0);
-  \node[anchor=south,inner sep=1pt] at (155.00,6.0) {\scriptsize 0};
-  \node[inner sep=0pt] at (155.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily 0}};
+  \node[anchor=south west,inner sep=1pt] at (90.00,6.0) {\scriptsize 6};
+  \node[anchor=south east,inner sep=1pt] at (140.00,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (115.00,3.00) {\isabitlabel{49.20mm}{\footnotesize\ttfamily dst [4:0]}};
+  \draw[line width=0.4pt] (140.00,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (150.00,0) -- (150.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (140.00,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (150.00,3.00) {\isabitlabel{19.20mm}{\footnotesize\ttfamily 0 0}};
 \end{tikzpicture}\par\vspace{0.2em}
-{\small\itshape Slot: ldb (16-bit) | Format: AIE2\_\allowbreak{}dmw\_\allowbreak{}ldb\_\allowbreak{}compr / sparse\_\allowbreak{}inst\_\allowbreak{}ldb}\par
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (30.00,6.0);
+  \draw[line width=0.3pt] (10.00,0) -- (10.00,0.8);
+  \draw[line width=0.3pt] (20.00,0) -- (20.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 15};
+  \node[anchor=south east,inner sep=1pt] at (30.00,6.0) {\scriptsize 13};
+  \node[inner sep=0pt] at (15.00,3.00) {\isabitlabel{29.20mm}{\footnotesize\ttfamily ptr[2:0]}};
+  \draw[line width=0.4pt] (30.00,0) rectangle (50.00,6.0);
+  \draw[line width=0.3pt] (40.00,0) -- (40.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (30.00,6.0) {\scriptsize 12};
+  \node[anchor=south east,inner sep=1pt] at (50.00,6.0) {\scriptsize 11};
+  \node[inner sep=0pt] at (40.00,3.00) {\isabitlabel{19.20mm}{\scriptsize\ttfamily op[1:0]}};
+  \draw[line width=0.4pt] (50.00,0) rectangle (70.00,6.0);
+  \draw[line width=0.3pt] (60.00,0) -- (60.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (50.00,6.0) {\scriptsize 10};
+  \node[anchor=south east,inner sep=1pt] at (70.00,6.0) {\scriptsize 9};
+  \node[inner sep=0pt] at (60.00,3.00) {\isabitlabel{19.20mm}{\footnotesize\ttfamily smode}};
+  \draw[line width=0.4pt] (70.00,0) rectangle (110.00,6.0);
+  \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
+  \draw[line width=0.3pt] (90.00,0) -- (90.00,0.8);
+  \draw[line width=0.3pt] (100.00,0) -- (100.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (70.00,6.0) {\scriptsize 8};
+  \node[anchor=south east,inner sep=1pt] at (110.00,6.0) {\scriptsize 5};
+  \node[inner sep=0pt] at (90.00,3.00) {\isabitlabel{39.20mm}{\footnotesize\ttfamily 1000}};
+  \draw[line width=0.4pt] (110.00,0) rectangle (140.00,6.0);
+  \draw[line width=0.3pt] (120.00,0) -- (120.00,0.8);
+  \draw[line width=0.3pt] (130.00,0) -- (130.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (110.00,6.0) {\scriptsize 4};
+  \node[anchor=south east,inner sep=1pt] at (140.00,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (125.00,3.00) {\isabitlabel{29.20mm}{\footnotesize\ttfamily dst [2:0]}};
+  \draw[line width=0.4pt] (140.00,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (150.00,0) -- (150.00,0.8);
+  \node[anchor=south west,inner sep=1pt] at (140.00,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (150.00,3.00) {\isabitlabel{19.20mm}{\footnotesize\ttfamily 0 0}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: ldb (16-bit) | Format: VLDB.COMPR (Row 1, smode=00) \& VLDB.SPARSE (Row 2, smode=01/10/11)}\par
 \end{minipage}\par\vspace{0.4em}
+
+\isacode{reset}/\isacode{fill} 没有目的寄存器，\isacode{dst} 字段固定为 \isacode{0}。
 
 \subsection{变体与语义表}
 
@@ -803,18 +845,24 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 {\sffamily 助记符家族} & {\sffamily 关键位编码} & {\sffamily 寄存器操作数} & {\sffamily 隐式控制/状态} & {\sffamily 延迟} & {\sffamily 精确硬件行为} \\
 \midrule
 \endhead
-\isacode{vldb.4x\{\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\}.\{\allowbreak{}lo,\allowbreak{}hi\} \$dst,\allowbreak{} \$src} & \isacode{sz=00(16b),\allowbreak{}01(32b),\allowbreak{}10(64b)}; \isacode{off=0(lo),\allowbreak{}1(hi)} & \isacode{\$dst,\allowbreak{} \$src \ensuremath{\in} wl/\allowbreak{}wh} & 借用 \isacode{LOAD\_\allowbreak{}UNIT\_\allowbreak{}A} (\isacode{E2}) & 7 拍 & 取 \isacode{\$src} 低/高 4 个地址，依次拼接 4 个 8B 块：第 \isacode{k} 块取自 \isacode{addr \& \textasciitilde{}15} 所在 16B 行，行内偏移 \isacode{8*(k\&1) + ((addr>>1) \& (8-elemB))}，跨出该 16B 行部分补零 \\
+\isacode{vldb.4x\{\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\}.\{\allowbreak{}lo,\allowbreak{}hi\} \$dst,\allowbreak{} \$src} & \isacode{sz=00(16b),\allowbreak{}01(32b),\allowbreak{}10(64b)}; \isacode{off=0(lo),\allowbreak{}1(hi)} & \isacode{\$dst,\allowbreak{} \$src \ensuremath{\in} wl/\allowbreak{}wh} & 不得与 \isacode{lda} 槽访存同包（§3.4.2） & 7 拍 & 取 \isacode{\$src} 低/高 4 个地址，依次拼接 4 个 8B 块：第 \isacode{k} 块取自 \isacode{addr \& \textasciitilde{}15} 所在 16B 行，行内偏移 \isacode{8*(k\&1) + ((addr>>1) \& (8-elemB))}，跨出该 16B 行部分补零 \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.s8.s4} & \isacode{sgn=1,\allowbreak{} sz=0} & \isacode{\$dst \ensuremath{\in} x0..11} & — & 7 拍 & 从内存读 32B（64×\isacode{int4}），逐元素有符号扩展为 64×\isacode{int8} 写入 512b \isacode{\$dst} \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.s16.s8} & \isacode{sgn=1,\allowbreak{} sz=1} & \isacode{\$dst \ensuremath{\in} x0..11} & — & 7 拍 & 从内存读 32B（32×\isacode{int8}），逐元素有符号扩展为 32×\isacode{int16} 写入 512b \isacode{\$dst} \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.d8.d4} & \isacode{sgn=0,\allowbreak{} sz=0} & \isacode{\$dst \ensuremath{\in} x0..11} & 读 \isacode{crUnpackSign} (\isacode{E7}) & 7 拍 & 按 \isacode{crUnpackSign}（\isacode{1}=有符号，\isacode{0}=零扩展）将 64×\isacode{4b} 解包为 64×\isacode{8b} \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.d16.d8} & \isacode{sgn=0,\allowbreak{} sz=1} & \isacode{\$dst \ensuremath{\in} x0..11} & 读 \isacode{crUnpackSign} (\isacode{E7}) & 7 拍 & 按 \isacode{crUnpackSign} 将 32×\isacode{8b} 解包为 32×\isacode{16b} \\
-\isacode{vldb.compr.\{\allowbreak{}reset,\allowbreak{}fill\} [\$ptr]} & \isacode{smode=00}, \isacode{op=10(reset),\allowbreak{}00(fill)} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp} (\isacode{E6}) & 6 拍 & 从 \isacode{\$ptr \& \textasciitilde{}31} 预取 32B 入 320B 解压 FIFO（未满时 \isacode{\$ptr += 32}）；\isacode{reset} 清空 FIFO、置 \isacode{dp = orig\_\allowbreak{}ptr} 并丢弃首行低 \isacode{orig\_\allowbreak{}ptr \& 31} 字节 \\
+\isacode{vldb.compr.\{\allowbreak{}reset,\allowbreak{}fill\} [\$ptr]} & \isacode{smode=00}, \isacode{op=10(reset),\allowbreak{}00(fill)} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp} (\isacode{E6}) & 6 拍 & 从 \isacode{\$ptr \& \textasciitilde{}31} 预取 32B 入解压缓冲（缓冲未满时 \isacode{\$ptr += 32}）；\isacode{reset} 清空 FIFO、置 \isacode{dp = orig\_\allowbreak{}ptr} 并丢弃首行低 \isacode{orig\_\allowbreak{}ptr \& 31} 字节 \\
 \isacode{vldb.compr.\{\allowbreak{}peek,\allowbreak{}pop\} \$w,\allowbreak{} [\$ptr]} & \isacode{smode=00}, \isacode{op=11(peek),\allowbreak{}01(pop)} & \isacode{\$w \ensuremath{\in} wl/\allowbreak{}wh} & 写 \isacode{srCompr\_\allowbreak{}uf}, \isacode{dp} & 7 拍 & 同样尝试从 \isacode{\$ptr} 补充 32B（未满时 \isacode{\$ptr += 32}）；按 32b 掩码解压产出 32B（\isacode{peek} 保持 \isacode{dp}；\isacode{pop} 推进 \isacode{dp += (4 + popcnt(mask) + 3) \& \textasciitilde{}3}，发射前余量不足置 \isacode{srCompr\_\allowbreak{}uf}） \\
-\isacode{vldb.sparse.\{\allowbreak{}reset,\allowbreak{}fill\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} [\$ptr]} & \isacode{smode=01(4b),\allowbreak{}10(8b),\allowbreak{}11(16b)}; \isacode{op=10/\allowbreak{}00} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp}, \isacode{srSparse\_\allowbreak{}of} & 6 拍 & 同上初始化/预取 32B 入 320B 解压 FIFO（未满时 \isacode{\$ptr += 32}），面向 2:4 稀疏流 \\
+\isacode{vldb.sparse.\{\allowbreak{}reset,\allowbreak{}fill\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} [\$ptr]} & \isacode{smode=01(4b),\allowbreak{}10(8b),\allowbreak{}11(16b)}; \isacode{op=10/\allowbreak{}00} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp}, \isacode{srSparse\_\allowbreak{}of} & 6 拍 & 同上初始化/预取 32B 入解压缓冲（未满时 \isacode{\$ptr += 32}），面向 2:4 稀疏流 \\
 \isacode{vldb.sparse.\{\allowbreak{}peek,\allowbreak{}pop\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} \$qw,\allowbreak{} [\$ptr]} & \isacode{smode=01/\allowbreak{}10/\allowbreak{}11}, \isacode{op=11/\allowbreak{}01} & \isacode{\$qw \ensuremath{\in} qwl0..3,\allowbreak{} qwh0..3} & 写 \isacode{srSparse\_\allowbreak{}of,\allowbreak{} srCompr\_\allowbreak{}uf,\allowbreak{} dp} & 7 拍 & 尝试补充 32B 后解析 64b 掩码 + 非零数据装入 320b \isacode{qwl/\allowbreak{}qwh}（\isacode{pop} 推进 \isacode{dp += (8 + popcnt(mask) + 3) \& \textasciitilde{}3}；4 选 >2 置 \isacode{srSparse\_\allowbreak{}of}；\isacode{.16} 每元素占 2 位掩码） \\
 \bottomrule
 \end{longtable}
 \endgroup
+
+压缩与稀疏加载的软件可见规则是：\isacode{reset} 之后，须先用 \isacode{fill}（及 \isacode{reset} 自身的预取）让缓冲中有足够数据，\isacode{peek}/\isacode{pop} 才能产出有效结果；发射前缓冲余量不足时置 \isacode{srCompr\_\allowbreak{}uf}；\isacode{dp} 按上表公式推进。\href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html}{UG1583} 给出的初始化流程是 \isacode{reset} 后再发 4～5 次 \isacode{fill}。
+
+\begin{isanote}{说明}
+实现说明（非规范性）：解压缓冲容量是实现参数，公开文档没有给出。8845HS 实测：从同一对齐地址连续发射 \isacode{fill}，缓冲中积累到 320 B 后停止预取（\isacode{\$ptr} 不再前进），腾出一个 32 B 块后恢复。参考模型按 320 B 建模。软件不应依赖该容量。
+\end{isanote}
 
 \par\medskip
 
@@ -926,7 +974,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
   \node[inner sep=0pt] at (34.29,3.00) {\isabitlabel{67.77mm}{\footnotesize\ttfamily ag\_\allowbreak{}nospill [8:0]}};
   \draw[line width=0.4pt] (68.57,0) rectangle (76.19,6.0);
   \node[anchor=south,inner sep=1pt] at (72.38,6.0) {\scriptsize 11};
-  \node[inner sep=0pt] at (72.38,3.00) {\isabitlabel{6.82mm}{\footnotesize\ttfamily x}};
+  \node[inner sep=0pt] at (72.38,3.00) {\isabitlabel{6.82mm}{\footnotesize\ttfamily 0}};
   \draw[line width=0.4pt] (76.19,0) rectangle (99.05,6.0);
   \draw[line width=0.3pt] (83.81,0) -- (83.81,0.8);
   \draw[line width=0.3pt] (91.43,0) -- (91.43,0.8);
@@ -1047,7 +1095,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{33.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.2mm}@{}}
 \toprule
-{\sffamily 助记符家族} & {\sffamily 槽位} & {\sffamily \isacode{(md,\allowbreak{} sgn)}} & {\sffamily 寄存器端 \ensuremath{\leftrightarrow} 内存端} & {\sffamily 关联控制 / 状态寄存器} & {\sffamily 延迟 / 内存阶段} \\
+{\sffamily 助记符家族} & {\sffamily 槽位} & {\sffamily \isacode{(md,\allowbreak{} sgn)}} & {\sffamily 寄存器端 \ensuremath{\leftrightarrow} 内存端} & {\sffamily 关联控制 / 状态寄存器} & {\sffamily 延迟 / 访存级} \\
 \midrule
 \endhead
 \isacode{vlda[.2d/\allowbreak{}.3d].ups.s32.\{\allowbreak{}d8,\allowbreak{}s8\}} & \isacode{lda} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$dst \ensuremath{\in} cm0..8} (\isacode{v32acc32}) \ensuremath{\leftarrow} \isacode{32×i8/\allowbreak{}u8} & \isacode{crSat}, \isacode{crUPSSign}(\isacode{d8}), 写 \isacode{srUPS\_\allowbreak{}of} & \isacode{9 拍} / \isacode{E5 读} \\
@@ -1055,13 +1103,13 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \isacode{vlda[.2d/\allowbreak{}.3d].ups.s32.\{\allowbreak{}d16,\allowbreak{}s16\}} & \isacode{lda} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$dst \ensuremath{\in} bml0..bmh8} (\isacode{v16acc32}) \ensuremath{\leftarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crSat}, \isacode{crUPSSign}(\isacode{d16}), 写 \isacode{srUPS\_\allowbreak{}of} & \isacode{9 拍} / \isacode{E5 读} \\
 \isacode{vlda[.2d/\allowbreak{}.3d].ups.s64.\{\allowbreak{}d32,\allowbreak{}s32\}} & \isacode{lda} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$dst \ensuremath{\in} bml0..bmh8} (\isacode{v8acc64}) \ensuremath{\leftarrow} \isacode{8×i32/\allowbreak{}u32} & \isacode{crSat}, \isacode{crUPSSign}(\isacode{d32}), 写 \isacode{srUPS\_\allowbreak{}of} & \isacode{9 拍} / \isacode{E5 读} \\
 \isacode{vlda[.2d/\allowbreak{}.3d].conv.fp32.bf16} & \isacode{lda} & \isacode{010 /\allowbreak{} 000} & \isacode{\$dst \ensuremath{\in} bml0..bmh8} (\isacode{16×fp32}) \ensuremath{\leftarrow} \isacode{16×bf16} & —（左移 16 位补零，得 FP32） & \isacode{7 拍} / \isacode{E5 读} \\
-\isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d8,\allowbreak{}s8\}.s32} & \isacode{st} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} cm0..8} (\isacode{v32acc32}) \ensuremath{\rightarrow} \isacode{32×i8/\allowbreak{}u8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d8}), 写 \isacode{srSRS\_\allowbreak{}of} & \isacode{E7 写 SRAM} \\
-\isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d16,\allowbreak{}s16\}.s64} & \isacode{st} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} cm0..8} (\isacode{v16acc64}) \ensuremath{\rightarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d16}), 写 \isacode{srSRS\_\allowbreak{}of} & \isacode{E7 写 SRAM} \\
-\isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d16,\allowbreak{}s16\}.s32} & \isacode{st} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{v16acc32}) \ensuremath{\rightarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d16}), 写 \isacode{srSRS\_\allowbreak{}of} & \isacode{E7 写 SRAM} \\
-\isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d32,\allowbreak{}s32\}.s64} & \isacode{st} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{v8acc64}) \ensuremath{\rightarrow} \isacode{8×i32/\allowbreak{}u32} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d32}), 写 \isacode{srSRS\_\allowbreak{}of} & \isacode{E7 写 SRAM} \\
-\isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{st} & \isacode{100 /\allowbreak{} 111} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{16×fp32}) \ensuremath{\rightarrow} \isacode{16×bf16} & \isacode{crRnd,\allowbreak{} crF2FMask}, 写 \isacode{srF2FFlags} & \isacode{E7 写 SRAM} \\
-\isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d4.d8,\allowbreak{} s4.s8\}} & \isacode{st} & \isacode{sz=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{64×i8}) \ensuremath{\rightarrow} \isacode{64×i4/\allowbreak{}u4} (32B) & \isacode{crSat}, \isacode{crPackSign}(\isacode{d4}) & \isacode{E5 写 SRAM} \\
-\isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d8.d16,\allowbreak{} s8.s16\}} & \isacode{st} & \isacode{sz=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{32×i16}) \ensuremath{\rightarrow} \isacode{32×i8/\allowbreak{}u8} (32B) & \isacode{crSat}, \isacode{crPackSign}(\isacode{d8}) & \isacode{E5 写 SRAM} \\
+\isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d8,\allowbreak{}s8\}.s32} & \isacode{st} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} cm0..8} (\isacode{v32acc32}) \ensuremath{\rightarrow} \isacode{32×i8/\allowbreak{}u8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d8}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d16,\allowbreak{}s16\}.s64} & \isacode{st} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} cm0..8} (\isacode{v16acc64}) \ensuremath{\rightarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d16}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d16,\allowbreak{}s16\}.s32} & \isacode{st} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{v16acc32}) \ensuremath{\rightarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d16}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d32,\allowbreak{}s32\}.s64} & \isacode{st} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{v8acc64}) \ensuremath{\rightarrow} \isacode{8×i32/\allowbreak{}u32} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d32}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{st} & \isacode{100 /\allowbreak{} 111} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{16×fp32}) \ensuremath{\rightarrow} \isacode{16×bf16} & \isacode{crRnd,\allowbreak{} crF2FMask}, 写 \isacode{srF2FFlags} & 访存级 \isacode{E7}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d4.d8,\allowbreak{} s4.s8\}} & \isacode{st} & \isacode{sz=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{64×i8}) \ensuremath{\rightarrow} \isacode{64×i4/\allowbreak{}u4} (32B) & \isacode{crSat}, \isacode{crPackSign}(\isacode{d4}) & 访存级 \isacode{E5}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d8.d16,\allowbreak{} s8.s16\}} & \isacode{st} & \isacode{sz=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{32×i16}) \ensuremath{\rightarrow} \isacode{32×i8/\allowbreak{}u8} (32B) & \isacode{crSat}, \isacode{crPackSign}(\isacode{d8}) & 访存级 \isacode{E5}（写） \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -1080,5 +1128,5 @@ for (int lane = 0; lane < 32; ++lane) {
     Mem[EA + lane, 1] = (uint8_t)clamped;
     any_ovf |= ovf;
 }
-srSRS_of |= (any_ovf ? 1 : 0); // 黏滞置位（即使 crSat==0 越界亦置 1），E7 阶段完成 32B SRAM 写入
+srSRS_of |= (any_ovf ? 1 : 0); // 黏滞置位（即使 crSat==0 越界亦置 1），访存级 E7 写出 32B
 \end{isacodeblock}

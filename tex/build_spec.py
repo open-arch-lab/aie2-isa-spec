@@ -408,7 +408,8 @@ def render_table(table_lines: List[str]) -> str:
         col_weights.append(weight)
     total_w = sum(col_weights)
     # Usable width accounting for tabcolsep (2 * ncols * 6pt ~ ncols * 4.3mm)
-    usable_mm = max(172.0 - ncols * 4.5, 80.0)
+    # Never exceed \textwidth (166 mm) minus (ncols-1) inner gaps of 10pt (~3.6 mm)
+    usable_mm = max(min(172.0 - ncols * 4.5, 166.0 - (ncols - 1) * 3.6), 80.0)
     col_mms = [usable_mm * (w / total_w) for w in col_weights]
 
     col_spec = "@{}" + "".join(

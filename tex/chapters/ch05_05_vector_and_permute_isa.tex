@@ -1,7 +1,7 @@
 % Auto-generated from 05_vector_and_permute_isa.md by build_spec.py — DO NOT EDIT BY HAND
 \chapter{向量指令}\label{ch:05_vector_and_permute_isa}
 
-AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isacode{VSHUFFLE} 重排、字节移位 \isacode{VSHIFT}、标量广播/插入/提取和跨寄存器堆搬运 \isacode{VMOV} 都在 22-bit \isacode{mv} 槽执行，多数延迟 2 周期并支持 \isacode{MOV\_\allowbreak{}Bypass} 转发，可与 26-bit \isacode{vec} 槽的矩阵乘累加并行发射。
+AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isacode{VSHUFFLE} 重排、字节移位 \isacode{VSHIFT}、标量广播/插入/提取和跨寄存器堆搬运 \isacode{VMOV} 都在 22-bit \isacode{mv} 槽执行，多数延迟 2 拍，相互之间可经旁路背靠背发射（§3.4.1），可与 26-bit \isacode{vec} 槽的矩阵乘累加并行发射。
 
 向量与累加器之间的转换由寄存器级指令完成：\isacode{vunpack}（\isacode{ldb} 槽）、\isacode{vpack}（\isacode{st} 槽），以及 \isacode{vups} / \isacode{vsrs} / \isacode{vsrsm} / \isacode{vconv} / \isacode{vfloor}。
 
@@ -124,7 +124,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
   \draw[line width=0.3pt] (109.09,0) -- (109.09,0.8);
   \node[anchor=south west,inner sep=1pt] at (80.00,6.0) {\scriptsize 10};
   \node[anchor=south east,inner sep=1pt] at (116.36,6.0) {\scriptsize 6};
-  \node[inner sep=0pt] at (98.18,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily xxxxx}};
+  \node[inner sep=0pt] at (98.18,3.00) {\isabitlabel{35.56mm}{\footnotesize\ttfamily 00000}};
   \draw[line width=0.4pt] (116.36,0) rectangle (145.45,6.0);
   \draw[line width=0.3pt] (123.64,0) -- (123.64,0.8);
   \draw[line width=0.3pt] (130.91,0) -- (130.91,0.8);
@@ -150,7 +150,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
   \draw[line width=0.3pt] (24.62,0) -- (24.62,0.8);
   \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 25};
   \node[anchor=south east,inner sep=1pt] at (30.77,6.0) {\scriptsize 21};
-  \node[inner sep=0pt] at (15.38,3.00) {\isabitlabel{29.97mm}{\footnotesize\ttfamily xxxxx}};
+  \node[inner sep=0pt] at (15.38,3.00) {\isabitlabel{29.97mm}{\footnotesize\ttfamily 00000}};
   \draw[line width=0.4pt] (30.77,0) rectangle (55.38,6.0);
   \draw[line width=0.3pt] (36.92,0) -- (36.92,0.8);
   \draw[line width=0.3pt] (43.08,0) -- (43.08,0.8);
@@ -228,7 +228,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
   \draw[line width=0.3pt] (21.82,0) -- (21.82,0.8);
   \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 21};
   \node[anchor=south east,inner sep=1pt] at (29.09,6.0) {\scriptsize 18};
-  \node[inner sep=0pt] at (14.55,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily d /\allowbreak{} xxxx}};
+  \node[inner sep=0pt] at (14.55,3.00) {\isabitlabel{28.29mm}{\footnotesize\ttfamily d /\allowbreak{} 0000}};
   \draw[line width=0.4pt] (29.09,0) rectangle (50.91,6.0);
   \draw[line width=0.3pt] (36.36,0) -- (36.36,0.8);
   \draw[line width=0.3pt] (43.64,0) -- (43.64,0.8);
@@ -267,7 +267,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 \end{minipage}\par\vspace{0.4em}
 
 \begin{isanote}{说明}
-该模板覆盖全部 1D SIMD 算术与比较指令：\isacode{vadd}/\isacode{vsub} 固定 \isacode{[17:15] = 000}；\isacode{vband}/\isacode{vbor} 固定 \isacode{sz = 10}；单源指令（\isacode{vabs\_\allowbreak{}gtz}/\isacode{vneg\_\allowbreak{}gtz}/\isacode{vbneg\_\allowbreak{}ltz}）的 \isacode{s1} 字段为 \isacode{xxxx}，操作数放在低位字段；纯比较（\isacode{vlt}/\isacode{vge}/\isacode{veqz}）的 \isacode{d} 字段为 \isacode{xxxx}。
+该模板覆盖全部 1D SIMD 算术与比较指令：\isacode{vadd}/\isacode{vsub} 固定 \isacode{[17:15] = 000}；\isacode{vband}/\isacode{vbor} 固定 \isacode{sz = 10}；单源指令（\isacode{vabs\_\allowbreak{}gtz}/\isacode{vneg\_\allowbreak{}gtz}/\isacode{vbneg\_\allowbreak{}ltz}/\isacode{veqz}）的 \isacode{[9:6]} 固定为 \isacode{0000}，唯一的源操作数放在 \isacode{[5:2]}；纯比较（\isacode{vlt}/\isacode{vge}/\isacode{veqz}）的 \isacode{d} 字段 \isacode{[21:18]} 固定为 \isacode{0000}。这些位属于操作码，不是无关位。
 \end{isanote}
 
 \subsection{1D SIMD 算术、比较与选择指令总表（延迟均为 2 周期）}
@@ -289,15 +289,15 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 \isacode{vsub\_\allowbreak{}lt.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{01010(d)/\allowbreak{}01011(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = s1[i] - s2[i]}；\isacode{cmp[i] = (s1[i] < s2[i])} \\
 \isacode{vsub\_\allowbreak{}ge.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{01100(d)/\allowbreak{}01101(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = s1[i] - s2[i]}；\isacode{cmp[i] = (s1[i] >= s2[i])} \\
 \isacode{vbneg\_\allowbreak{}ltz.s\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1} & \isacode{cmp[2:0]} (\isacode{s1}在\isacode{[5:2]}) & \isacode{01110} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = \textasciitilde{}s1[i]}（按位取反）；\isacode{cmp[i] = (SInt(s1[i]) < 0)} \\
-\isacode{veqz.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$cmp,\allowbreak{} \$s2} & \isacode{cmp[2:0]} (\isacode{d,\allowbreak{}s1=xxxx}) & \isacode{01111} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{cmp[i] = (s2[i] == 0)} \\
+\isacode{veqz.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$cmp,\allowbreak{} \$s2} & \isacode{cmp[2:0]} (\isacode{d,\allowbreak{}s1=0000}) & \isacode{01111} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{cmp[i] = (s2[i] == 0)} \\
 \isacode{vmin\_\allowbreak{}ge.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{10000(d)/\allowbreak{}10001(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = min(s1[i],\allowbreak{} s2[i])}；\isacode{cmp[i] = (s1[i] >= s2[i])} \\
 \isacode{vmin\_\allowbreak{}ge.bf16 \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} (\isacode{r16..23}) & \isacode{10010} & \isacode{01} & 32 通道 \isacode{bf16} 浮点最小值与 \isacode{>=} 比较掩码 \\
-\isacode{vband \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} / \isacode{vbor \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{xxx} & \isacode{10011} / \isacode{10111} & \isacode{10} & 512-bit 全宽按位与 \isacode{s1 \& s2} / 按位或 \isacode{s1 |\allowbreak{} s2} \\
+\isacode{vband \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} / \isacode{vbor \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{000} & \isacode{10011} / \isacode{10111} & \isacode{10} & 512-bit 全宽按位与 \isacode{s1 \& s2} / 按位或 \isacode{s1 |\allowbreak{} s2} \\
 \isacode{vmax\_\allowbreak{}lt.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} & \isacode{10100(d)/\allowbreak{}10101(s)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = max(s1[i],\allowbreak{} s2[i])}；\isacode{cmp[i] = (s1[i] < s2[i])} \\
 \isacode{vmax\_\allowbreak{}lt.bf16 \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{cmp[2:0]} (\isacode{r16..23}) & \isacode{10110} & \isacode{01} & 32 通道 \isacode{bf16} 浮点最大值与 \isacode{<} 比较掩码 \\
 \isacode{vneg\_\allowbreak{}gtz\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\} \$d,\allowbreak{} \$cmp,\allowbreak{} \$s1} & \isacode{cmp[2:0]} (\isacode{s1}在\isacode{[5:2]}) & \isacode{11011} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & \isacode{d[i] = -s1[i]}；\isacode{cmp[i] = (SInt(s1[i]) > 0)} \\
-\isacode{vlt.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\}} / \isacode{vlt.bf16} & \isacode{cmp[2:0]} (\isacode{d=xxxx}) & \isacode{11000(d)/\allowbreak{}11001(s)/\allowbreak{}11010(bf)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & 纯小于比较：\isacode{cmp[i] = (s1[i] < s2[i])} \\
-\isacode{vge.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\}} / \isacode{vge.bf16} & \isacode{cmp[2:0]} (\isacode{d=xxxx}) & \isacode{11100(d)/\allowbreak{}11101(s)/\allowbreak{}11110(bf)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & 纯大于等于比较：\isacode{cmp[i] = (s1[i] >= s2[i])} \\
+\isacode{vlt.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\}} / \isacode{vlt.bf16} & \isacode{cmp[2:0]} (\isacode{d=0000}) & \isacode{11000(d)/\allowbreak{}11001(s)/\allowbreak{}11010(bf)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & 纯小于比较：\isacode{cmp[i] = (s1[i] < s2[i])} \\
+\isacode{vge.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32\}} / \isacode{vge.bf16} & \isacode{cmp[2:0]} (\isacode{d=0000}) & \isacode{11100(d)/\allowbreak{}11101(s)/\allowbreak{}11110(bf)} & \isacode{00/\allowbreak{}01/\allowbreak{}10} & 纯大于等于比较：\isacode{cmp[i] = (s1[i] >= s2[i])} \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -456,13 +456,13 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 {\sffamily 助记符家族} & {\sffamily 完整 22-bit 位串 \isacode{\{\allowbreak{}mv[21:0]\}}（\isacode{sz}: \isacode{00=8b,\allowbreak{} 01=16b,\allowbreak{} 10=32b,\allowbreak{} 11=64b}）} & {\sffamily 关键操作数与隐式寄存器} & {\sffamily 延迟} \\
 \midrule
 \endhead
-\isacode{vshuffle \$dst,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$mod} & \isacode{\{\allowbreak{}dst[4:0],\allowbreak{} 2'b00,\allowbreak{} mod[4:0],\allowbreak{} s1[3:0],\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & \isacode{\$dst \ensuremath{\in} x0..11} (\isacode{\{\allowbreak{}x,\allowbreak{}0\}}) 或 \isacode{bm0..7} (\isacode{\{\allowbreak{}hilo,\allowbreak{}k[2:0],\allowbreak{}1\}}); \isacode{\$mod \ensuremath{\in} eR} 取低 6 位（\isacode{0..47} 有效；XDNA1 实测保留码 \isacode{48..63} 返回 \isacode{dst[7:0]=s1[7:0],\allowbreak{} dst[511:8]=0}） & 2 拍 \\
+\isacode{vshuffle \$dst,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$mod} & \isacode{\{\allowbreak{}dst[4:0],\allowbreak{} 2'b00,\allowbreak{} mod[4:0],\allowbreak{} s1[3:0],\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & \isacode{\$dst \ensuremath{\in} x0..11} (\isacode{\{\allowbreak{}x,\allowbreak{}0\}}) 或 \isacode{bm0..7} (\isacode{\{\allowbreak{}hilo,\allowbreak{}k[2:0],\allowbreak{}1\}}); \isacode{\$mod \ensuremath{\in} eR} 取低 6 位（\isacode{0..47} 有效；\isacode{48..63} 保留，结果未定义。非规范性：8845HS 上实测为 \isacode{dst[7:0]=s1[7:0]}、其余字节为 0） & 2 拍 \\
 \isacode{vshift \$d,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$shift} & \isacode{\{\allowbreak{}d[3:0],\allowbreak{} 3'b010,\allowbreak{} shift[4:0],\allowbreak{} s1[3:0],\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & \isacode{\$shift \ensuremath{\in} eR}（按字节从 \isacode{\{\allowbreak{}s2,\allowbreak{} s1\}} 1024b 拼接窗口右移截取 64B） & 2 拍 \\
 \isacode{vshift.align \$d,\allowbreak{} \$s1,\allowbreak{} \$pre,\allowbreak{} \$s2,\allowbreak{} \$shift} & \isacode{\{\allowbreak{}d[3:0],\allowbreak{} pre[1:0],\allowbreak{} 1'b1,\allowbreak{} shift[4:0],\allowbreak{} s1[3:0],\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & \isacode{\$pre \ensuremath{\in} s0..s3} 取低 3 位：\isacode{1..4} 使低输入从字节 \isacode{4/\allowbreak{}8/\allowbreak{}16/\allowbreak{}32} 起始，\isacode{0/\allowbreak{}5/\allowbreak{}6/\allowbreak{}7} 同普通 \isacode{vshift} & 2 拍 \\
-\isacode{vbcst.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s0} & \isacode{\{\allowbreak{}dst[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'b0,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} 1'bx,\allowbreak{} 1'b0,\allowbreak{} 2'bxx,\allowbreak{} 4'b1111,\allowbreak{} 2'b01\}} & \isacode{8/\allowbreak{}16/\allowbreak{}32b}: \isacode{s0\_\allowbreak{}enc=r[4:0]}; \isacode{64b}: \isacode{s0\_\allowbreak{}enc=\{\allowbreak{}l[2:0],\allowbreak{}2'bxx\}} \ensuremath{\rightarrow} 广播填满 512b \isacode{\$dst} & 2 拍 \\
-\isacode{vbcstshfl.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s0,\allowbreak{} r29} & \isacode{\{\allowbreak{}dst[4:1],\allowbreak{} sz[1:0],\allowbreak{} 1'b0,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} dst[0],\allowbreak{} 1'b1,\allowbreak{} 2'bxx,\allowbreak{} 4'b1111,\allowbreak{} 2'b01\}} & 广播 \isacode{\$s0} 并按隐式 \isacode{r29} 指定的混洗模式一步重排写入 \isacode{x0..11}/\isacode{bm0..7} & 2 拍 \\
+\isacode{vbcst.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s0} & \isacode{\{\allowbreak{}dst[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'b0,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} 1'b0,\allowbreak{} 1'b0,\allowbreak{} 2'b00,\allowbreak{} 4'b1111,\allowbreak{} 2'b01\}} & \isacode{8/\allowbreak{}16/\allowbreak{}32b}: \isacode{s0\_\allowbreak{}enc=r[4:0]}; \isacode{64b}: \isacode{s0\_\allowbreak{}enc=\{\allowbreak{}l[2:0],\allowbreak{}2'bxx\}} \ensuremath{\rightarrow} 广播填满 512b \isacode{\$dst} & 2 拍 \\
+\isacode{vbcstshfl.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s0,\allowbreak{} r29} & \isacode{\{\allowbreak{}dst[4:1],\allowbreak{} sz[1:0],\allowbreak{} 1'b0,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} dst[0],\allowbreak{} 1'b1,\allowbreak{} 2'b00,\allowbreak{} 4'b1111,\allowbreak{} 2'b01\}} & 广播 \isacode{\$s0} 并按隐式 \isacode{r29} 指定的混洗模式一步重排写入 \isacode{x0..11}/\isacode{bm0..7} & 2 拍 \\
 \isacode{vextbcst.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$src,\allowbreak{} \$idx} & \isacode{\{\allowbreak{}dst[3:0],\allowbreak{} sz[1:0],\allowbreak{} is\_\allowbreak{}imm,\allowbreak{} idx[4:0],\allowbreak{} src[3:0],\allowbreak{} 4'b1110,\allowbreak{} 2'b01\}} & \isacode{is\_\allowbreak{}imm=0} 时 \isacode{idx} 为 \isacode{r0..31}；\isacode{is\_\allowbreak{}imm=1} 时 \isacode{idx} 为 \isacode{imm5 (0..31)} & 2 拍 \\
-\isacode{vinsert.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s1,\allowbreak{} r29,\allowbreak{} \$s0} & \isacode{\{\allowbreak{}dst[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'bx,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} s1[3:0],\allowbreak{} 4'b1100,\allowbreak{} 2'b01\}} & 复制 \isacode{\$s1} 并将隐式 \isacode{r29} 索引通道替换为标量 \isacode{\$s0} & 2 拍 \\
+\isacode{vinsert.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s1,\allowbreak{} r29,\allowbreak{} \$s0} & \isacode{\{\allowbreak{}dst[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'b0,\allowbreak{} s0\_\allowbreak{}enc[4:0],\allowbreak{} s1[3:0],\allowbreak{} 4'b1100,\allowbreak{} 2'b01\}} & 复制 \isacode{\$s1} 并将隐式 \isacode{r29} 索引通道替换为标量 \isacode{\$s0} & 2 拍 \\
 \isacode{vextract.\{\allowbreak{}d,\allowbreak{}s\}\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$dst,\allowbreak{} \$s1,\allowbreak{} \$idx} & \isacode{\{\allowbreak{}dst\_\allowbreak{}enc[6:0],\allowbreak{} sz[1:0],\allowbreak{} sign,\allowbreak{} idx2[1:0],\allowbreak{} s1[3:0],\allowbreak{} 4'b1101,\allowbreak{} 2'b01\}} & \isacode{\$idx \ensuremath{\in} r16..19} (\isacode{idx2=reg-16})；\isacode{8..32b} 写 \isacode{OP\_\allowbreak{}mMvSclDst}，\isacode{64b} 写 \isacode{l0..7} (\isacode{\{\allowbreak{}l,\allowbreak{}xxxx\}}) & 2 拍 \\
 \isacode{vpush.lo.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{\{\allowbreak{}d[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'bx,\allowbreak{} s1\_\allowbreak{}enc[4:0],\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} s2[3:0],\allowbreak{} 2'b11\}} & 向量 \isacode{\$s2} 整体向高通道左移 1 格，最低通道 \isacode{lane 0} 压入标量 \isacode{\$s1} & 2 拍 \\
 \isacode{vpush.hi.\{\allowbreak{}8,\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\} \$d,\allowbreak{} \$s1,\allowbreak{} \$s2} & \isacode{\{\allowbreak{}d[3:0],\allowbreak{} sz[1:0],\allowbreak{} 1'b1,\allowbreak{} s2\_\allowbreak{}enc[4:0],\allowbreak{} s1[3:0],\allowbreak{} 4'b1111,\allowbreak{} 2'b01\}} & 向量 \isacode{\$s1} 整体向低通道右移 1 格，最高通道 \isacode{lane N-1} 压入标量 \isacode{\$s2} & 2 拍 \\
@@ -530,7 +530,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
   \node[inner sep=0pt] at (25.00,3.00) {\isabitlabel{49.20mm}{\footnotesize\ttfamily src [4:0]}};
   \draw[line width=0.4pt] (50.00,0) rectangle (60.00,6.0);
   \node[anchor=south,inner sep=1pt] at (55.00,6.0) {\scriptsize 10};
-  \node[inner sep=0pt] at (55.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily x}};
+  \node[inner sep=0pt] at (55.00,3.00) {\isabitlabel{9.20mm}{\footnotesize\ttfamily 0}};
   \draw[line width=0.4pt] (60.00,0) rectangle (90.00,6.0);
   \draw[line width=0.3pt] (70.00,0) -- (70.00,0.8);
   \draw[line width=0.3pt] (80.00,0) -- (80.00,0.8);
@@ -664,7 +664,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
   \draw[line width=0.3pt] (30.48,0) -- (30.48,0.8);
   \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 20};
   \node[anchor=south east,inner sep=1pt] at (38.10,6.0) {\scriptsize 16};
-  \node[inner sep=0pt] at (19.05,3.00) {\isabitlabel{37.30mm}{\footnotesize\ttfamily dst5/\allowbreak{}\{\allowbreak{}x4,\allowbreak{}0\}}};
+  \node[inner sep=0pt] at (19.05,3.00) {\isabitlabel{37.30mm}{\footnotesize\ttfamily dst [4:0]}};
   \draw[line width=0.4pt] (38.10,0) rectangle (68.57,6.0);
   \draw[line width=0.3pt] (45.71,0) -- (45.71,0.8);
   \draw[line width=0.3pt] (53.33,0) -- (53.33,0.8);
@@ -698,8 +698,142 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
   \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
   \node[inner sep=0pt] at (152.38,3.00) {\isabitlabel{14.44mm}{\footnotesize\ttfamily 1 0}};
 \end{tikzpicture}\par\vspace{0.2em}
-{\small\itshape Slot: st (21-bit) | Format: VSRS (mv\_\allowbreak{}w\_\allowbreak{}srs / mv\_\allowbreak{}x\_\allowbreak{}srs) \& VCONV.BF16.FP32 \& VFLOOR}\par
+{\small\itshape Slot: st (21-bit) | Format: VSRS to 256-bit W (mv\_\allowbreak{}w\_\allowbreak{}srs, src = cm or bm)}\par
 \end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (30.48,6.0);
+  \draw[line width=0.3pt] (7.62,0) -- (7.62,0.8);
+  \draw[line width=0.3pt] (15.24,0) -- (15.24,0.8);
+  \draw[line width=0.3pt] (22.86,0) -- (22.86,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 20};
+  \node[anchor=south east,inner sep=1pt] at (30.48,6.0) {\scriptsize 17};
+  \node[inner sep=0pt] at (15.24,3.00) {\isabitlabel{29.68mm}{\footnotesize\ttfamily dst [3:0]}};
+  \draw[line width=0.4pt] (30.48,0) rectangle (68.57,6.0);
+  \draw[line width=0.3pt] (38.10,0) -- (38.10,0.8);
+  \draw[line width=0.3pt] (45.71,0) -- (45.71,0.8);
+  \draw[line width=0.3pt] (53.33,0) -- (53.33,0.8);
+  \draw[line width=0.3pt] (60.95,0) -- (60.95,0.8);
+  \node[anchor=south west,inner sep=1pt] at (30.48,6.0) {\scriptsize 16};
+  \node[anchor=south east,inner sep=1pt] at (68.57,6.0) {\scriptsize 12};
+  \node[inner sep=0pt] at (49.52,3.00) {\isabitlabel{37.30mm}{\footnotesize\ttfamily 01111}};
+  \draw[line width=0.4pt] (68.57,0) rectangle (83.81,6.0);
+  \draw[line width=0.3pt] (76.19,0) -- (76.19,0.8);
+  \node[anchor=south west,inner sep=1pt] at (68.57,6.0) {\scriptsize 11};
+  \node[anchor=south east,inner sep=1pt] at (83.81,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (76.19,3.00) {\isabitlabel{14.44mm}{\scriptsize\ttfamily shft[1:0]}};
+  \draw[line width=0.4pt] (83.81,0) rectangle (91.43,6.0);
+  \node[anchor=south,inner sep=1pt] at (87.62,6.0) {\scriptsize 9};
+  \node[inner sep=0pt] at (87.62,3.00) {\isabitlabel{6.82mm}{\footnotesize\ttfamily md}};
+  \draw[line width=0.4pt] (91.43,0) rectangle (99.05,6.0);
+  \node[anchor=south,inner sep=1pt] at (95.24,6.0) {\scriptsize 8};
+  \node[inner sep=0pt] at (95.24,3.00) {\isabitlabel{6.82mm}{\scriptsize\ttfamily sgn}};
+  \draw[line width=0.4pt] (99.05,0) rectangle (129.52,6.0);
+  \draw[line width=0.3pt] (106.67,0) -- (106.67,0.8);
+  \draw[line width=0.3pt] (114.29,0) -- (114.29,0.8);
+  \draw[line width=0.3pt] (121.90,0) -- (121.90,0.8);
+  \node[anchor=south west,inner sep=1pt] at (99.05,6.0) {\scriptsize 7};
+  \node[anchor=south east,inner sep=1pt] at (129.52,6.0) {\scriptsize 4};
+  \node[inner sep=0pt] at (114.29,3.00) {\isabitlabel{29.68mm}{\footnotesize\ttfamily src [3:0]}};
+  \draw[line width=0.4pt] (129.52,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (137.14,0) -- (137.14,0.8);
+  \draw[line width=0.3pt] (144.76,0) -- (144.76,0.8);
+  \draw[line width=0.3pt] (152.38,0) -- (152.38,0.8);
+  \node[anchor=south west,inner sep=1pt] at (129.52,6.0) {\scriptsize 3};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (144.76,3.00) {\isabitlabel{29.68mm}{\footnotesize\ttfamily 0010}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: st (21-bit) | Format: VSRS to 512-bit X (mv\_\allowbreak{}x\_\allowbreak{}srs, src = cm)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (38.10,6.0);
+  \draw[line width=0.3pt] (7.62,0) -- (7.62,0.8);
+  \draw[line width=0.3pt] (15.24,0) -- (15.24,0.8);
+  \draw[line width=0.3pt] (22.86,0) -- (22.86,0.8);
+  \draw[line width=0.3pt] (30.48,0) -- (30.48,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 20};
+  \node[anchor=south east,inner sep=1pt] at (38.10,6.0) {\scriptsize 16};
+  \node[inner sep=0pt] at (19.05,3.00) {\isabitlabel{37.30mm}{\footnotesize\ttfamily dst [4:0]}};
+  \draw[line width=0.4pt] (38.10,0) rectangle (99.05,6.0);
+  \draw[line width=0.3pt] (45.71,0) -- (45.71,0.8);
+  \draw[line width=0.3pt] (53.33,0) -- (53.33,0.8);
+  \draw[line width=0.3pt] (60.95,0) -- (60.95,0.8);
+  \draw[line width=0.3pt] (68.57,0) -- (68.57,0.8);
+  \draw[line width=0.3pt] (76.19,0) -- (76.19,0.8);
+  \draw[line width=0.3pt] (83.81,0) -- (83.81,0.8);
+  \draw[line width=0.3pt] (91.43,0) -- (91.43,0.8);
+  \node[anchor=south west,inner sep=1pt] at (38.10,6.0) {\scriptsize 15};
+  \node[anchor=south east,inner sep=1pt] at (99.05,6.0) {\scriptsize 8};
+  \node[inner sep=0pt] at (68.57,3.00) {\isabitlabel{60.15mm}{\footnotesize\ttfamily 00000000}};
+  \draw[line width=0.4pt] (99.05,0) rectangle (137.14,6.0);
+  \draw[line width=0.3pt] (106.67,0) -- (106.67,0.8);
+  \draw[line width=0.3pt] (114.29,0) -- (114.29,0.8);
+  \draw[line width=0.3pt] (121.90,0) -- (121.90,0.8);
+  \draw[line width=0.3pt] (129.52,0) -- (129.52,0.8);
+  \node[anchor=south west,inner sep=1pt] at (99.05,6.0) {\scriptsize 7};
+  \node[anchor=south east,inner sep=1pt] at (137.14,6.0) {\scriptsize 3};
+  \node[inner sep=0pt] at (118.10,3.00) {\isabitlabel{37.30mm}{\footnotesize\ttfamily src [4:0]}};
+  \draw[line width=0.4pt] (137.14,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (144.76,0) -- (144.76,0.8);
+  \draw[line width=0.3pt] (152.38,0) -- (152.38,0.8);
+  \node[anchor=south west,inner sep=1pt] at (137.14,6.0) {\scriptsize 2};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (148.57,3.00) {\isabitlabel{22.06mm}{\footnotesize\ttfamily 111}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: st (21-bit) | Format: VCONV.BF16.FP32 (bm -> w)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
+\begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
+  \draw[line width=0.4pt] (0.00,0) rectangle (30.48,6.0);
+  \draw[line width=0.3pt] (7.62,0) -- (7.62,0.8);
+  \draw[line width=0.3pt] (15.24,0) -- (15.24,0.8);
+  \draw[line width=0.3pt] (22.86,0) -- (22.86,0.8);
+  \node[anchor=south west,inner sep=1pt] at (0.00,6.0) {\scriptsize 20};
+  \node[anchor=south east,inner sep=1pt] at (30.48,6.0) {\scriptsize 17};
+  \node[inner sep=0pt] at (15.24,3.00) {\isabitlabel{29.68mm}{\footnotesize\ttfamily dst [3:0]}};
+  \draw[line width=0.4pt] (30.48,0) rectangle (38.10,6.0);
+  \node[anchor=south,inner sep=1pt] at (34.29,6.0) {\scriptsize 16};
+  \node[inner sep=0pt] at (34.29,3.00) {\isabitlabel{6.82mm}{\scriptsize\ttfamily is\_\allowbreak{}am}};
+  \draw[line width=0.4pt] (38.10,0) rectangle (68.57,6.0);
+  \draw[line width=0.3pt] (45.71,0) -- (45.71,0.8);
+  \draw[line width=0.3pt] (53.33,0) -- (53.33,0.8);
+  \draw[line width=0.3pt] (60.95,0) -- (60.95,0.8);
+  \node[anchor=south west,inner sep=1pt] at (38.10,6.0) {\scriptsize 15};
+  \node[anchor=south east,inner sep=1pt] at (68.57,6.0) {\scriptsize 12};
+  \node[inner sep=0pt] at (53.33,3.00) {\isabitlabel{29.68mm}{\footnotesize\ttfamily 0000}};
+  \draw[line width=0.4pt] (68.57,0) rectangle (83.81,6.0);
+  \draw[line width=0.3pt] (76.19,0) -- (76.19,0.8);
+  \node[anchor=south west,inner sep=1pt] at (68.57,6.0) {\scriptsize 11};
+  \node[anchor=south east,inner sep=1pt] at (83.81,6.0) {\scriptsize 10};
+  \node[inner sep=0pt] at (76.19,3.00) {\isabitlabel{14.44mm}{\scriptsize\ttfamily shft[1:0]}};
+  \draw[line width=0.4pt] (83.81,0) rectangle (99.05,6.0);
+  \draw[line width=0.3pt] (91.43,0) -- (91.43,0.8);
+  \node[anchor=south west,inner sep=1pt] at (83.81,6.0) {\scriptsize 9};
+  \node[anchor=south east,inner sep=1pt] at (99.05,6.0) {\scriptsize 8};
+  \node[inner sep=0pt] at (91.43,3.00) {\isabitlabel{14.44mm}{\footnotesize\ttfamily 0 0}};
+  \draw[line width=0.4pt] (99.05,0) rectangle (144.76,6.0);
+  \draw[line width=0.3pt] (106.67,0) -- (106.67,0.8);
+  \draw[line width=0.3pt] (114.29,0) -- (114.29,0.8);
+  \draw[line width=0.3pt] (121.90,0) -- (121.90,0.8);
+  \draw[line width=0.3pt] (129.52,0) -- (129.52,0.8);
+  \draw[line width=0.3pt] (137.14,0) -- (137.14,0.8);
+  \node[anchor=south west,inner sep=1pt] at (99.05,6.0) {\scriptsize 7};
+  \node[anchor=south east,inner sep=1pt] at (144.76,6.0) {\scriptsize 2};
+  \node[inner sep=0pt] at (121.90,3.00) {\isabitlabel{44.91mm}{\footnotesize\ttfamily \{\allowbreak{}am6\} /\allowbreak{} \{\allowbreak{}w5,\allowbreak{}x\}}};
+  \draw[line width=0.4pt] (144.76,0) rectangle (160.00,6.0);
+  \draw[line width=0.3pt] (152.38,0) -- (152.38,0.8);
+  \node[anchor=south west,inner sep=1pt] at (144.76,6.0) {\scriptsize 1};
+  \node[anchor=south east,inner sep=1pt] at (160.00,6.0) {\scriptsize 0};
+  \node[inner sep=0pt] at (152.38,3.00) {\isabitlabel{14.44mm}{\footnotesize\ttfamily 0 1}};
+\end{tikzpicture}\par\vspace{0.2em}
+{\small\itshape Slot: st (21-bit) | Format: VFLOOR.S32.BF16 (am or w -> x)}\par
+\end{minipage}\par\vspace{0.4em}
+
+\isacode{VFLOOR} 的源为 \isacode{w} 时只用 \isacode{[7:3]}，\isacode{[2]} 是真正的无关位（工具链写 \isacode{0}）。
 
 \par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
 \begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
@@ -754,12 +888,12 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 \subsection{寄存器级量化与类型转换指令全表}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{31.3mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{29.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{32.8mm}@{}}
 \toprule
 {\sffamily 助记符家族} & {\sffamily 所属槽} & {\sffamily 编码区分位} & {\sffamily 目的 \ensuremath{\leftarrow} 源寄存器} & {\sffamily 控制/状态寄存器} & {\sffamily 延迟} & {\sffamily 架构行为与特殊时序说明} \\
 \midrule
 \endhead
-\isacode{vunpack.\{\allowbreak{}d8.d4,\allowbreak{} s8.s4,\allowbreak{} d16.d8,\allowbreak{} s16.s8\} \$x,\allowbreak{} \$w} & \isacode{ldb} & \isacode{sgn=0(d)/\allowbreak{}1(s),\allowbreak{} sz=0/\allowbreak{}1} & \isacode{x0..11 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crUnpackSign} & 7 拍 & \isacode{E7} 读 \isacode{\$w} 并当拍输出 \isacode{\$x}（复用 \isacode{ldb} 尾段解包器） \\
+\isacode{vunpack.\{\allowbreak{}d8.d4,\allowbreak{} s8.s4,\allowbreak{} d16.d8,\allowbreak{} s16.s8\} \$x,\allowbreak{} \$w} & \isacode{ldb} & \isacode{sgn=0(d)/\allowbreak{}1(s),\allowbreak{} sz=0/\allowbreak{}1} & \isacode{x0..11 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crUnpackSign} & 7 拍 & \isacode{\$w} 在 \isacode{E7} 读取，\isacode{\$x} 在 \isacode{E7} 写回（对 \isacode{E1} 读者 RAW 距离为 7，见 §3.4.1） \\
 \isacode{vpack.\{\allowbreak{}d4.d8,\allowbreak{} s4.s8,\allowbreak{} d8.d16,\allowbreak{} s8.s16\} \$w,\allowbreak{} \$x} & \isacode{st} & \isacode{sgn=0(d)/\allowbreak{}1(s),\allowbreak{} sz=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} x0..11} & \isacode{crSat,\allowbreak{} crPackSign} & 2 拍 & 将 512b 窄化饱和打包为 256b \\
 \isacode{vups.s32.\{\allowbreak{}d8,\allowbreak{}s8\} \$cm,\allowbreak{} \$w,\allowbreak{} \$s} & \isacode{mv} & \isacode{[12:11]=11,\allowbreak{} md=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{cm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crSat,\allowbreak{} crUPSSign}, \isacode{srUPS\_\allowbreak{}of} & 3 拍 & 32×\isacode{8b} 左移 \isacode{s} 位升精度至 \isacode{v32acc32} \\
 \isacode{vups.s64.\{\allowbreak{}d16,\allowbreak{}s16\} \$cm,\allowbreak{} \$w,\allowbreak{} \$s} & \isacode{mv} & \isacode{[12:11]=11,\allowbreak{} md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{cm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & \isacode{crSat,\allowbreak{} crUPSSign}, \isacode{srUPS\_\allowbreak{}of} & 3 拍 & 16×\isacode{16b} 左移 \isacode{s} 位升精度至 \isacode{v16acc64} \\
@@ -775,8 +909,8 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 \isacode{vsrs.\{\allowbreak{}d32,\allowbreak{}s32\}.s64 \$x,\allowbreak{} \$cm,\allowbreak{} \$s} & \isacode{st} & \isacode{mv\_\allowbreak{}x\_\allowbreak{}srs: md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{x0..11 \ensuremath{\leftarrow} cm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{v16acc64} 量化至 512b \isacode{x} (\isacode{16×i32/\allowbreak{}u32}, 低 4 位为 \isacode{0010}) \\
 \isacode{vsrsm.\{\allowbreak{}d16.s32,\allowbreak{} s16.s32,\allowbreak{} d32.s64,\allowbreak{} s32.s64\}} & \isacode{mv} & \isacode{mv\_\allowbreak{}w\_\allowbreak{}srs1: md=0/\allowbreak{}1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{st} 槽被 \isacode{vst} 占用时，由 \isacode{mv} 槽执行 \isacode{bm\ensuremath{\rightarrow}w} SRS \\
 \isacode{vconv.fp32.bf16 \$bm,\allowbreak{} \$w} & \isacode{mv} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 6'b0,\allowbreak{} src5,\allowbreak{} 4'b1111,\allowbreak{} 2'b10\}} & \isacode{bm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & — & 2 拍 & 16×\isacode{bf16} 左移 16 位转 16×\isacode{fp32} \\
-\isacode{vconv.bf16.fp32 \$w,\allowbreak{} \$bm} & \isacode{st} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 5'bx,\allowbreak{} 3'b000,\allowbreak{} src5,\allowbreak{} 3'b111\}} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crF2FMask}, \isacode{srF2FFlags} & 2 拍 & 16×\isacode{fp32} 舍入转 16×\isacode{bf16}（常用于 Softmax/FlashAttention） \\
-\isacode{vfloor.s32.bf16 \$x,\allowbreak{} \$src,\allowbreak{} \$s} & \isacode{st} & \isacode{\{\allowbreak{}dst4,\allowbreak{} is\_\allowbreak{}am,\allowbreak{} 4'bx,\allowbreak{} shft2,\allowbreak{} 2'b0,\allowbreak{} src6,\allowbreak{} 2'b01\}} & \isacode{x0..11 \ensuremath{\leftarrow} am} 或 \isacode{w} & \isacode{crF2IMask}, \isacode{srF2IFlags} & 2 拍 & 16×\isacode{bf16} 按 \isacode{\$s} 定点缩放后向下取整为 16×\isacode{int32} \\
+\isacode{vconv.bf16.fp32 \$w,\allowbreak{} \$bm} & \isacode{st} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 8'b00000000,\allowbreak{} src5,\allowbreak{} 3'b111\}} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crF2FMask}, \isacode{srF2FFlags} & 2 拍 & 16×\isacode{fp32} 舍入转 16×\isacode{bf16} \\
+\isacode{vfloor.s32.bf16 \$x,\allowbreak{} \$src,\allowbreak{} \$s} & \isacode{st} & \isacode{\{\allowbreak{}dst4,\allowbreak{} is\_\allowbreak{}am,\allowbreak{} 4'b0000,\allowbreak{} shft2,\allowbreak{} 2'b00,\allowbreak{} src6,\allowbreak{} 2'b01\}} & \isacode{x0..11 \ensuremath{\leftarrow} am} 或 \isacode{w} & \isacode{crF2IMask}, \isacode{srF2IFlags} & 2 拍 & 16×\isacode{bf16} 按 \isacode{\$s} 定点缩放后向下取整为 16×\isacode{int32} \\
 \bottomrule
 \end{longtable}
 \endgroup

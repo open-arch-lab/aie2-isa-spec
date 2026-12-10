@@ -1,7 +1,7 @@
 % Auto-generated from 02_vliw_encoding_and_pipeline.md by build_spec.py — DO NOT EDIT BY HAND
 \chapter{指令包编码与流水线}\label{ch:02_vliw_encoding_and_pipeline}
 
-AIE2 指令编码分两层：外层是 16-bit 对齐、8 档长度（16b～128b）、由包最低位前缀区分的 78 种复合包模板（Composite Formats）；内层是 7 类定宽指令槽（\isacode{ldb} 16b、\isacode{lda} 21b、\isacode{st} 21b、\isacode{alu} 20b、\isacode{mv} 22b、\isacode{vec} 26b、合并槽 \isacode{lng} 42b）。满载的 128-bit 包可同时驱动 6 个功能单元，只用 2 个格式位（编码效率 98.4\%）；稀疏的标量代码可用 16-bit 或 32-bit 短包，避免定长 VLIW 的 \isacode{NOP} 膨胀。
+AIE2 指令编码分两层：外层是 16-bit 对齐、8 档长度（16b～128b）、由包最低位前缀区分的 78 种复合包模板（Composite Formats）；内层是 7 类定宽指令槽（\isacode{ldb} 16b、\isacode{lda} 21b、\isacode{st} 21b、\isacode{alu} 20b、\isacode{mv} 22b、\isacode{vec} 26b、合并槽 \isacode{lng} 42b）。满载的 128-bit 包同时携带 6 个槽的指令，只用 2 个格式位；稀疏的标量代码可用 16-bit 或 32-bit 短包，避免定长 VLIW 的 \isacode{NOP} 膨胀。
 
 \begin{figure}[htbp]
   \centering
@@ -122,20 +122,20 @@ AIE2 指令编码分两层：外层是 16-bit 对齐、8 档长度（16b～128b�
 
 \section{发射槽}
 
-AIE2 硬件解码器定义了 7 个实指令槽与 1 个仅用于包长消歧的虚拟空槽（\isacode{nop}），其精确位宽、单独成包最小字节数及功能边界对比如下：
+AIE2 定义了 7 个指令槽和 1 个只出现在 16-bit 空包与 \isacode{I64\_\allowbreak{}NOP\_\allowbreak{}LNG} 中的 1-bit \isacode{nop} 槽。各槽的位宽、单独成包的最小长度和典型指令如下（“工具链槽名”是 llvm-aie 中的命名，便于对照源码）：
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{13.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{76.9mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{81.3mm}@{}}
 \toprule
-{\sffamily 槽位标识符} & {\sffamily 槽净位宽} & {\sffamily 独立最小包长} & {\sffamily 硬件译码命名空间} & {\sffamily 核心执掌单元与典型指令} \\
+{\sffamily 槽位标识符} & {\sffamily 槽净位宽} & {\sffamily 独立最小包长} & {\sffamily 工具链槽名} & {\sffamily 主要功能与典型指令} \\
 \midrule
 \endhead
-\isacode{ldb} & \isacode{16-bit} & 32-bit (4B) & \isacode{Ldb} & Load Unit B + AGU-B：\isacode{vldb}, \isacode{vldb.128}, \isacode{vldb.unpack}, \isacode{vldb.4x}, \isacode{vldb.sparse/\allowbreak{}compr}, \isacode{vunpack}, \isacode{paddb}, \isacode{nopb} \\
-\isacode{lda} & \isacode{21-bit} & 32-bit (4B) & \isacode{Lda} & Load Unit A + AGU-A + UPS：\isacode{lda*}, \isacode{vlda*}, \isacode{vlda.ups}, \isacode{vlda.conv}, 子字存储 \isacode{st.s8/\allowbreak{}s16}, \isacode{mova}, \isacode{padda}, \isacode{SCD}, \isacode{SS}, \isacode{nopa} \\
-\isacode{st} & \isacode{21-bit} & 32-bit (4B) & \isacode{St} & Store Unit + AGU-S + SRS：\isacode{st*}, \isacode{vst*}, \isacode{vst.srs}, \isacode{vsrs}, \isacode{vst.pack}, \isacode{vpack}, \isacode{vconv.bf16}, \isacode{vfloor}, \isacode{padds}, \isacode{MCD}, \isacode{MS}, \isacode{nops} \\
-\isacode{alu} & \isacode{20-bit} & 32-bit (4B) & \isacode{Alu} & 32b 标量 ALU + 锁控制：标量算术逻辑/移位/乘除步进、\isacode{movx}、\isacode{acq}/\isacode{rel}、间接跳转 \isacode{j/\allowbreak{}jl/\allowbreak{}jnzd}、\isacode{ret lr}、\isacode{event}、\isacode{done}、\isacode{nopx} \\
-\isacode{mv} & \isacode{22-bit} & 32-bit (4B) & \isacode{Mv} & 1D 向量引擎 + 跨堆搬运：\isacode{vadd/\allowbreak{}vsub/\allowbreak{}vcmp/\allowbreak{}vsel}, \isacode{vshuffle}, \isacode{vshift}, \isacode{vbcst/\allowbreak{}vinsert/\allowbreak{}vextract}, \isacode{vmov}, \isacode{vups}, \isacode{vsrsm}, \isacode{mov}, \isacode{add.nc}, \isacode{nopm} \\
-\isacode{vec} & \isacode{26-bit} & 32-bit (4B) & \isacode{Vec} & 2D 矩阵张量引擎 + 累加器 ALU：\isacode{vmac[.f]}, \isacode{vmul[.f]}, \isacode{vaddmac[.f]}, \isacode{vmsc[.f]}, \isacode{vadd/\allowbreak{}vsub[.f]}, \isacode{vneg[.f]}, \isacode{vclr}, \isacode{vmov.d}, \isacode{nopv} \\
+\isacode{ldb} & \isacode{16-bit} & 32-bit (4B) & \isacode{Ldb} & 加载 B（AGU-B）：\isacode{vldb}, \isacode{vldb.128}, \isacode{vldb.unpack}, \isacode{vldb.4x}, \isacode{vldb.sparse/\allowbreak{}compr}, \isacode{vunpack}, \isacode{paddb}, \isacode{nopb} \\
+\isacode{lda} & \isacode{21-bit} & 32-bit (4B) & \isacode{Lda} & 加载 A（AGU-A），含在线 UPS：\isacode{lda*}, \isacode{vlda*}, \isacode{vlda.ups}, \isacode{vlda.conv}, 子字存储 \isacode{st.s8/\allowbreak{}s16}, \isacode{mova}, \isacode{padda}, \isacode{SCD}, \isacode{SS}, \isacode{nopa} \\
+\isacode{st} & \isacode{21-bit} & 32-bit (4B) & \isacode{St} & 存储（AGU-S），含在线 SRS：\isacode{st*}, \isacode{vst*}, \isacode{vst.srs}, \isacode{vsrs}, \isacode{vst.pack}, \isacode{vpack}, \isacode{vconv.bf16}, \isacode{vfloor}, \isacode{padds}, \isacode{MCD}, \isacode{MS}, \isacode{nops} \\
+\isacode{alu} & \isacode{20-bit} & 32-bit (4B) & \isacode{Alu} & 32b 标量运算与锁：标量算术逻辑/移位/乘除步进、\isacode{movx}、\isacode{acq}/\isacode{rel}、间接跳转 \isacode{j/\allowbreak{}jl/\allowbreak{}jnzd}、\isacode{ret lr}、\isacode{event}、\isacode{done}、\isacode{nopx} \\
+\isacode{mv} & \isacode{22-bit} & 32-bit (4B) & \isacode{Mv} & 1D 向量运算与跨寄存器堆搬运：\isacode{vadd/\allowbreak{}vsub/\allowbreak{}vcmp/\allowbreak{}vsel}, \isacode{vshuffle}, \isacode{vshift}, \isacode{vbcst/\allowbreak{}vinsert/\allowbreak{}vextract}, \isacode{vmov}, \isacode{vups}, \isacode{vsrsm}, \isacode{mov}, \isacode{add.nc}, \isacode{nopm} \\
+\isacode{vec} & \isacode{26-bit} & 32-bit (4B) & \isacode{Vec} & 2D 矩阵乘累加与累加器运算：\isacode{vmac[.f]}, \isacode{vmul[.f]}, \isacode{vaddmac[.f]}, \isacode{vmsc[.f]}, \isacode{vadd/\allowbreak{}vsub[.f]}, \isacode{vneg[.f]}, \isacode{vclr}, \isacode{vmov.d}, \isacode{nopv} \\
 \isacode{lng} & \isacode{42-bit} & 48-bit (6B) & \isacode{Lng} & 占用 \isacode{alu + mv} 两槽：\isacode{movxm}（32-bit 立即数）、\isacode{j} / \isacode{jl} / \isacode{jz} / \isacode{jnz}（20-bit 绝对地址）、\isacode{nopxm} \\
 \isacode{nop} & \isacode{1-bit} & 16-bit (2B) & \isacode{Nop} & 16-bit 独立空包 \isacode{nop}，或与 \isacode{lng} 组合为 64-bit 对齐包 \isacode{I64\_\allowbreak{}NOP\_\allowbreak{}LNG} \\
 \bottomrule
@@ -150,24 +150,24 @@ AIE2 硬件解码器定义了 7 个实指令槽与 1 个仅用于包长消歧的
 
 \section{指令包长度与字节序}
 
-\subsection{无前缀歧义包长判别树（LSB Prefix Tree）}
+\subsection{包长前缀编码（LSB Prefix Tree）}
 
-在程序存储器（\isacode{.text} 段）中，所有指令包按 小端序（Little-Endian）16-bit 半字流连续紧致存放（包首字节 \isacode{Byte[0]} 的 \isacode{bit[3:0]} 即整个指令包的最低 4 位 \isacode{Inst[3:0]}）。取指对齐器只需检查 \isacode{Byte[0]} 的最低 1～4 位，就能在单拍内零歧义确定当前 VLIW 包的总字节长度：
+在程序存储器（\isacode{.text} 段）中，所有指令包按 小端序（Little-Endian）16-bit 半字流连续紧致存放（包首字节 \isacode{Byte[0]} 的 \isacode{bit[3:0]} 即整个指令包的最低 4 位 \isacode{Inst[3:0]}）。包长由 \isacode{Inst[3:0]}（即 \isacode{Byte[0]} 的最低 1～4 位）唯一确定：
 
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{26.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{43.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{10.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{50.4mm}@{}}
 \toprule
-{\sffamily 指令包位宽（字节数）} & {\sffamily 最低位判别前缀 \isacode{Inst[lsb]}} & {\sffamily 有效载荷位宽} & {\sffamily 模板数量} & {\sffamily 编码空间占比与设计考量} \\
+{\sffamily 指令包位宽（字节数）} & {\sffamily 最低位判别前缀 \isacode{Inst[lsb]}} & {\sffamily 有效载荷位宽} & {\sffamily 模板数量} & {\sffamily 编码空间占比与用途} \\
 \midrule
 \endhead
 128-bit (16 B) & \isacode{...0} (\isacode{1-bit}: \isacode{Inst[0] = 0}) & 127-bit & 2 种 & 占 50\% 顶层编码空间，6 槽全并发包只需 1 位长度标志 \\
 48-bit (6 B) & \isacode{...101} (\isacode{3-bit}: \isacode{Inst[2:0] = 3'b101}) & 45-bit & 9 种 & 占 12.5\% 编码空间，承载紧凑双槽包及单条 \isacode{lng} 指令 \\
 16-bit (2 B) & \isacode{...0001} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b0001}) & 12-bit & 1 种 & 占 6.25\% 空间，专用于最短 2 字节 \isacode{I16\_\allowbreak{}NOP}（\isacode{0x0001}） \\
 32-bit (4 B) & \isacode{...1001} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b1001}) & 28-bit & 6 种 & 占 6.25\% 空间，承载 6 类单槽独立指令包 \\
-64-bit (8 B) & \isacode{...0011} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b0011}) & 60-bit & 11 种 & 占 6.25\% 空间，承载高频双槽（如 \isacode{mv+vec}）与三槽访存包 \\
+64-bit (8 B) & \isacode{...0011} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b0011}) & 60-bit & 11 种 & 占 6.25\% 空间，承载双槽（如 \isacode{mv+vec}）与三槽访存包 \\
 80-bit (10 B) & \isacode{...1011} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b1011}) & 76-bit & 21 种 & 占 6.25\% 空间，承载三槽计算访存并发包（如 \isacode{lda+ldb+vec}） \\
-96-bit (12 B) & \isacode{...0111} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b0111}) & 92-bit & 20 种 & 占 6.25\% 空间，承载四槽主力内循环包 \\
-112-bit (14 B) & \isacode{...1111} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b1111}) & 108-bit & 8 种 & 占 6.25\% 空间，承载五槽高密并发包 \\
+96-bit (12 B) & \isacode{...0111} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b0111}) & 92-bit & 20 种 & 占 6.25\% 空间，承载四槽包 \\
+112-bit (14 B) & \isacode{...1111} (\isacode{4-bit}: \isacode{Inst[3:0] = 4'b1111}) & 108-bit & 8 种 & 占 6.25\% 空间，承载五槽包 \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -178,7 +178,7 @@ AIE2 硬件解码器定义了 7 个实指令槽与 1 个仅用于包长消歧的
 
 \section{指令包模板}
 
-以下完整给出全部 78 种合法 VLIW 复合包格式（\isacode{9 + 20 + 21 + 28 = 78}）的逐比特拼接结构（高位在左、低位 \isacode{bit 0} 在右，其中 \isacode{x} 表示无关填充位，编码时置 \isacode{0}）。
+以下完整给出全部 78 种合法 VLIW 复合包格式（\isacode{9 + 20 + 21 + 28 = 78}）的逐比特拼接结构（高位在左、低位 \isacode{bit 0} 在右；模板中的常量 \isacode{0} 填充位由工具链固定写 \isacode{0}，软件必须照写）。
 
 \subsection{16-bit、32-bit 与 128-bit 极简/满配模板（共 9 种）}
 
@@ -202,7 +202,7 @@ AIE2 硬件解码器定义了 7 个实指令槽与 1 个仅用于包长消歧的
   \draw[line width=0.3pt] (110.00,0) -- (110.00,0.8);
   \node[anchor=south west,inner sep=1pt] at (10.00,6.0) {\scriptsize 14};
   \node[anchor=south east,inner sep=1pt] at (120.00,6.0) {\scriptsize 4};
-  \node[inner sep=0pt] at (65.00,3.00) {\isabitlabel{109.20mm}{\footnotesize\ttfamily xxxxxxxxxxx}};
+  \node[inner sep=0pt] at (65.00,3.00) {\isabitlabel{109.20mm}{\footnotesize\ttfamily 00000000000}};
   \draw[line width=0.4pt] (120.00,0) rectangle (160.00,6.0);
   \draw[line width=0.3pt] (130.00,0) -- (130.00,0.8);
   \draw[line width=0.3pt] (140.00,0) -- (140.00,0.8);
@@ -549,58 +549,94 @@ AIE2 硬件解码器定义了 7 个实指令槽与 1 个仅用于包长消歧的
 
 \par\medskip
 
-\section{流水线时序与资源冲突}
+\section{流水线时序与发射约束}
 
-AIE2 执行管线横跨 \isacode{E1}（译码后第一执行拍）至 \isacode{E11}（最深子字读改写提交拍）。由于没有硬件数据相关停顿互锁，编译器和汇编程序员必须严格遵守下表的可见延迟（Latency）与物理写端口冲突规则。
+AIE2 执行管线从 \isacode{E1}（译码后第一执行拍）延伸到 \isacode{E11}（子字存储的写回拍）。硬件不检测数据相关，也不因寄存器相关而停顿，软件必须遵守本节的可见延迟与发射约束。
 
-\subsection{读写流水级、写回拍与最小 RAW 发射间隔总表}
+本节数据的来源与效力：
 
-调度时须区分指令的目的写回阶段 $E_{\text{wb}}$ 与生产者—消费者最小发射间隔 $\Delta t_{\min}$：若生产者在第 $t$ 周期发射并在阶段 $E_{\text{wb}}$ 写回寄存器，消费者在自身阶段 $E_{\text{read}}$ 读取同一寄存器（旁路可节省 $B \in \{0, 1\}$ 拍），则消费者最早可在第 $t + \Delta t_{\min}$ 周期发射：
+\begin{enumerate}
+  \item 除标注“实测”的条目外，拍数都来自 llvm-aie \isacode{AIE2Schedule.td} 调度模型（itinerary 中的 \isacode{OperandCycles}、\isacode{Bypass} 与资源占用），尚未逐项在硬件上测量（待实测，见探针 P-07）。
+  \item 违反本节约束的程序行为未定义（UNPREDICTABLE）。公开资料没有说明此时硬件会停顿、写回错误结果还是由汇编器拒绝。
+  \item 工具链调度器生成的代码满足这些约束；手写汇编由程序员负责。
+\end{enumerate}
+
+\subsection{读写流水级与最小 RAW 发射间隔}
+
+记生产者在第 $t$ 拍发射、在 $E_{\text{wb}}$ 级写回目的寄存器，消费者在 $E_{\text{read}}$ 级读取同一寄存器。消费者最早可在第 $t + \Delta t_{\min}$ 拍发射：
 
 \[\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)\]
 
-当消费者在 \isacode{E1} 读取且无旁路（$E_{\text{read}} = 1, B = 0$）时，$\Delta t_{\min} = E_{\text{wb}}$；当消费者在更晚流水级读取（如 \isacode{vmac} 在 \isacode{E3} 读取累加器）时，发射间隔按上式相应缩短：
+其中 $B = 1$ 当且仅当生产者的该结果与消费者的该操作数属于同一条旁路（下表“旁路”列，\isacode{mv} 槽向量旁路或 \isacode{vec} 槽累加器旁路），否则 $B = 0$。消费者在 \isacode{E1} 读取且无旁路时 $\Delta t_{\min} = E_{\text{wb}}$；消费者在更晚的级读取（如 \isacode{vmac} 在 \isacode{E3} 读累加器）时间隔相应缩短。
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{20.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{10.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.6mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{37.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{12.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{37.1mm}@{}}
 \toprule
-{\sffamily 指令分类} & {\sffamily 典型指令族} & {\sffamily 源读取阶段 $E_{\text{read}}$} & {\sffamily 目的写回阶段 $E_{\text{wb}}$} & {\sffamily SRAM 阶段} & {\sffamily 关键最小发射间隔 $\Delta t_{\min}$ 与调度规则} \\
+{\sffamily 指令分类} & {\sffamily 典型指令族} & {\sffamily 源读取级 $E_{\text{read}}$} & {\sffamily 目的写回级 $E_{\text{wb}}$} & {\sffamily 访存级（工具链模型）} & {\sffamily 最小发射间隔与说明} \\
 \midrule
 \endhead
-标量单拍运算/移动 & \isacode{add/\allowbreak{}sub/\allowbreak{}and/\allowbreak{}shl/\allowbreak{}sel}, \isacode{mov}, \isacode{mova}, \isacode{movx}, \isacode{movxm}, \isacode{add.nc}, \isacode{padd*} & \isacode{E1} & \isacode{E1} & — & 对 \isacode{E1} 读者 $\Delta t_{\min} = 1$（下一拍立即可用）；后自增 \isacode{p}/\isacode{dc} 同样 1 拍可见 \\
-标量乘法 & \isacode{mul} & \isacode{E1} & \isacode{E2} & — & 对 \isacode{E1} 读者 $\Delta t_{\min} = 2$（中间至少隔 1 个包） \\
-标量延时搬运 & \isacode{mov.d1 .. mov.d6} & \isacode{E1} & \isacode{E2 .. E7} & — & \isacode{mov.dk} 在 \isacode{E(k+1)} 写回，对 \isacode{E1} 读者 $\Delta t_{\min} = k + 1$（实测 \isacode{2..7} 拍） \\
-子程序调用链接 & \isacode{jl} (imm / \isacode{\$p}) & \isacode{E1} & \isacode{lr}: \isacode{E4} & — & 固定 5 个分支延迟槽（$t+1 .. t+5$ 全部执行），\isacode{lr} 在 \isacode{E4} 写回 \\
-常规标量/向量/掩码加载 & \isacode{lda*}, \isacode{vlda}, \isacode{vldb*}, \isacode{vlda.conv}, \isacode{vldb.unpack} & \isacode{p/\allowbreak{}m/\allowbreak{}dj}: \isacode{E1} & \isacode{E7} & \isacode{E5} (读) & \isacode{E7} 写回，对 \isacode{E1} 读者 $\Delta t_{\min} = 7$（实测相隔 0..6 个包读旧值，第 7 个包读新值） \\
-在线升精度加载 & \isacode{vlda[.2d/\allowbreak{}.3d].ups.*} & \isacode{p}:\isacode{E1}, \isacode{s}:\isacode{E7}, \isacode{crSat}:\isacode{E8} & \isacode{E9} & \isacode{E5} (读) & \isacode{E7} 读 \isacode{s0..3}、\isacode{E8} 读 \isacode{crSat}、\isacode{E9} 写回 \isacode{bm/\allowbreak{}cm}（对 \isacode{E1} 读者 $\Delta t_{\min} = 9$） \\
-常规标量/向量/打包存储 & \isacode{st}, \isacode{vst}, \isacode{vst.128}, \isacode{vst.pack}, \isacode{st.tm} & \isacode{E1} (\isacode{q} 在 \isacode{E2}) & — & \isacode{E5} (写) & 源寄存器在 \isacode{E1} 读取，数据在 \isacode{E5} 写入本地或邻核 SRAM \\
-在线定点降精度存储 & \isacode{vst[.2d/\allowbreak{}.3d].srs.*} & \isacode{E1} & \isacode{srSRS\_\allowbreak{}of}: \isacode{E3} & \isacode{E7} (写) & 穿过 SRS 舍入饱和管线，\isacode{srSRS\_\allowbreak{}of} 在 \isacode{E3} 更新，SRAM 在 \isacode{E7} 写入 \\
-在线浮点降精度存储 & \isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{E1} & \isacode{srF2FFlags} & \isacode{E7} (写) & 读取 \isacode{crRnd}/\isacode{crF2FMask}，更新浮点转换标志 \isacode{srF2FFlags}（不改 \isacode{srSRS\_\allowbreak{}of}），\isacode{E7} 写 SRAM \\
-子字读改写存储 & \isacode{st[.2d/\allowbreak{}.3d].s8}, \isacode{st[.2d/\allowbreak{}.3d].s16} (\isacode{lda} 槽) & \isacode{p}: \isacode{E1}, \isacode{r}: \isacode{E7} & — & 读 \isacode{E5}, 写 \isacode{E11} & \isacode{E5} 读整字 \ensuremath{\rightarrow} \isacode{E7} 才读源标量 \isacode{r} 合并低字节/半字 \ensuremath{\rightarrow} \isacode{E11} 写回 SRAM \\
-1D 向量算术/混洗/移位 & \isacode{vadd/\allowbreak{}vsub/\allowbreak{}vsel/\allowbreak{}vcmp}, \isacode{vshuffle}, \isacode{vshift}, \isacode{vbcst}, \isacode{vinsert}, \isacode{vextract}, \isacode{vmov}, \isacode{vpack}, \isacode{vconv}, \isacode{vfloor} & \isacode{E1} & \isacode{E2} & — & 同处于 \isacode{MOV\_\allowbreak{}Bypass} 域（$B=1$）时可紧邻转发；到无旁路 \isacode{E1} 读者（如 \isacode{vst}）$\Delta t_{\min} = 2$ \\
-寄存器级解包 & \isacode{vunpack.*} (\isacode{ldb} 槽) & \isacode{w}: \isacode{E7} & \isacode{E7} & — & \isacode{E7} 读 \isacode{w}、当拍写 \isacode{x}；前序 \isacode{vlda} 在 $t$ 拍写 \isacode{w} 时，最早 $t+1$ 拍发射 \\
-寄存器级升/降精度 & \isacode{vups.*} (\isacode{mv} 槽) / \isacode{vsrs.*} (\isacode{st} 槽), \isacode{vsrsm.*} (\isacode{mv} 槽) & \isacode{E1} & \isacode{E3} / \isacode{E4} & — & \isacode{vups} 在 \isacode{E3} 写回（对 \isacode{E1} 读者 3 拍）；\isacode{vsrs*} 在 \isacode{E3} 写 \isacode{srSRS\_\allowbreak{}of}、\isacode{E4} 写 \isacode{w/\allowbreak{}x}（4 拍） \\
-2D 整数矩阵乘累加 & \isacode{vmac}, \isacode{vmul}, \isacode{vmsc}, \isacode{vaddmac}, \isacode{vadd}, \isacode{vsub}, \isacode{vneg}, \isacode{vclr}, \isacode{vmov.d} & \isacode{x/\allowbreak{}y/\allowbreak{}r}: \isacode{E1}, \isacode{cm\_\allowbreak{}in}: \isacode{E3} & \isacode{E5} (\isacode{VEC\_\allowbreak{}Bypass}: $B=1$) & — & 同 \isacode{cm} 累加 \isacode{vmac\ensuremath{\rightarrow}vmac}：$\Delta t_{\min} = 5 - 3 + 1 - 1 = \mathbf{2}$ 拍；交错使用 $\ge 2$ 个独立 \isacode{cm} 即可每拍满吞吐 \isacode{II = 1}；到 \isacode{vmov}/\isacode{vsrs}（\isacode{E1} 读）$\Delta t_{\min} = 5$ 拍 \\
-2D \isacode{bf16} 浮点矩阵乘累加 & \isacode{vmac.f}, \isacode{vmul.f}, \isacode{vmsc.f}, \isacode{vaddmac.f}, \isacode{vadd.f}, \isacode{vsub.f}, \isacode{vneg.f}, \isacode{vclr (bm)} & \isacode{x/\allowbreak{}y/\allowbreak{}r}: \isacode{E1}, \isacode{bm\_\allowbreak{}in}: \isacode{E3} & \isacode{E6} ($B=0$) & — & 同 \isacode{bm} 累加 \isacode{vmac.f\ensuremath{\rightarrow}vmac.f}：$\Delta t_{\min} = 6 - 3 + 1 = \mathbf{4}$ 拍（交错 4 个 \isacode{bm} 达 \isacode{II = 1}，见 \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 66 页）；\isacode{E7} 更新 \isacode{srFPFlags} \\
-Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{acq} / \isacode{rel} & \isacode{E1} & \isacode{SCD/\allowbreak{}SS}: \isacode{E7} & — & \isacode{SCD}/\isacode{SS} 数据在 \isacode{E7} 写回（\isacode{srSS0} 在 \isacode{E8}）；\isacode{acq}/\isacode{rel} 在 \isacode{E2..E5} 占用 \isacode{SEMAPHORE} \\
+标量单拍运算/移动 & \isacode{add/\allowbreak{}sub/\allowbreak{}and/\allowbreak{}shl/\allowbreak{}sel}, \isacode{mov}, \isacode{mova}, \isacode{movx}, \isacode{movxm}, \isacode{add.nc}, \isacode{padd*} & \isacode{E1} & \isacode{E1} & — & 对 \isacode{E1} 读者 $\Delta t_{\min} = 1$；后自增的 \isacode{p}/\isacode{dc} 同样下一拍可见 \\
+标量乘法 & \isacode{mul} & \isacode{E1} & \isacode{E2} & — & 对 \isacode{E1} 读者 $\Delta t_{\min} = 2$（实测：相隔 2 个包可见） \\
+标量延时搬运 & \isacode{mov.d1 .. mov.d6} & \isacode{E1} & \isacode{E2 .. E7} & — & \isacode{mov.dk} 在 \isacode{E(k+1)} 写回，对 \isacode{E1} 读者 $\Delta t_{\min} = k + 1$（实测 2～7） \\
+子程序调用链接 & \isacode{jl} (imm / \isacode{\$p}) & \isacode{E1} & \isacode{lr}: \isacode{E4} & — & 5 个分支延迟槽（$t+1 .. t+5$ 全部执行），\isacode{lr} 在 \isacode{E4} 写回 \\
+常规标量/向量/掩码加载 & \isacode{lda*}, \isacode{vlda}, \isacode{vldb*}, \isacode{vlda.conv}, \isacode{vldb.unpack} & \isacode{p/\allowbreak{}m/\allowbreak{}dj}: \isacode{E1} & \isacode{E7} & 读 \isacode{E5} & 对 \isacode{E1} 读者 $\Delta t_{\min} = 7$（实测：相隔 0～6 个包读到旧值，第 7 个包读到新值） \\
+在线升精度加载 & \isacode{vlda[.2d/\allowbreak{}.3d].ups.*} & \isacode{p}:\isacode{E1}, \isacode{s}:\isacode{E7}, \isacode{crSat}:\isacode{E8} & \isacode{E9} & 读 \isacode{E5} & \isacode{E7} 读 \isacode{s0..3}、\isacode{E8} 读 \isacode{crSat}、\isacode{E9} 写回 \isacode{bm/\allowbreak{}cm}（对 \isacode{E1} 读者 $\Delta t_{\min} = 9$） \\
+常规标量/向量/打包存储 & \isacode{st}, \isacode{vst}, \isacode{vst.128}, \isacode{vst.pack}, \isacode{st.tm} & \isacode{E1} (\isacode{q} 在 \isacode{E2}) & — & 写 \isacode{E5} & 源寄存器在 \isacode{E1} 读取 \\
+在线定点降精度存储 & \isacode{vst[.2d/\allowbreak{}.3d].srs.*} & \isacode{E1} & \isacode{srSRS\_\allowbreak{}of}: \isacode{E3} & 写 \isacode{E7} & \isacode{srSRS\_\allowbreak{}of} 在 \isacode{E3} 更新 \\
+在线浮点降精度存储 & \isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{E1} & \isacode{srF2FFlags} & 写 \isacode{E7} & 读 \isacode{crRnd}/\isacode{crF2FMask}，更新 \isacode{srF2FFlags}（不改 \isacode{srSRS\_\allowbreak{}of}） \\
+子字读改写存储 & \isacode{st[.2d/\allowbreak{}.3d].s8}, \isacode{st[.2d/\allowbreak{}.3d].s16}（\isacode{lda} 槽） & \isacode{p}: \isacode{E1}, \isacode{r}: \isacode{E7} & — & 读 \isacode{E5}，写 \isacode{E11} & \isacode{E5} 读整字，\isacode{E7} 读源 \isacode{r} 合并低字节/半字，\isacode{E11} 写回；发射约束见 §3.4.2 第 3 条 \\
+1D 向量运算/重排/广播（带旁路） & \isacode{vadd/\allowbreak{}vsub/\allowbreak{}vsel/\allowbreak{}vaddsub}, \isacode{vlt/\allowbreak{}vge/\allowbreak{}veqz}, \isacode{vmin\_\allowbreak{}ge/\allowbreak{}vmax\_\allowbreak{}lt/\allowbreak{}vmaxdiff\_\allowbreak{}lt/\allowbreak{}vsub\_\allowbreak{}lt/\allowbreak{}vsub\_\allowbreak{}ge}, \isacode{vabs\_\allowbreak{}gtz/\allowbreak{}vneg\_\allowbreak{}gtz/\allowbreak{}vbneg\_\allowbreak{}ltz}, \isacode{vband/\allowbreak{}vbor}, \isacode{vshuffle}, \isacode{vshift[.align]}, \isacode{vbcst[shfl]}, \isacode{vextbcst}, \isacode{vinsert}, \isacode{vextract}, \isacode{vpush} & \isacode{E1} & \isacode{E2} & — & 旁路：\isacode{mv} 槽向量旁路。同类指令之间 $\Delta t_{\min} = 1$；到不带旁路的读者（如 \isacode{vst}、\isacode{vpack}）$\Delta t_{\min} = 2$（实测：\isacode{vadd.32}、\isacode{vshuffle} 到 \isacode{vst} 相隔 2 个包可见） \\
+寄存器搬运 & \isacode{vmov}（\isacode{mv} 槽） & \isacode{E1} & \isacode{E2} & — & 只有 \isacode{x}/\isacode{wl} 操作数（无论作源还是目的）接入 \isacode{mv} 槽向量旁路；\isacode{wh}、\isacode{q}、\isacode{am/\allowbreak{}bm/\allowbreak{}cm} 操作数不接入，$\Delta t_{\min} = 2$ \\
+寄存器级转换（无结果旁路） & \isacode{vpack}, \isacode{vconv.bf16.fp32}, \isacode{vfloor}（\isacode{st} 槽）；\isacode{vconv.fp32.bf16}（\isacode{mv} 槽） & \isacode{E1} & \isacode{E2} & — & 结果不经旁路，对任何 \isacode{E1} 读者 $\Delta t_{\min} = 2$；\isacode{vconv.fp32.bf16} 的 \isacode{wl} 源可接收旁路 \\
+寄存器级解包 & \isacode{vunpack.*}（\isacode{ldb} 槽） & \isacode{w}: \isacode{E7} & \isacode{E7} & — & \isacode{\$w} 在 \isacode{E7} 读取，\isacode{\$x} 在 \isacode{E7} 写回：对 \isacode{E1} 读者 $\Delta t_{\min} = 7$；前序 \isacode{vlda}（\isacode{E7} 写 \isacode{w}）到 \isacode{vunpack} 的 $\Delta t_{\min} = 1$ \\
+寄存器级升/降精度 & \isacode{vups.*}（\isacode{mv} 槽）/ \isacode{vsrs.*}（\isacode{st} 槽）、\isacode{vsrsm.*}（\isacode{mv} 槽） & \isacode{E1} & \isacode{E3} / \isacode{E4} & — & \isacode{vups} 在 \isacode{E3} 写回（对 \isacode{E1} 读者 3 拍）；\isacode{vsrs*} 在 \isacode{E3} 写 \isacode{srSRS\_\allowbreak{}of}、\isacode{E4} 写 \isacode{w/\allowbreak{}x}（4 拍） \\
+2D 整数矩阵乘累加 & \isacode{vmac}, \isacode{vmul}, \isacode{vmsc}, \isacode{vaddmac}, \isacode{vadd}, \isacode{vsub}, \isacode{vneg}, \isacode{vclr}, \isacode{vmov.d} & \isacode{x/\allowbreak{}y/\allowbreak{}r}: \isacode{E1}，\isacode{cm\_\allowbreak{}in}: \isacode{E3} & \isacode{E5} & — & 旁路：\isacode{vec} 槽累加器旁路。同 \isacode{cm} 的 \isacode{vmac\ensuremath{\rightarrow}vmac}：$\Delta t_{\min} = 5 - 3 + 1 - 1 = \mathbf{2}$；交替使用 2 个以上累加器可每拍发射一条；到 \isacode{vmov}/\isacode{vsrs}（\isacode{E1} 读）$\Delta t_{\min} = 5$（实测：\isacode{vmul} 到 \isacode{vmov} 相隔 5 个包可见） \\
+2D \isacode{bf16} 浮点矩阵乘累加 & \isacode{vmac.f}, \isacode{vmul.f}, \isacode{vmsc.f}, \isacode{vaddmac.f}, \isacode{vadd.f}, \isacode{vsub.f}, \isacode{vneg.f}, \isacode{vclr (bm)} & \isacode{x/\allowbreak{}y/\allowbreak{}r}: \isacode{E1}，\isacode{bm\_\allowbreak{}in}: \isacode{E3} & \isacode{E6} & — & 无旁路。同 \isacode{bm} 的 \isacode{vmac.f\ensuremath{\rightarrow}vmac.f}：$\Delta t_{\min} = 6 - 3 + 1 = \mathbf{4}$，因此交替使用 4 个累加器可每拍发射一条；\isacode{E7} 读 \isacode{crFPMask} 并更新 \isacode{srFPFlags} \\
+Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{acq} / \isacode{rel} & \isacode{E1} & \isacode{SCD/\allowbreak{}SS}: \isacode{E7} & — & \isacode{SCD}/\isacode{SS} 数据在 \isacode{E7} 写回（\isacode{srSS0} 在 \isacode{E8}）；锁与流指令的间隔见 §3.4.2 第 4 条 \\
 \bottomrule
 \end{longtable}
 \endgroup
 
-\subsection{跨槽结构冒险（Structural Hazards）清单}
+“访存级”列是工具链模型中存储器被读写的流水级。一条存储写入的数据最早从第几个包起对后续加载可见，公开资料与工具链都没有直接给出（待实测，见探针 P-13）；在测得结果之前，保守做法是让依赖的加载在访存级上晚于存储：例如普通 \isacode{st}（写 \isacode{E5}）之后至少隔 1 个包再加载同一地址，\isacode{vst.srs}（写 \isacode{E7}）之后至少隔 3 个包。
 
-即使两条指令处于不同 VLIW 发射槽且能塞进同一个指令包，若它们在同一未来时钟周期争用同一个物理寄存器堆写端口或共享硬件单元，汇编器/硬件仍会产生跨槽结构冲突：
+\subsection{发射约束（结构冒险）}
+
+下列组合即使能装进同一个包、或分处不同的包，也不得按所述拍距发射。规则以“指令 A 在第 $t$ 拍发射”表述。来源均为 llvm-aie \isacode{AIE2Schedule.td}（其注释称这些资源对应 AMD 内部 ISA 文档 “Hazards and Conflicts” 一章中的表），除注明外均未实测，违反后果未定义（见探针 P-07）。
 
 \begin{enumerate}
-  \item 多周期与单周期写端口碰撞（WAW / Write-Port Hazard）：
-\begin{itemize}
-  \item 例如第 $t$ 拍发射 7 周期 \isacode{lda r0,\allowbreak{} [p0]}（将在 $t+6$ 占用 \isacode{R\_\allowbreak{}WA\_\allowbreak{}PORT}），或发射 2 周期 \isacode{mul r1,\allowbreak{} r2,\allowbreak{} r3}（将在 $t+1$ 占用 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT}），若在第 $t+1$ 拍同时发射单周期 \isacode{add r4,\allowbreak{} r5,\allowbreak{} r6}（当拍也要占用 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT}），两者将在同一拍争用 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT} 写口——编译器必须在 $t+1$ 拍避开 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT} 写指令。
-\end{itemize}
-  \item 共享量化与访存功能部件冲突：
-\begin{itemize}
-  \item \isacode{UPS\_\allowbreak{}UNIT} 冲突：\isacode{lda} 槽的 \isacode{vlda.ups} 在发射后第 7 拍（\isacode{E7}）占用共享 \isacode{UPS\_\allowbreak{}UNIT}，而 \isacode{mv} 槽的寄存器级 \isacode{vups} 在 \isacode{E1} 占用同一个 \isacode{UPS\_\allowbreak{}UNIT}——因此第 $t$ 拍发射 \isacode{vlda.ups} 后，第 $t+6$ 拍禁止发射 \isacode{vups}。
-  \item \isacode{UPPER\_\allowbreak{}SRS} 冲突：\isacode{st} 槽的 \isacode{vsrs}/\isacode{vst.srs} 与 \isacode{mv} 槽的 \isacode{vsrsm} 在 \isacode{E2} 共享高位 SRS 通路 \isacode{UPPER\_\allowbreak{}SRS}，不能在同一拍双发。
-  \item \isacode{LOAD\_\allowbreak{}UNIT\_\allowbreak{}A} 跨槽借用冲突：\isacode{ldb} 槽的 4 路聚集指令 \isacode{vldb.4x*} 在 \isacode{E2} 会借用 A 通道 \isacode{LOAD\_\allowbreak{}UNIT\_\allowbreak{}A}，因此不能与普通 \isacode{lda}/\isacode{vlda} 同拍发射。
-  \item 子字存储（\isacode{st.s8} / \isacode{st.s16}）排他窗口：由于 \isacode{st.s8/\allowbreak{}s16} 执行横跨 \isacode{E5}（读）至 \isacode{E11}（写）的 7 拍读改写原子序列，紧随其后的 6 拍内不得发射触碰 \isacode{PART\_\allowbreak{}WORD\_\allowbreak{}STORE} 保护窗口的其他 SRAM 访存指令。
-\end{itemize}
+  \item \textbf{结果写回冲突。} 下表同一组内的两条指令，若写回拍 $t + E_{\text{wb}} - 1$ 相同，则不得这样发射，即使两者的目的寄存器不同。例如：\isacode{mul} 在 $t$ 发射（\isacode{E2} 写回），则 $t+1$ 不得发射单拍 \isacode{alu} 写 \isacode{r} 指令；\isacode{vlda \$w} 在 $t$ 发射（\isacode{E7}），则 $t+5$ 不得在 \isacode{st} 槽发射 \isacode{vpack}（\isacode{E2}）。\isacode{lda r0} 与单拍 \isacode{add} 分属不同的组，互不冲突。
 \end{enumerate}
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{50.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{112.4mm}@{}}
+\toprule
+{\sffamily 写回组} & {\sffamily 成员（写回级）} \\
+\midrule
+\endhead
+标量 X：\isacode{alu} 槽写 \isacode{r} & 单拍 \isacode{alu} 运算与 \isacode{movx}（\isacode{E1}），\isacode{mul}（\isacode{E2}） \\
+标量 A：\isacode{lda} 槽写 \isacode{r} & \isacode{mova}（\isacode{E1}），\isacode{lda*}、\isacode{lda.tm}、\isacode{mov \$r,\allowbreak{} SS}（\isacode{E7}） \\
+标量 M：\isacode{mv}/\isacode{lng} 槽写标量 & \isacode{mov}、\isacode{movxm}、\isacode{add.nc}（\isacode{E1}），\isacode{vextract} 与带比较掩码输出的 1D 向量指令（\isacode{E2}），\isacode{mov.dk}（\isacode{E(k+1)}） \\
+向量 A：\isacode{st}/\isacode{lda} 槽写 \isacode{w}/\isacode{x} & \isacode{vpack}、\isacode{vconv.bf16.fp32}、\isacode{vfloor}（\isacode{E2}），\isacode{vsrs}（\isacode{E4}），\isacode{vlda \$w}、\isacode{vmov \$dst,\allowbreak{} SCD}（\isacode{E7}） \\
+向量 M：\isacode{mv} 槽写 \isacode{w}/\isacode{x} & 1D 向量运算、\isacode{vshuffle}、\isacode{vmov} 等（\isacode{E2}），\isacode{vsrsm}（\isacode{E4}） \\
+累加器 V：\isacode{vec} 槽 & 整数矩阵与累加器指令（\isacode{E5}），浮点矩阵与累加器指令（\isacode{E6}） \\
+累加器 M：\isacode{mv}/\isacode{lda} 槽写 \isacode{am/\allowbreak{}bm/\allowbreak{}cm} & \isacode{vmov}、\isacode{vshuffle}、\isacode{vbcstshfl}、\isacode{vconv.fp32.bf16} 写累加器（\isacode{E2}），\isacode{vups}（\isacode{E3}），\isacode{vlda \$am}、\isacode{vlda.conv}、\isacode{vmov \$bm,\allowbreak{} SCD}（\isacode{E7}），\isacode{vlda.ups}（\isacode{E9}） \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\begin{enumerate}
+  \item \textbf{共享通路冲突。}
+\begin{itemize}
+  \item \isacode{lda} 槽的 \isacode{vlda.ups} 在 $t$ 发射，则 $t+6$ 不得在 \isacode{mv} 槽发射 \isacode{vups}。
+  \item \isacode{st} 槽的 SRS 类（\isacode{vsrs}、\isacode{vst.srs}）与 \isacode{mv} 槽的 \isacode{vsrsm} 不得同包。
+  \item \isacode{ldb} 槽的 \isacode{vldb.4x*} 不得与 \isacode{lda} 槽中任何访存类指令（\isacode{lda*}、\isacode{vlda*}、\isacode{st.s8/\allowbreak{}s16}、\isacode{lda.tm}）同包。
+  \item \isacode{lda.tm} 与 \isacode{st.tm} 不得同包。
+  \item \isacode{vst.srs} 在 $t$ 发射，则 $t+2$ 不得在 \isacode{st} 槽发射其他存储（\isacode{st}、\isacode{vst}、\isacode{vst.128}、\isacode{vst.pack}、\isacode{vst.conv}、\isacode{st.tm}、\isacode{st \$q}）。
+\end{itemize}
+  \item \textbf{子字存储窗口。} \isacode{st.s8/\allowbreak{}s16} 在 \isacode{E5} 读整字、\isacode{E11} 写回。工具链保证：与它同包或在其后 6 个包内（$t .. t+6$）不发射其他加载或存储，\isacode{vst.srs}/\isacode{vst.conv} 不在 $t-2 .. t+4$ 发射。LLVM 把这条约束建模为“弱资源”，注释说明其目的是在读改写期间与其他访存保持距离，并未说明硬件要求。因此本手册只规定：在此窗口内访问同一 32-bit 字的结果未定义；访问其他地址是否安全待实测（探针 P-13）。
+  \item \textbf{锁与流指令的间隔。} 锁指令（\isacode{acq}/\isacode{rel} 及其 \isacode{.cond} 形式）占用 \isacode{E2..E5}。工具链让流指令的下列区间不与之重叠：\isacode{mov \$r,\allowbreak{} SS} 的 \isacode{E1..E7}、\isacode{mov ms} 的 \isacode{E2..E3}、\isacode{mov.ph}/\isacode{mov.cph} 的 \isacode{E2..E6}、Cascade 读写的 \isacode{E2..E7}。这是调度模型中的弱约束，硬件是否要求未公开。
+\end{enumerate}
+
+\begin{isanote}{说明}
+实现说明（非规范性）：以上规则是对参考实现调度模型的 ISA 级改写，用来解释这些约束的来源。llvm-aie 用以下资源名建模：写回组依次对应 \isacode{R\_\allowbreak{}WX\_\allowbreak{}PORT}、\isacode{R\_\allowbreak{}WA\_\allowbreak{}PORT}、\isacode{RS\_\allowbreak{}WM\_\allowbreak{}PORT}、\isacode{W\_\allowbreak{}WA\_\allowbreak{}PORT}、\isacode{W\_\allowbreak{}WM\_\allowbreak{}PORT}、\isacode{CM\_\allowbreak{}WA\_\allowbreak{}PORT}、\isacode{CM\_\allowbreak{}WM\_\allowbreak{}PORT}（即各寄存器堆的写口）；共享通路依次对应 \isacode{UPS\_\allowbreak{}UNIT}（\isacode{vlda.ups} 在 itinerary 第 6 拍即 \isacode{E7}、\isacode{vups} 在 \isacode{E1} 使用）、\isacode{UPPER\_\allowbreak{}SRS}（三者都在 \isacode{E1} 使用）、\isacode{LOAD\_\allowbreak{}UNIT\_\allowbreak{}A}（\isacode{E2}）、\isacode{PROC\_\allowbreak{}BUS}（\isacode{E1}）、\isacode{STORE\_\allowbreak{}UNIT}（普通存储 \isacode{E2}、\isacode{vst.srs} \isacode{E4}、\isacode{st.s8/\allowbreak{}s16} \isacode{E8}）；子字存储窗口对应 \isacode{PART\_\allowbreak{}WORD\_\allowbreak{}STORE}（\isacode{st.s8/\allowbreak{}s16} 占用 \isacode{E1..E7}，其他访存以弱资源方式在 \isacode{E1} 或 \isacode{E3} 检查）；锁与流的间隔对应 \isacode{SEMAPHORE}（锁指令强占用，流指令弱占用）。旁路网络名为 \isacode{MOV\_\allowbreak{}Bypass}（\isacode{mv} 槽向量旁路）和 \isacode{VEC\_\allowbreak{}Bypass}（\isacode{vec} 槽累加器旁路）。itinerary 的第 $c$ 拍（从 0 计）对应 \isacode{E(c+1)}。
+\end{isanote}
