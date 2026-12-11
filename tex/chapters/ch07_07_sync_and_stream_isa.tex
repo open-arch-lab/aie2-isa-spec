@@ -82,6 +82,7 @@ AIE2 用机器指令完成片上同步与核间通信。\isacode{alu} 槽的 \is
   \item \isacode{acq} 的 \isacode{v} 取 \isacode{mRy} 低 7 位的有符号值，范围 \isacode{[-64,\allowbreak{} 63]}。\isacode{v} 在 \isacode{[0,\allowbreak{} 63]} 为相等获取；\isacode{v} 在 \isacode{[-63,\allowbreak{} -1]} 为大于等于获取。\isacode{v = -64} 要求 \isacode{L >= 64}，6-bit 锁值永远无法满足，行为未定义（可能永久阻塞，待实测，见探针 P-14）。
   \item \isacode{rel} 的 \isacode{delta} 同样取 7 位有符号值，结果按模 64 回卷并置上溢/下溢状态。实机只验证了 \isacode{±1} 的回卷与状态位；更大的 \isacode{|\allowbreak{}delta|\allowbreak{}} 是否同样按模 64 处理，待实测。
   \item \isacode{acq}/\isacode{rel} 在 \isacode{E2..E5} 执行；与流指令的最小间隔见 §3.4.2 第 4 条。
+  \item 锁指令不对访存排序。\isacode{acq} 返回之后 3 个包内发射的访存可能在锁获取生效之前执行，此后的访存应与 \isacode{acq} 相隔至少 4 个包；\isacode{rel} 也不等待此前的存储完成，存储到 \isacode{rel} 需按存储类型相隔 4（\isacode{st}）、6（\isacode{vst.srs}）、10（\isacode{st.s8}）个包。这些是编译器使用的保守间隔，实测不与之矛盾，细节见 §3.4.2 第 5 条（探针 P-15）。手写汇编时，生产者—消费者惯用法中的“写 SRAM”“读 SRAM”须满足这些间隔。
 \end{enumerate}
 
 \begin{isacodeblock}

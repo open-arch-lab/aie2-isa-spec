@@ -26,4 +26,17 @@ python run_pipeline_hazards.py
 
 脚本在上板前核对指令包、调用参数和物理 MLIR 的 `keep_pkt_header`，每次上板前都检查 NPU 占用。每档默认独立运行 3 次，单次 XRT 等待上限为 2 秒，进程超时为 60 秒。指定 `--repeat 1` 可让每档只跑一次。
 
-脚本输出各探针的 PASS/FAIL 和关键距离，任何观测不符或执行失败时返回非零。每次运行的日志、镜像和 `results.csv` 保存在 `/tmp/aie2_pipeline_probes_build/run-*/`。4 个 P-07 同槽指令包和 P-13 的 `lda; st.s8` 同槽指令包由汇编器拒绝，脚本检查对应诊断。
+`run_pipeline_hazards.py` 输出各探针的 PASS/FAIL 和关键距离，任何观测不符或执行失败时返回非零。每次运行的日志、镜像和 `results.csv` 保存在 `/tmp/aie2_pipeline_probes_build/run-*/`。4 个 P-07 同槽指令包和 P-13 的 `lda; st.s8` 同槽指令包由汇编器拒绝，脚本检查对应诊断。
+
+## 锁与存储访问顺序探针
+
+`lock_release_ordering.s` 和 `run_lock_release_ordering.py` 测量 AIE2 核心锁获取到读取，以及存储到锁释放的时序。脚本扫描 core B 的 `acq` 到 `lda` 距离 `k=1…10`，再扫描 `st`、`vst.srs.d16.s32` 和 `st.s8` 到 `rel` 的距离 `d=1…12`。DMA 变体扫描 `st` 和 `st.s8`。默认每档运行三次，`--case` 可选择档位，`--repeat` 可调整重复次数，`--load-distance` 可固定 core B 的读取距离。
+
+在 Ryzen 7 8845HS 上，core B 从 `k=4` 起三次均读到新值，`k=1…3` 均读到旧值。core B 在所测三类存储的 `d=1…12` 均读到新值。MM2S BD 消费者的 `st` 从 `d=1` 起稳定读到新值，`st.s8` 从 `d=2` 起稳定读到新值。早期计时器和晚期计时器读数显示 core B 的获取锁停顿可达约 145 拍。core B 的 `d=1` 读取路径在 `rel` 后约 5–6 拍进入 E5 访存阶段，因此存储到释放的核心扫描未能分辨出 LLVM 调度器给出的 4、6、10 拍保守距离。
+
+```bash
+python run_lock_release_ordering.py --compile-only
+fuser -v /dev/accel/accel0
+python run_lock_release_ordering.py --case acq_word_4 --repeat 1
+python run_lock_release_ordering.py
+```

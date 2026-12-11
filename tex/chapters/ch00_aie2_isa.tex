@@ -262,6 +262,7 @@ P-11 & \isacode{vclr bm} 是否更新 \isacode{srFPFlags} & §7.3.2 \\
 P-12 & （已由实测关闭）\isacode{crSat = 0} 时 \isacode{srSRS\_\allowbreak{}of} 是否置位：会置位 & §2.5.2 \\
 P-13 & （部分关闭）存储到加载的可见距离：\isacode{st}、\isacode{vst.srs}、\isacode{st.s8} 分别为 1、2、6 个包；子字存储窗口内同字写入会被覆盖。\isacode{st.s16}、窗口内访问其他地址是否安全待测 & §3.4 \\
 P-14 & \isacode{acq} 的 \isacode{v = -64} 与大幅度 \isacode{rel} 增量 & §8.1.2 \\
+P-15 & （部分关闭）锁指令与前后访存的顺序：\isacode{acq} 之后 1～3 个包内的 \isacode{lda} 可能读到旧值，第 4 个包起读到新值；\isacode{st.s8} 之后 1 个包发射 \isacode{rel} 时，本 Tile 的 DMA 可能读到旧值。存储到 \isacode{rel} 的最小提交距离未能直接测出；\isacode{vst.conv}、\isacode{st.s16} 等存储类型，以及锁请求经 MM 或相邻 Tile 的情形待测 & §8.1 \\
 \bottomrule
 \end{longtable}
 \endgroup
