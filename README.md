@@ -41,7 +41,7 @@ ctest --test-dir model/build --output-on-failure
 
 ## 修订记录
 
-- 2026-12-10：依据对提交 `202f608` 的全文审计（52 项）修订：
+- 2026-12-10：全文修订：
   1. 更正槽位编码图与字段：`ret lr`、`movx cr`、`lda.tm/st.tm`、VSRS/VCONV/VFLOOR、VACC、`conf` 等。
   2. 与合法编码冲突的 x 位改为真实取值，工具链固定为 0 的位标为 0/SBZ。
   3. 数据存储地址映射改为 `0x40000–0x7FFFF`（S/W/N/E，本地 = E），并补充 `0x80000` 起的 TM 窗口。
