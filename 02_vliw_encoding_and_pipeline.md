@@ -193,8 +193,9 @@ AIE2 执行管线从 `E1`（译码后第一执行拍）延伸到 `E11`（子字�
 本节数据的来源与效力：
 
 1. 除标注“实测”的条目外，拍数都来自 llvm-aie `AIE2Schedule.td` 调度模型（itinerary 中的 `OperandCycles`、`Bypass` 与资源占用），尚未逐项在硬件上测量（待实测，见探针 P-07）。
-2. 违反本节约束的程序行为未定义（UNPREDICTABLE）。公开资料没有说明此时硬件会停顿、写回错误结果还是由汇编器拒绝。
-3. 工具链调度器生成的代码满足这些约束；手写汇编由程序员负责。
+2. 违反本节约束的程序行为未定义（UNPREDICTABLE）。公开资料没有说明此时硬件会停顿、写回错误结果还是由汇编器拒绝。已测的一例（§3.4.2 第 1 条）中，硬件既不停顿也不报错，而是静默丢弃一个结果。
+3. 拍距一律按发射的指令包计数。核心停顿时在途指令整体冻结，拍距不变（§1.2）。
+4. 工具链调度器生成的代码满足这些约束；手写汇编由程序员负责。
 
 ### 3.4.1 读写流水级与最小 RAW 发射间隔
 
@@ -216,22 +217,30 @@ $$\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)$
 | 在线定点降精度存储 | `vst[.2d/.3d].srs.*` | `E1` | `srSRS_of`: `E3` | 写 `E7` | `srSRS_of` 在 `E3` 更新 |
 | 在线浮点降精度存储 | `vst[.2d/.3d].conv.bf16.fp32` | `E1` | `srF2FFlags` | 写 `E7` | 读 `crRnd`/`crF2FMask`，更新 `srF2FFlags`（不改 `srSRS_of`） |
 | 子字读改写存储 | `st[.2d/.3d].s8`, `st[.2d/.3d].s16`（`lda` 槽） | `p`: `E1`, `r`: `E7` | — | 读 `E5`，写 `E11` | `E5` 读整字，`E7` 读源 `r` 合并低字节/半字，`E11` 写回；发射约束见 §3.4.2 第 3 条 |
-| 1D 向量运算/重排/广播（带旁路） | `vadd/vsub/vsel/vaddsub`, `vlt/vge/veqz`, `vmin_ge/vmax_lt/vmaxdiff_lt/vsub_lt/vsub_ge`, `vabs_gtz/vneg_gtz/vbneg_ltz`, `vband/vbor`, `vshuffle`, `vshift[.align]`, `vbcst[shfl]`, `vextbcst`, `vinsert`, `vextract`, `vpush` | `E1` | `E2` | — | 旁路：`mv` 槽向量旁路。同类指令之间 $\Delta t_{\min} = 1$；到不带旁路的读者（如 `vst`、`vpack`）$\Delta t_{\min} = 2$（实测：`vadd.32`、`vshuffle` 到 `vst` 相隔 2 个包可见） |
+| 1D 向量运算/重排/广播（带旁路） | `vadd/vsub/vsel/vaddsub`, `vlt/vge/veqz`, `vmin_ge/vmax_lt/vmaxdiff_lt/vsub_lt/vsub_ge`, `vabs_gtz/vneg_gtz/vbneg_ltz`, `vband/vbor`, `vshuffle`, `vshift[.align]`, `vbcst[shfl]`, `vextbcst`, `vinsert`, `vextract`, `vpush` | `E1` | `E2` | — | 旁路：`mv` 槽向量旁路。同类指令之间 $\Delta t_{\min} = 1$（实测：`vadd.32` 到 `vadd.32` 相隔 1 个包可见）；到不带旁路的读者（如 `vst`、`vpack`）$\Delta t_{\min} = 2$（实测：`vadd.32`、`vshuffle` 到 `vst` 相隔 2 个包可见） |
 | 寄存器搬运 | `vmov`（`mv` 槽） | `E1` | `E2` | — | 只有 `x`/`wl` 操作数（无论作源还是目的）接入 `mv` 槽向量旁路；`wh`、`q`、`am/bm/cm` 操作数不接入，$\Delta t_{\min} = 2$ |
 | 寄存器级转换（无结果旁路） | `vpack`, `vconv.bf16.fp32`, `vfloor`（`st` 槽）；`vconv.fp32.bf16`（`mv` 槽） | `E1` | `E2` | — | 结果不经旁路，对任何 `E1` 读者 $\Delta t_{\min} = 2$；`vconv.fp32.bf16` 的 `wl` 源可接收旁路 |
 | 寄存器级解包 | `vunpack.*`（`ldb` 槽） | `w`: `E7` | `E7` | — | `$w` 在 `E7` 读取，`$x` 在 `E7` 写回：对 `E1` 读者 $\Delta t_{\min} = 7$；前序 `vlda`（`E7` 写 `w`）到 `vunpack` 的 $\Delta t_{\min} = 1$ |
 | 寄存器级升/降精度 | `vups.*`（`mv` 槽）/ `vsrs.*`（`st` 槽）、`vsrsm.*`（`mv` 槽） | `E1` | `E3` / `E4` | — | `vups` 在 `E3` 写回（对 `E1` 读者 3 拍）；`vsrs*` 在 `E3` 写 `srSRS_of`、`E4` 写 `w/x`（4 拍） |
-| 2D 整数矩阵乘累加 | `vmac`, `vmul`, `vmsc`, `vaddmac`, `vadd`, `vsub`, `vneg`, `vclr`, `vmov.d` | `x/y/r`: `E1`，`cm_in`: `E3` | `E5` | — | 旁路：`vec` 槽累加器旁路。同 `cm` 的 `vmac→vmac`：$\Delta t_{\min} = 5 - 3 + 1 - 1 = \mathbf{2}$；交替使用 2 个以上累加器可每拍发射一条；到 `vmov`/`vsrs`（`E1` 读）$\Delta t_{\min} = 5$（实测：`vmul` 到 `vmov` 相隔 5 个包可见） |
-| 2D `bf16` 浮点矩阵乘累加 | `vmac.f`, `vmul.f`, `vmsc.f`, `vaddmac.f`, `vadd.f`, `vsub.f`, `vneg.f`, `vclr (bm)` | `x/y/r`: `E1`，`bm_in`: `E3` | `E6` | — | 无旁路。同 `bm` 的 `vmac.f→vmac.f`：$\Delta t_{\min} = 6 - 3 + 1 = \mathbf{4}$，因此交替使用 4 个累加器可每拍发射一条；`E7` 读 `crFPMask` 并更新 `srFPFlags` |
+| 2D 整数矩阵乘累加 | `vmac`, `vmul`, `vmsc`, `vaddmac`, `vadd`, `vsub`, `vneg`, `vclr`, `vmov.d` | `x/y/r`: `E1`，`cm_in`: `E3` | `E5` | — | 旁路：`vec` 槽累加器旁路。同 `cm` 的 `vmac→vmac`：$\Delta t_{\min} = 5 - 3 + 1 - 1 = \mathbf{2}$（实测：相隔 1 个包读到旧值，2 个包可见）；交替使用 2 个以上累加器可每拍发射一条；到 `vmov`/`vsrs`（`E1` 读）$\Delta t_{\min} = 5$（实测：`vmul` 到 `vmov` 相隔 5 个包可见） |
+| 2D `bf16` 浮点矩阵乘累加 | `vmac.f`, `vmul.f`, `vmsc.f`, `vaddmac.f`, `vadd.f`, `vsub.f`, `vneg.f`, `vclr (bm)` | `x/y/r`: `E1`，`bm_in`: `E3` | `E6` | — | 无旁路。同 `bm` 的 `vmac.f→vmac.f`：$\Delta t_{\min} = 6 - 3 + 1 = \mathbf{4}$（实测：相隔 1～3 个包读到旧值，4 个包可见），因此交替使用 4 个累加器可每拍发射一条；`E7` 读 `crFPMask` 并更新 `srFPFlags` |
 | Cascade / AXI-Stream / 锁 | `vmov SCD` / `mov SS` / `acq` / `rel` | `E1` | `SCD/SS`: `E7` | — | `SCD`/`SS` 数据在 `E7` 写回（`srSS0` 在 `E8`）；锁与流指令的间隔见 §3.4.2 第 4 条 |
 
-“访存级”列是工具链模型中存储器被读写的流水级。一条存储写入的数据最早从第几个包起对后续加载可见，公开资料与工具链都没有直接给出（待实测，见探针 P-13）；在测得结果之前，保守做法是让依赖的加载在访存级上晚于存储：例如普通 `st`（写 `E5`）之后至少隔 1 个包再加载同一地址，`vst.srs`（写 `E7`）之后至少隔 3 个包。
+“访存级”列是工具链模型中存储器被读写的流水级。存储写入对后续加载的可见距离，公开资料与工具链都没有直接给出，下面是实测值（探针 P-13），按存储与加载相隔的发射包数计（0 表示同包）：
+
+| 存储 | 加载 | 读到旧值 | 首次读到新值 |
+|---|---|---:|---:|
+| `st`（32-bit） | `lda`，同地址 | 0 | 1 |
+| `vst.srs.d16.s32` | `lda`，同地址 | 0～1 | 2 |
+| `st.s8` | `lda`，同地址 | 1～5 | 6 |
+
+`st.s8` 与 `lda` 同占 `lda` 槽，不能同包。`st.s16`、`vst.conv`、`vst.pack` 与向量宽度的加载未单独测量。在测得之前，可参照同类存储的访存级保守处理：例如 `vst.conv` 与 `vst.srs` 同为 `E7` 写，至少隔 2 个包；`st.s16` 与 `st.s8` 同为 `E11` 写，至少隔 6 个包。
 
 ### 3.4.2 发射约束（结构冒险）
 
 下列组合即使能装进同一个包、或分处不同的包，也不得按所述拍距发射。规则以“指令 A 在第 $t$ 拍发射”表述。来源均为 llvm-aie `AIE2Schedule.td`（其注释称这些资源对应 AMD 内部 ISA 文档 “Hazards and Conflicts” 一章中的表），除注明外均未实测，违反后果未定义（见探针 P-07）。
 
-1. **结果写回冲突。** 下表同一组内的两条指令，若写回拍 $t + E_{\text{wb}} - 1$ 相同，则不得这样发射，即使两者的目的寄存器不同。例如：`mul` 在 $t$ 发射（`E2` 写回），则 $t+1$ 不得发射单拍 `alu` 写 `r` 指令；`vlda $w` 在 $t$ 发射（`E7`），则 $t+5$ 不得在 `st` 槽发射 `vpack`（`E2`）。`lda r0` 与单拍 `add` 分属不同的组，互不冲突。
+1. **结果写回冲突。** 下表同一组内的两条指令，若写回拍 $t + E_{\text{wb}} - 1$ 相同，则不得这样发射，即使两者的目的寄存器不同。例如：`mul` 在 $t$ 发射（`E2` 写回），则 $t+1$ 不得发射单拍 `alu` 写 `r` 指令；`vlda $w` 在 $t$ 发射（`E7`），则 $t+5$ 不得在 `st` 槽发射 `vpack`（`E2`）。`lda r0` 与单拍 `add` 分属不同的组，互不冲突。实测（探针 P-07）：`mul` 在 $t$、单拍 `add` 在 $t+1$ 发射，两者同拍写回时，无论目的寄存器是否相同，都只有 `add` 的结果被写入，`mul` 的写回被丢弃，核心照常发射、不报错。其他写回组的违反后果尚未测量。即使是已测的这一组，本手册仍将违反此规则视为未定义行为。
 
 | 写回组 | 成员（写回级） |
 |---|---|
@@ -249,7 +258,7 @@ $$\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)$
    - `ldb` 槽的 `vldb.4x*` 不得与 `lda` 槽中任何访存类指令（`lda*`、`vlda*`、`st.s8/s16`、`lda.tm`）同包。
    - `lda.tm` 与 `st.tm` 不得同包。
    - `vst.srs` 在 $t$ 发射，则 $t+2$ 不得在 `st` 槽发射其他存储（`st`、`vst`、`vst.128`、`vst.pack`、`vst.conv`、`st.tm`、`st $q`）。
-3. **子字存储窗口。** `st.s8/s16` 在 `E5` 读整字、`E11` 写回。工具链保证：与它同包或在其后 6 个包内（$t .. t+6$）不发射其他加载或存储，`vst.srs`/`vst.conv` 不在 $t-2 .. t+4$ 发射。LLVM 把这条约束建模为“弱资源”，注释说明其目的是在读改写期间与其他访存保持距离，并未说明硬件要求。因此本手册只规定：在此窗口内访问同一 32-bit 字的结果未定义；访问其他地址是否安全待实测（探针 P-13）。
+3. **子字存储窗口。** `st.s8/s16` 在 `E5` 读整字、`E11` 写回。工具链保证：与它同包或在其后 6 个包内（$t .. t+6$）不发射其他加载或存储，`vst.srs`/`vst.conv` 不在 $t-2 .. t+4$ 发射。LLVM 把这条约束建模为“弱资源”，注释说明其目的是在读改写期间与其他访存保持距离，并未说明硬件要求。因此本手册只规定：在此窗口内访问同一 32-bit 字的结果未定义；访问其他地址是否安全待实测（探针 P-13）。实测（探针 P-13）：`st.s8` 在 $t$ 发射后，若在 $t .. t+5$ 用普通 `st` 改写同一个字的其他字节，该写入会被 `st.s8` 在 `E11` 回写的整字覆盖而丢失；$t+6$ 及以后发射的 `st` 不受影响。这与 `st.s8` 在 `E5` 读出整字、在 `E11` 写回合并结果的模型一致。
 4. **锁与流指令的间隔。** 锁指令（`acq`/`rel` 及其 `.cond` 形式）占用 `E2..E5`。工具链让流指令的下列区间不与之重叠：`mov $r, SS` 的 `E1..E7`、`mov ms` 的 `E2..E3`、`mov.ph`/`mov.cph` 的 `E2..E6`、Cascade 读写的 `E2..E7`。这是调度模型中的弱约束，硬件是否要求未公开。
 
 > [!NOTE]

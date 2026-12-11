@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Build and run AIE2 NPU1 pipeline hazard probes."""
+import argparse
+import csv
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+BUILD = Path("/tmp/aie2_pipeline_probes_build")
+DEVICE = Path("/dev/accel/accel0")
+KERNEL = "aie2_pipeline_hazards_probe"
+WORDS = 64
+BUFFER_LAYOUT = struct.Struct(f"<{WORDS}I")
+LOAD_OLD, LOAD_NEW = 0x11223344, 0x55667788
+STORE_OLD = 0x76543210
+RMW_BYTE, RMW_WORD = 0x76543278, 0x76AA3210
+P07_SCAN = (
+    ("vadd", "p07_vadd {d}", 3, 1, 9, 6, 8),
+    ("vmac", "p07_mac {d}, 0", 4, 2, 8, 16, 8),
+    ("vmac_f", "p07_mac {d}, 1", 6, 4, 0x41000000, 0x41800000, 8),
+    ("mul_add", "p07_mul {d}", 3, 2, 17, 16, 1),
+)
+P13_SCAN = (
+    ("word", 0x12345678, 1),
+    ("srs", 0x23452345, 2),
+    ("byte", 0x76543278, 6),
+)
+
+
+@dataclass(frozen=True)
+class Case:
+    probe: str
+    variant: str
+    distance: int
+    body: str
+    expected: tuple[tuple[int, ...], ...] = ()
+    output_word: int = 3
+    conflict_slot: int | None = None
+
+    @property
+    def name(self):
+        return f"{self.probe.replace('-', '').lower()}_{self.variant}_{self.distance}"
+
+    @property
+    def packets(self):
+        return 9 if self.conflict_slot is not None else self.distance + 1
+
+    @property
+    def cycles(self):
+        bank_stall = self.conflict_slot is not None and self.variant.endswith("_same")
+        return 9 + self.packets + int(bank_stall)
+
+
+def cases():
+    for slot in (3, 1):
+        for load, lanes in (("lda", 1), ("vlda", 8)):
+            for bank, offset in (("separate", 80), ("same", 68)):
+                expected = ((LOAD_OLD,) * lanes,) * 3 + ((LOAD_NEW,) * lanes,) * 2
+                yield Case("P-06", f"{load}_{bank}", slot,
+                           f"p06 {int(lanes == 8)}, {offset}, {slot}", expected,
+                           output_word=8 if lanes == 8 else 3, conflict_slot=slot)
+
+    for variant, body, limit, first, old, new, lanes in P07_SCAN:
+        for d in range(limit, 0, -1):
+            expected = (new if d >= first else old,) * lanes
+            yield Case("P-07", variant, d, body.format(d=d), (expected,),
+                       output_word=8 if lanes == 8 else 3)
+        yield Case("P-07", variant, 0, body.format(d=0))
+
+    yield Case("P-07", "mul_add_nc", 0, "p07_mul 0, 1", ((17,),))
+    for d in (2, 1):
+        yield Case("P-07", "port_same", d, f"p07_port {d}, 1", ((12, 11),))
+        yield Case("P-07", "port_different", d, f"p07_port {d}, 0",
+                   ((6 if d == 2 else 7, 12),))
+
+    for variant, new, first in P13_SCAN:
+        for d in range(10, -1, -1):
+            expected = ((new if d >= first else STORE_OLD, new),)
+            if variant == "byte" and d == 0:
+                expected = ()  # Both instructions need the LDA slot.
+            yield Case("P-13", variant, d, f"p13 {variant}, {d}", expected)
+
+    for d in range(10, -1, -1):
+        yield Case("P-13", "rmw", d, f"p13_rmw {d}",
+                   ((RMW_BYTE if d < 6 else RMW_WORD,),))
+
+
+def compile_image(directory):
+    import aie.iron as iron
+    from aie.dialects.aiex import npu_maskwrite32
+    from aie.iron import CompileTime, Kernel, ObjectFifo, Program, Runtime, Worker
+    from aie.iron.device import NPU1, Tile
+    import numpy as np
+
+    buffer_type = np.ndarray[(WORDS,), np.dtype[np.int32]]
+
+    @iron.jit
+    def design(*, object_path: CompileTime[str]):
+        source = ObjectFifo(buffer_type, name="probe_input")
+        sink = ObjectFifo(buffer_type, name="probe_output")
+        kernel = Kernel(KERNEL, object_path, arg_types=[buffer_type, buffer_type],
+                        stack_size_override=256)
+
+        def core(in_fifo, out_fifo, function):
+            input_buffer = in_fifo.acquire(1)
+            output_buffer = out_fifo.acquire(1)
+            function(input_buffer, output_buffer)
+            in_fifo.release(1)
+            out_fifo.release(1)
+
+        def sequence(host_input, host_output, in_fifo, out_fifo):
+            # Core_Processor_Bus_Control enables lda.tm.
+            npu_maskwrite32(column=0, row=2, address=0x32038, value=1, mask=1)
+            in_fifo.fill(host_input)
+            out_fifo.drain(host_output, wait=True)
+
+        runtime = Runtime(sequence, [buffer_type, buffer_type, source.prod(), sink.cons()])
+        worker = Worker(core, [source.cons(), sink.prod(), kernel], tile=Tile(0, 2),
+                        while_true=False)
+        return Program(NPU1(), runtime, workers=[worker]).resolve_program()
+
+    program = design.specialize(object_path=str(directory / "probe.o"), use_cache=False)
+    program.compile(directory / "probe.xclbin", directory / "insts.bin")
+
+
+def dispatch_image(directory, output):
+    import numpy as np
+    import pyxrt
+
+    insts = (directory / "insts.bin").read_bytes()
+    fixture = (directory / "input.bin").read_bytes()
+    device = pyxrt.device(0)
+    xclbin = pyxrt.xclbin(str(directory / "probe.xclbin"))
+    device.register_xclbin(xclbin)
+    context = pyxrt.hw_context(device, xclbin.get_uuid())
+    kernel = pyxrt.kernel(context, "MLIR_AIE")
+
+    def buffer(index, data, flags):
+        bo = pyxrt.bo(device, len(data), flags, kernel.group_id(index))
+        np.frombuffer(bo.map(), dtype=np.uint8)[:len(data)] = np.frombuffer(data, dtype=np.uint8)
+        bo.sync(pyxrt.xclBOSyncDirection.XCL_BO_SYNC_BO_TO_DEVICE, len(data), 0)
+        return bo
+
+    inst_bo = buffer(1, insts, pyxrt.bo.cacheable)
+    in_bo = buffer(3, fixture, pyxrt.bo.host_only)
+    out_bo = buffer(4, b"\xff" * BUFFER_LAYOUT.size, pyxrt.bo.host_only)
+    run = pyxrt.run(kernel)
+    for index, arg in enumerate((3, inst_bo, len(insts), in_bo, out_bo)):
+        run.set_arg(index, arg)
+    run.start()
+    state = run.wait(2000)
+    print(f"XRT state {state}", flush=True)
+    if state != pyxrt.ert_cmd_state.ERT_CMD_STATE_COMPLETED:
+        raise RuntimeError(f"XRT dispatch did not complete: {state}")
+    out_bo.sync(pyxrt.xclBOSyncDirection.XCL_BO_SYNC_BO_FROM_DEVICE, BUFFER_LAYOUT.size, 0)
+    output.write_bytes(memoryview(out_bo.map())[:BUFFER_LAYOUT.size])
+
+
+def command(args, log, env, timeout=None):
+    with log.open("wb") as output:
+        return subprocess.run(args, cwd=log.parent, env=env, stdout=output,
+                              stderr=subprocess.STDOUT, timeout=timeout).returncode
+
+
+PACKET = re.compile(r"^\s*[a-f0-9]+: (?:[a-f0-9]{2} )+\s*(.*?)\s*$")
+
+
+def packets(disassembly):
+    region = disassembly.split("<test_begin>:", 1)[1].split("<test_end>:", 1)[0]
+    return [match[1] for line in region.splitlines() if (match := PACKET.match(line))]
+
+
+def build_case(case, directory, template, peano, env):
+    directory.mkdir()
+    source = directory / "probe.s"
+    source.write_text(template.replace("PROBE_BODY", case.body))
+    fixture = [LOAD_NEW if case.conflict_slot is not None else STORE_OLD] * WORDS
+    if case.variant == "srs":
+        fixture[16:24] = [0x23452345] * 8
+    (directory / "input.bin").write_bytes(BUFFER_LAYOUT.pack(*fixture))
+
+    asm_log = directory / "assembler.log"
+    status = command([peano / "clang", "--target=aie2", "-c", source,
+                      "-o", directory / "probe.o"], asm_log, env)
+    if not case.expected:
+        if status == 1 and "error: incorrect bundle" in asm_log.read_text():
+            return
+        raise RuntimeError(f"expected an incorrect bundle diagnostic; see {asm_log}")
+    if status:
+        raise RuntimeError(f"assembly failed; see {asm_log}")
+
+    compile_log = directory / "compile.log"
+    if command([sys.executable, __file__, "--compile-image", directory], compile_log, env):
+        raise RuntimeError(f"image compilation failed; see {compile_log}")
+    project = directory / "probe.prj"
+    elf, = project.glob("elfs_main_core_0_2/*.elf")
+    for binary, name in ((directory / "probe.o", "probe.dis"), (elf, "linked.dis")):
+        log = directory / name
+        if command([peano / "llvm-objdump", "-dr", binary], log, env):
+            raise RuntimeError(f"disassembly failed; see {log}")
+
+    linked = (directory / "linked.dis").read_text()
+    obj_packets = packets((directory / "probe.dis").read_text())
+    if obj_packets != packets(linked) or len(obj_packets) != case.packets:
+        raise RuntimeError("unexpected linked instruction packets")
+    if case.conflict_slot is not None:
+        slot = case.conflict_slot
+        if ";" not in obj_packets[slot] or obj_packets[1:slot] + obj_packets[slot + 1:4] != ["nop"] * 2:
+            raise RuntimeError("unexpected placement of the load/store bundle")
+    elif obj_packets[1:-1] != ["nop"] * max(0, case.distance - 1) or (
+            case.distance == 0 and ";" not in obj_packets[0]):
+        raise RuntimeError("unexpected producer/consumer packet spacing")
+
+    # Check the control packet overlay and the FIFO addresses used in the call.
+    physical = (project / "input_with_addresses.mlir").read_text()
+    exits = [line for line in physical.splitlines() if "aie.masterset" in line]
+    if not exits or any("keep_pkt_header = true" not in line for line in exits):
+        raise RuntimeError("missing keep_pkt_header = true on a packet route")
+    call = linked.split(f"<{KERNEL}>:", 1)[0]
+    operands = rf"R_AIE_1\s+{KERNEL}\b([\s\S]*?)\brel\b"
+    match = re.search(operands, call)
+    if not match or not re.search(r"movxm\s+p0, #0x78000\b", match[1]) or not re.search(
+            r"movxm\s+p1, #0x70400\b", match[1]):
+        raise RuntimeError("unexpected input/output pointers at the assembly call")
+
+
+def check_device():
+    if not DEVICE.is_char_device():
+        raise RuntimeError(f"NPU device unavailable: {DEVICE}")
+    status = subprocess.run(["fuser", str(DEVICE)], capture_output=True, text=True, timeout=5)
+    if status.returncode == 0:
+        raise RuntimeError(f"NPU is occupied by PID(s) {status.stdout.strip()}")
+    if status.returncode != 1 or status.stderr.strip():
+        raise RuntimeError(f"cannot check NPU occupancy: {status.stderr.strip()}")
+
+
+def run_case(case, directory, repeat, env, writer):
+    check_device()
+    output = directory / f"output_{repeat}.bin"
+    log = directory / f"run_{repeat}.log"
+    try:
+        status = command([sys.executable, __file__, "--dispatch-image", directory, output],
+                         log, env, timeout=60)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"dispatch exceeded 60 s; see {log}") from exc
+    if status:
+        raise RuntimeError(f"dispatch failed; see {log}")
+
+    words = BUFFER_LAYOUT.unpack(output.read_bytes())
+    start, end, cycles = words[:3]
+    timing_ok = cycles == case.cycles == ((end - start) & 0xFFFFFFFF)
+    observed = []
+    passed = True
+    offset = case.output_word
+    for index, expected in enumerate(case.expected):
+        actual = words[offset:offset + len(expected)]
+        observed.append(actual)
+        offset += len(expected)
+        distance = index + 4 if case.conflict_slot is not None else case.distance
+        row_ok = timing_ok and actual == expected
+        writer.writerow((case.probe, case.variant, distance, case.conflict_slot, repeat,
+                         " ".join(f"0x{value:08x}" for value in expected),
+                         " ".join(f"0x{value:08x}" for value in actual), start, end, cycles,
+                         "PASS" if row_ok else "FAIL"))
+        if not row_ok:
+            print(f"{case.name} run {repeat} at {distance} FAIL: "
+                  f"values {actual} vs {expected}, cycles {cycles} vs {case.cycles}",
+                  file=sys.stderr)
+        passed &= row_ok
+    return cycles, tuple(observed), passed
+
+
+def summary(probe, results):
+    # Use the first dispatch of each case for the headline. All repeats are checked.
+    def first_seen(variant, value):
+        distances = [case.distance for case, (_, values, _) in results.items()
+                     if case.variant == variant and values[0][0] == value]
+        return min(distances, default="-")
+
+    def describe(values):
+        return "/".join(map(str, sorted(set(values)))) or "-"
+
+    if probe == "P-06":
+        first = [next((k for k, sample in enumerate(values, 4)
+                       if all(lane == LOAD_NEW for lane in sample)), "-")
+                 for _, values, _ in results.values()]
+        separate = [cycles for case, (cycles, _, _) in results.items()
+                    if case.variant.endswith("_separate")]
+        same = [cycles for case, (cycles, _, _) in results.items()
+                if case.variant.endswith("_same")]
+        return f"first k={describe(map(str, first))}, cycles same/separate={describe(same)}/{describe(separate)}"
+    if probe == "P-07":
+        distances = "/".join(str(first_seen(variant, new))
+                             for variant, _, _, _, _, new, _ in P07_SCAN)
+        ports = {case.variant: values[0] for case, (_, values, _) in results.items()
+                 if case.distance == 1}
+        return (f"first d={distances}, port same={ports.get('port_same', '-')}, "
+                f"different={ports.get('port_different', '-')}")
+    distances = "/".join(str(first_seen(variant, new)) for variant, new, _ in P13_SCAN)
+    return f"first d={distances}, first full-word RMW d={first_seen('rmw', RMW_WORD)}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compile-only", action="store_true", help="build and check images offline")
+    parser.add_argument("--case", default="*", help="select cases by shell glob (e.g. 'p06_*')")
+    parser.add_argument("--repeat", type=int, default=3, help="dispatches per case (default: 3)")
+    args = parser.parse_args()
+    if args.repeat < 1:
+        parser.error("--repeat must be positive")
+    selected = [case for case in cases() if fnmatchcase(case.name, args.case)]
+    if not selected:
+        parser.error("no matching cases")
+    if "PEANO_INSTALL_DIR" not in os.environ:
+        parser.error("set PEANO_INSTALL_DIR to the llvm-aie installation directory")
+    peano = Path(os.environ["PEANO_INSTALL_DIR"]).resolve() / "bin"
+
+    BUILD.mkdir(exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="run-", dir=BUILD))
+    env = dict(os.environ, NPU2="0", PYTHONDONTWRITEBYTECODE="1",
+               NPU_CACHE_HOME=str(directory / "cache"), TMPDIR=str(directory / "tmp"))
+    Path(env["TMPDIR"]).mkdir()
+    template = (HERE / "pipeline_hazards.s").read_text()
+    runnable = [case for case in selected if case.expected]
+    print(f"{directory} ({len(runnable)} runnable, {len(selected) - len(runnable)} bundle checks)",
+          flush=True)
+    for case in selected:
+        try:
+            build_case(case, directory / case.name, template, peano, env)
+        except (OSError, RuntimeError, ValueError, IndexError) as exc:
+            print(f"{case.probe} FAIL ({case.name}): {exc}", file=sys.stderr)
+            return 1
+    if args.compile_only:
+        print("Offline build and packet checks passed")
+        return 0
+
+    results = {}
+    failed = set()
+    with (directory / "results.csv").open("w", newline="") as file:
+        writer = csv.writer(file, lineterminator="\n")
+        writer.writerow(("probe", "variant", "distance", "conflict_slot", "run_id", "expected",
+                         "observed", "timer_start", "timer_end", "cycles", "verdict"))
+        for case in selected:
+            if not case.expected:
+                writer.writerow((case.probe, case.variant, case.distance, "", "", "", "",
+                                 "", "", "", "assembler rejected"))
+                continue
+            try:
+                for repeat in range(1, args.repeat + 1):
+                    result = run_case(case, directory / case.name, repeat, env, writer)
+                    results.setdefault(case, result)
+                    if not result[2]:
+                        failed.add(case.probe)
+            except (OSError, RuntimeError, struct.error, subprocess.TimeoutExpired) as exc:
+                print(f"{case.name} run {repeat}: {exc}", file=sys.stderr)
+                failed.update(item.probe for item in runnable[runnable.index(case):])
+                break
+    for probe in dict.fromkeys(case.probe for case in selected):
+        probe_results = {case: result for case, result in results.items() if case.probe == probe}
+        status = "FAIL" if probe in failed else "PASS"
+        detail = summary(probe, probe_results) if probe_results else "bundle checks only"
+        if probe in failed and not probe_results:
+            detail = "no observations"
+        print(f"{probe} {status} {detail}")
+    return int(bool(failed))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--compile-image"]:
+        compile_image(Path(sys.argv[2]))
+    elif sys.argv[1:2] == ["--dispatch-image"]:
+        dispatch_image(Path(sys.argv[2]), Path(sys.argv[3]))
+    else:
+        raise SystemExit(main())
