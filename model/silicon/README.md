@@ -55,3 +55,19 @@ python run_done_and_lock_limits.py
 ```
 
 运行前脚本会核对链接后的指令包和物理路由头。每次 dispatch 前检查设备占用，XRT 等待上限为 2 秒，进程超时为 60 秒；默认每档独立运行 3 次。DONE 结果反映标记存储的可见性，本探针没有直接读取测试核心的 `CORE_STATUS.lock_stall` 位。
+
+## 数据地址窗口探针
+
+`address_windows.s` 和 `run_address_windows.py` 测量 AIE2 核心普通 load/store 对 `0x00000–0x7FFFF` 的译码，重点是 `0x00000–0x3FFFF` 与 `0x40000–0x7FFFF` 的关系。被测核心取阵列内部的 (1,3)，四个方向各有 memory module：South (1,2)、West (0,3)、North (1,4)、本地 (1,3)。探针先通过 NPU 控制流在四个 module 的相同偏移预写不同签名，再由被测核心读写，结果由北侧相邻核心延时后分早、晚两次读出，主机的完成等待不依赖被测核心。被测核心的 `CORE_STATUS` 和 4 个事件状态字在访问前后各读一次，运行结束后经 NPU 控制寄存器复位。
+
+在 Ryzen 7 8845HS 上，高窗口 `0x40000/0x50000/0x60000/0x70000` 依次对应 South、West、North、本地 module，与文档一致。低窗口按 64 KiB 分块，`0x00000/0x10000/0x20000/0x30000` 块分别与 South、West、North、本地 module 相同，即 `addr ^ 0x40000`（此范围内等价于 `addr + 0x40000`）：读取起点、`0x1000`、`0x7FFC`、`0xFFFC` 四种块内偏移均读到对应高窗口的签名，没有读零，也没有停顿；store 到低地址会写入对应的物理 module，其余三个 module 不变。每次低地址访问都置位 `DM_ADDRESS_OUT_OF_RANGE`（事件 60）及错误组事件，`CORE_STATUS` 仍只有 enable 位，核心未被停住。post-increment 指针从 `0x3FFFC` 加 4 得 `0x40000`，继续读出 South 的签名，指针没有回绕；从 `0x7FFFC` 加 4 得 `0x80000`，指针保留 20 位值。
+
+```bash
+python run_address_windows.py --compile-only
+fuser -v /dev/accel/accel0
+python run_address_windows.py --case high_base --repeat 1
+python run_address_windows.py --case low_01000 --repeat 1
+python run_address_windows.py
+```
+
+每个低地址读或写是独立的一档、独立编译，且新档位先单独试跑一次。运行前脚本核对链接后的测试地址、指令包和物理路由头，每次 dispatch 前检查设备占用；XRT 等待上限为 2 秒，进程超时为 60 秒，每档默认运行 3 次。运行结束后脚本复位被测核心。本探针没有覆盖阵列边缘缺少邻居的核心，也没有测试向量 load/store 和多字访问。
