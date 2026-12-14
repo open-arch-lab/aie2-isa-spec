@@ -40,3 +40,18 @@ fuser -v /dev/accel/accel0
 python run_lock_release_ordering.py --case acq_word_4 --repeat 1
 python run_lock_release_ordering.py
 ```
+
+## `done` 与锁立即数边界探针
+
+`done_and_lock_limits.s` 和 `run_done_and_lock_limits.py` 测量 `done` 之后的存储包，以及 `acq -64` 和大于 63 的 `rel` 增量。DONE 探针先将 12 个不同标记写入本地缓冲区，再在 `done` 后逐包写入相同标记；NOP 档作为存储与回读对照。锁探针由相邻核心观察锁值和溢出／下溢状态，`acq -64` 档完成观察后复位测试核心。
+
+在 Ryzen 7 8845HS 上，`done` 后第 1–4 个标记写入可见，第 5–12 个仍为初始化值，3 次结果一致；NOP 对照的 12 个标记全部可见。`acq -1` 将锁值从 5 减至 4，`rel +1` 将其从 5 加至 6。`acq -64` 在初值 0 和 63 时均未见核心继续推进，锁值保持不变。`rel` 寄存器值 64、65、127 的实测结果依次为锁值 5、6、4，其中前两档置下溢状态。
+
+```bash
+python run_done_and_lock_limits.py --compile-only
+fuser -v /dev/accel/accel0
+python run_done_and_lock_limits.py --case acq_control --repeat 1
+python run_done_and_lock_limits.py
+```
+
+运行前脚本会核对链接后的指令包和物理路由头。每次 dispatch 前检查设备占用，XRT 等待上限为 2 秒，进程超时为 60 秒；默认每档独立运行 3 次。DONE 结果反映标记存储的可见性，本探针没有直接读取测试核心的 `CORE_STATUS.lock_stall` 位。
