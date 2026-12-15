@@ -37,7 +37,7 @@ Register: conf ($c in r0..r31, 32-bit Matrix & Accumulator Control Word)
 
 ### 7.1.2 硬件矩阵/卷积/逐元素/稀疏模式 `(amode, bmode, variant)` 对照总表
 
-下表列出全部 26 种合法模式。`conf[15:14]` 保留，软件应写 `0`。保留位非零、或使用下表未列出的 `(amode, bmode, variant)` 组合时，行为未定义。
+下表列出全部 26 种合法模式。`conf[15:14]` 保留，软件应写 `0`。保留位非零、或使用下表未列出的 `(amode, bmode, variant)` 组合时，行为未定义。在 8845HS 上以 INT8×INT8 `vmul`（`conf = 0x00000008`，输入各通道为 1，经 SRS 写回 32 个 8-bit 结果，基线各通道为 8）做了如下实测：`conf[15]` 或 `conf[24]` 置 1，结果与基线相同；未列出的 `amode = 3` 得到 16 个正常值和 16 个 0；未列出的 `variant = 7` 全部为 0。所有情形核心均继续运行。这些只是个别组合的观测，不构成保证，其余组合仍未定义。
 
 | 累加器类型 (`amode`) | `bmode` | `variant` | 形状标识 | 左操作数 A (`$s1`) | 右操作数 B (`$s2`) | 每条指令乘加数 ($M \times K \times N$ 或并行度) |
 |---|---:|---:|---|---|---|---|
@@ -211,4 +211,4 @@ Slot: vec (26-bit) | Format: Floating-Point VACC.F (Row 1) & VNEG.F / VCLR_BF (R
 | `vadd.f` / `vsub.f` `$dst, $acc1, $acc2, $c` | `bm0..8` | `{c[4:0], acc1[4:0], 1'b0, 2'b00, acc2[4:0], dst[4:0], md2, 2'b10}` | 6 拍 | `md2=0`: `acc1+acc2`; `md2=1`: `acc1-acc2` (`16×fp32`) |
 | `vnegsub.f` / `vnegadd.f` | `bm0..8` | `{c[4:0], acc1[4:0], 1'b1, 2'b00, acc2[4:0], dst[4:0], md2, 2'b10}` | 6 拍 | `md2=0`: `-acc1+acc2`; `md2=1`: `-acc1-acc2` (`16×fp32`) |
 | `vneg.f $dst, $acc1, $c` | `bm0..8` | `{c[4:0], acc1[4:0], 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 16×`fp32` 逐元素取负 |
-| `vclr $dst` (`bml0..bmh8`) | `bm0..8` | `{5'b00000, 5'b11111, 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 512-bit `$dst = 0`。工具链调度模型（`II_VCLRf`）显示它在 `E7` 读 `crFPMask`、写 `srFPFlags`；它是否真的会改变 `srFPFlags` 未经实测 |
+| `vclr $dst` (`bml0..bmh8`) | `bm0..8` | `{5'b00000, 5'b11111, 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 512-bit `$dst = 0`。工具链调度模型（`II_VCLRf`）显示它在 `E7` 读 `crFPMask`、写 `srFPFlags`；在 8845HS 上实测，`crFPMask = 31` 时执行 `vclr bml0`，`srFPFlags` 初值为 `0` 或 `0x1F` 均保持不变；其他掩码与浮点异常条件下的行为未测 |

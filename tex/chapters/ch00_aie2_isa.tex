@@ -112,7 +112,7 @@ AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\all
   \item 外部存储映射 AXI4 主设备（如 PS 或主机）对本 Tile 的访问。
   \item 事件单元的动作（event actions）和调试器暂停。
 \end{itemize}
-  \item \textbf{停顿期间的在途指令。} 核心停顿时，已发射的在途指令随发射一起冻结，在途指令之间的相对拍距保持不变，因此 §3.4 的可见延迟按发射的指令包计数，不因停顿而缩短。这一行为已在数据存储 Bank 冲突引起的停顿上实测确认：在一条 \isacode{lda}/\isacode{vlda} 写回之前插入一次冲突，计时多出 1 拍，但后续指令仍在相隔 7 个包时才读到新值。锁、流端口等其他停顿来源尚未单独测量，依赖精确拍距的代码仍不宜跨越这些可能停顿的指令。
+  \item \textbf{停顿期间的在途指令。} 核心停顿时，已发射的在途指令随发射一起冻结，在途指令之间的相对拍距保持不变，因此 §3.4 的可见延迟按发射的指令包计数，不因停顿而缩短。这一行为已在数据存储 Bank 冲突引起的停顿上实测确认：在一条 \isacode{lda}/\isacode{vlda} 写回之前插入一次冲突，计时多出 1 拍，但后续指令仍在相隔 7 个包时才读到新值。在 8845HS 上对相邻 Tile 引起的锁等待也做了同样的测量：在 \isacode{lda} 或 \isacode{vlda} 与等待锁的指令相邻发射、等待约 128 个包后，后续指令仍在相隔 7 个包时读到新值，与停顿时在途指令整体冻结一致，但这一读回不能完全区分整体冻结和部分排空。流端口停顿尚未测量，依赖精确拍距的代码仍不宜跨越这些可能停顿的指令。
   \item \textbf{5 个分支延迟槽。} 控制转移指令（\isacode{j}、\isacode{jl}、\isacode{jz}、\isacode{jnz}、\isacode{jnzd}、\isacode{ret lr}）没有分支预测。紧随其后的 5 个指令包无论是否跳转都会执行。
   \item \textbf{相邻共享存储。} 每个 Tile 的 64 KB 数据存储模块位于核心东侧，程序员视角下分为 4 个 16 KB Bank。阵列内部的核可以用 20-bit 字节地址访问南、西、北三个相邻存储模块和本地（东侧）模块，共 4×64 KB，地址映射见 §1.2.1。同时可见 4×16 把 6-bit 锁，锁号的方向顺序与存储模块相同（§8.1）。阵列边缘的 Tile 可见的相邻模块相应减少。
   \item \textbf{计算与数据整形分离。} \isacode{vec} 槽负责矩阵乘累加和累加器运算；1D SIMD 运算、比较和 \isacode{vshuffle} 在 \isacode{mv} 槽；升精度（UPS）、移位舍入饱和（SRS）、4/8-bit 打包解包和稀疏解压嵌在 \isacode{lda}、\isacode{ldb}、\isacode{st} 的访存通路中。
@@ -216,7 +216,7 @@ AIE2 指令集包含 608 种槽内指令编码、78 种 VLIW 包模板和 393 �
 图中字段分三类：
 
 \begin{enumerate}
-  \item 二进制常量（如 \isacode{1}、\isacode{00}、\isacode{1110}）：固定位，软件必须按图写入。它们多数是区分操作码的位；另有一部分是工具链编码表中固定写 \isacode{0} 的保留位（SBZ，Should-Be-Zero），硬件是否检查这些位没有公开资料，写入非零值的行为未定义。
+  \item 二进制常量（如 \isacode{1}、\isacode{00}、\isacode{1110}）：固定位，软件必须按图写入。它们多数是区分操作码的位；另有一部分是工具链编码表中固定写 \isacode{0} 的保留位（SBZ，Should-Be-Zero），硬件是否检查这些位没有公开资料，写入非零值的行为未定义。在 8845HS 上的两个实测例子：将 \isacode{vadd.32} 的一个未用位置 1，结果不变；将 \isacode{lda.s8} 的一个固定位置 1，该指令字被译成 \isacode{vlda}，结果随之改变。后一例说明这类固定位可能参与指令格式译码，不能当作可忽略的位。两例均未观察到核心停止，也不能推广到其他指令或字段。
   \item \isacode{x}、\isacode{xx}：真正的无关位（Don't-Care），只用于工具链编码表中明确标为 dontcare 的位，例如寄存器锁号的 \isacode{[14]}、64-bit 标量操作数的低 2 位、\isacode{padd*} 的填充位。工具链汇编时写 \isacode{0}，反汇编时忽略。软件应写 \isacode{0}。
   \item 命名字段（如 \isacode{mRx0}、\isacode{dst}、\isacode{imm[10:6]}、\isacode{ag\_\allowbreak{}all}）：操作数或子编码。拆到不连续位段的立即数用 \isacode{[hi:lo]} 标出各段，如 \isacode{movxm} 的 \isacode{i[31:12]} 和 \isacode{i[11:0]}。
 \end{enumerate}

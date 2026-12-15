@@ -159,7 +159,7 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
 
 \subsection{硬件矩阵/卷积/逐元素/稀疏模式 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)} 对照总表}
 
-下表列出全部 26 种合法模式。\isacode{conf[15:14]} 保留，软件应写 \isacode{0}。保留位非零、或使用下表未列出的 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)} 组合时，行为未定义。
+下表列出全部 26 种合法模式。\isacode{conf[15:14]} 保留，软件应写 \isacode{0}。保留位非零、或使用下表未列出的 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)} 组合时，行为未定义。在 8845HS 上以 INT8×INT8 \isacode{vmul}（\isacode{conf = 0x00000008}，输入各通道为 1，经 SRS 写回 32 个 8-bit 结果，基线各通道为 8）做了如下实测：\isacode{conf[15]} 或 \isacode{conf[24]} 置 1，结果与基线相同；未列出的 \isacode{amode = 3} 得到 16 个正常值和 16 个 0；未列出的 \isacode{variant = 7} 全部为 0。所有情形核心均继续运行。这些只是个别组合的观测，不构成保证，其余组合仍未定义。
 
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{12.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.6mm}@{}}
@@ -582,7 +582,7 @@ for (int m = 0; m < 4; ++m) {
 \isacode{vadd.f} / \isacode{vsub.f} \isacode{\$dst,\allowbreak{} \$acc1,\allowbreak{} \$acc2,\allowbreak{} \$c} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 1'b0,\allowbreak{} 2'b00,\allowbreak{} acc2[4:0],\allowbreak{} dst[4:0],\allowbreak{} md2,\allowbreak{} 2'b10\}} & 6 拍 & \isacode{md2=0}: \isacode{acc1+acc2}; \isacode{md2=1}: \isacode{acc1-acc2} (\isacode{16×fp32}) \\
 \isacode{vnegsub.f} / \isacode{vnegadd.f} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 1'b1,\allowbreak{} 2'b00,\allowbreak{} acc2[4:0],\allowbreak{} dst[4:0],\allowbreak{} md2,\allowbreak{} 2'b10\}} & 6 拍 & \isacode{md2=0}: \isacode{-acc1+acc2}; \isacode{md2=1}: \isacode{-acc1-acc2} (\isacode{16×fp32}) \\
 \isacode{vneg.f \$dst,\allowbreak{} \$acc1,\allowbreak{} \$c} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 16×\isacode{fp32} 逐元素取负 \\
-\isacode{vclr \$dst} (\isacode{bml0..bmh8}) & \isacode{bm0..8} & \isacode{\{\allowbreak{}5'b00000,\allowbreak{} 5'b11111,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 512-bit \isacode{\$dst = 0}。工具链调度模型（\isacode{II\_\allowbreak{}VCLRf}）显示它在 \isacode{E7} 读 \isacode{crFPMask}、写 \isacode{srFPFlags}；它是否真的会改变 \isacode{srFPFlags} 未经实测 \\
+\isacode{vclr \$dst} (\isacode{bml0..bmh8}) & \isacode{bm0..8} & \isacode{\{\allowbreak{}5'b00000,\allowbreak{} 5'b11111,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 512-bit \isacode{\$dst = 0}。工具链调度模型（\isacode{II\_\allowbreak{}VCLRf}）显示它在 \isacode{E7} 读 \isacode{crFPMask}、写 \isacode{srFPFlags}；在 8845HS 上实测，\isacode{crFPMask = 31} 时执行 \isacode{vclr bml0}，\isacode{srFPFlags} 初值为 \isacode{0} 或 \isacode{0x1F} 均保持不变；其他掩码与浮点异常条件下的行为未测 \\
 \bottomrule
 \end{longtable}
 \endgroup

@@ -261,18 +261,18 @@ Slot: alu (20-bit) | Format: Indirect Jump / Call / Return / JNZD
 
 1. 延迟槽内不得放任何控制转移指令（`j`、`jl`、`jz`、`jnz`、`jnzd`、`ret`）。
 2. 延迟槽内放 `done`、可能阻塞的 `acq`、`event`，或延迟槽与零开销循环末包（`le`）重叠时的行为没有公开资料，本手册不作规定。
-3. 目标对齐：工具链要求函数入口 16 B 对齐（llvm-aie `AIEBaseISelLowering.cpp`：“Functions must be aligned on 16 byte boundaries”），并把调用返回点（`jl` 之后第 6 个包）和零开销循环首包 `ls` 填充到 16 B 边界（llvm-aie 回归用例 `pad-align-w-bundle.mir`）。实测在 16 B 对齐的调用与返回下行为正确。分支、返回或 `ls` 目标只按包（2 B）对齐时的行为未定义。
+3. 目标对齐：工具链要求函数入口 16 B 对齐（llvm-aie `AIEBaseISelLowering.cpp`：“Functions must be aligned on 16 byte boundaries”），并把调用返回点（`jl` 之后第 6 个包）和零开销循环首包 `ls` 填充到 16 B 边界（llvm-aie 回归用例 `pad-align-w-bundle.mir`）。实测在 16 B 对齐的调用与返回下行为正确。在 8845HS 上还实测了目标位于 2 mod 16 的情形：`j` 目标、`jl` 目标及 `ret` 返回点都能正确到达；但零开销循环的 `ls` 位于 2 mod 16 时只回跳一次，循环体执行两次后落下（`lc = 3` 时 `lc` 停在 2），因此 `ls` 必须 16 B 对齐。只测了 2 mod 16 这一种偏移；其他偏移、间接分支以及 `le` 不对齐的行为未定义。
 
 ### 4.4.3 零开销硬件循环（Zero-Overhead Loop, ZOL）状态机
 
 AIE2 支持不占任何分支延迟槽、不在循环体内消耗 `alu`/`lng` 槽位的零开销硬件循环。其机制完全由三个专用寄存器驱动，无需专用跳转指令：
 
-1. 循环前置配置（Prologue）与距离约束：软件通过 `movxm ls, #loop_body_start`、`movxm le, #loop_last_bundle_addr` 及 `movx lc, #N`（或 `add.nc lc, $trip_reg, #adj`）设置循环首包字节地址 `ls`、循环体最后一个 VLIW 包的起始字节地址 `le` 以及正整数迭代次数 `lc = N`（$N \ge 1$）。写 `ls`、`le`、`lc` 的包与 `le` 所指的循环末包之间，程序存储中至少相隔 112 B。工具链按 7 个 16 B 包计算这一距离（llvm-aie `AIE2InstrInfo.cpp`：“112 bytes distance from the loop setup to the loop end label”），不足时填充 `nop` 或展开前序迭代。距离不足时的后果未公开，行为未定义。
-2. 硬件自动回跳判定（`PC == le && lc > 1`）：每当取指到达起始地址等于 `le` 的循环末包时，取指状态机检查无符号计数器 `lc`：
-   - 若 `lc > 1`：`lc = lc - 1`，下一拍取指转到 `ls`，无气泡、无延迟槽。
+1. 循环前置配置（Prologue）与距离约束：软件通过 `movxm ls, #loop_body_start`、`movxm le, #loop_last_bundle_addr` 及 `movx lc, #N`（或 `add.nc lc, $trip_reg, #adj`）设置循环首包字节地址 `ls`、循环体最后一个 VLIW 包的起始字节地址 `le` 以及正整数迭代次数 `lc = N`（$N \ge 1$）。写 `ls`、`le`、`lc` 的包与 `le` 所指的循环末包之间，程序存储中至少相隔 112 B。工具链按 7 个 16 B 包计算这一距离（llvm-aie `AIE2InstrInfo.cpp`：“112 bytes distance from the loop setup to the loop end label”），不足时填充 `nop` 或展开前序迭代。距离不足时行为未定义。在 8845HS 上以 `lc = 3` 实测（距离指写 `lc` 的包到 `le` 所指末包）：112、96、80 B 都正常执行 3 次；64 B 的结果不稳定（三次运行中两次执行 4 次、一次只执行 1 次）；48、32、16 B 都只执行 1 次，`lc` 保持 3，直接落下。参考硬件的安全下限因此位于 64～80 B 之间，具体位置未确认，软件仍应遵守工具链的 112 B 要求。
+2. 硬件自动回跳判定（`PC == le && lc ≠ 1`）：每当取指到达起始地址等于 `le` 的循环末包时，取指状态机检查 32-bit 计数器 `lc`：
+   - 若 `lc ≠ 1`：`lc = lc - 1`（模 $2^{32}$），下一拍取指转到 `ls`，无气泡、无延迟槽。
    - 若 `lc == 1`：末包执行后不回跳、不递减，顺序执行 `le` 之后的包。退出后 `lc` 为 `1`，因此 `lc = N` 执行循环体 $N$ 次。
    - 零次迭代：硬件不会在入口跳过循环体。若次数可能为 `0`，软件须在进入前用条件跳转绕过。
-   - `lc = 0` 进入循环的行为未定义（UNPREDICTABLE）。实机观察到 `lc` 从 `0` 回卷到 `0xFFFFFFFF` 后继续循环，也观察到一次直接落下，触发条件未确认。
+   - `lc = 0` 进入循环的行为未定义（UNPREDICTABLE），软件不得依赖。按上述回跳规则，`lc = 0` 回卷到 `0xFFFFFFFF` 后继续循环，等价于 $2^{32}$ 次。在 8845HS 上实测：`ls`、`le` 均 16 B 对齐时，无论 `lc` 由 `movx` 还是 `add.nc` 写入，写 `lc` 的包到 `le` 的距离为 144～208 B，都观察到 `lc` 回卷后继续循环（观察时 `lc` 约为 `0xFFFFFFF0`，循环仍在进行）。`ls` 不按 16 B 对齐（2 mod 16）时，循环体执行两次后落下，与早先观察到的“一次直接落下”表现一致，但后者的触发条件未单独确认。
 
 ---
 
