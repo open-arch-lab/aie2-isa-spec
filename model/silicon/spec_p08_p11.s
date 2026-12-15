@@ -142,6 +142,53 @@ spec_probe:
         gap 12
         mov r4, srFPFlags
         st r4, [p0, #36]
+    .elseif PROBE_KIND == 15 || PROBE_KIND == 16
+        // P-11b: bf16 vector operands reside in shared words 64..79 and 96..111.
+        mov p4, p0
+        padda [p4], #256
+        .if P11B_MODE != 1
+            vlda wl1, [p4, #0]
+            vlda wh1, [p4, #32]
+            vlda wl0, [p4, #128]
+            vlda wh0, [p4, #160]
+            gap 8
+        .endif
+        // Initialize all accumulator destinations before setting the flags under test.
+        vclr bml0
+        .if P11B_MODE == 2
+            vclr bml1
+        .endif
+        gap 12
+        mov crFPMask, #P11B_MASK
+        mov srFPFlags, #P11B_INITIAL
+        gap 12
+        mov r4, srFPFlags
+        st r4, [p0, #32]
+        .if P11B_MODE == 0
+            // Dense bf16 multiply: sgn_x=sgn_y=1, other conf fields zero.
+            movxm r4, #0x31c
+            gap 8
+            vmul.f bml0, x1, x0, r4
+            gap 12
+        .elseif P11B_MODE == 1
+            .if P11B_DEST_BMH
+                vclr bmh0
+            .else
+                vclr bml0
+            .endif
+            gap 12
+        .else
+            movxm r4, #0x31c
+            gap 8
+            vmul.f bml0, x1, x0, r4
+            .if P11B_DISTANCE > 1
+                gap P11B_DISTANCE - 1
+            .endif
+            vclr bml1
+            gap 12
+        .endif
+        mov r4, srFPFlags
+        st r4, [p0, #36]
     .elseif PROBE_KIND == 9
         // P-09: INT8 x INT8 matrix multiply.  CONF_VALUE is supplied per case.
         movxm r4, #CONF_VALUE

@@ -190,8 +190,11 @@ python run_spec_p08_p11.py --case 'p08_*' --repeat 1
 python run_spec_p08_p11.py --case 'p09_*' --repeat 1
 python run_spec_p08_p11.py --case 'p10_*' --repeat 1
 python run_spec_p08_p11.py --case 'p11_*' --repeat 1
+python run_spec_p08_p11.py --compile-only --case 'p11b_*'
 python run_spec_p08_p11.py
 ```
+
+- **P-11 `vclr bm` 与 `srFPFlags`**：`p11b_invalid_*`、`p11b_overflow_*`、`p11b_tiny_*`、`p11b_subnormal_input_*`、`p11b_exact_zero_*` 和 `p11b_normal_*` 检查不同浮点结果及 `crFPMask`；`p11b_vclr_*` 扫描初始 flags 与掩码；`p11b_overlap_invalid_d1..d8` 检查异常 `vmul.f` 与 `vclr` 的包距。浮点配置使用合法 `(amode,bmode,variant)=(2,3,0)`，输入向量位于 shared word 64..79 与 96..111，flag 前后快照位于 word 8/9。实测掩码只保留打开的标志位；正规数下溢置 `Zero|Tiny`，精确零只置 `Zero`，次正规输入读到 `Zero|Tiny`；22 个 `p11b_vclr_*` 均保持初始 flags，`p11b_overlap_invalid_d1..d8` 全部保留 Invalid，所有用例均两次一致。
 
 - **P-08 其他格式的 SBZ 位**：dontcare 位的 `vbcst.64`、`paddb`、`padds`、`padda.3d` bit8/4 和 `vfloor` bit2 改位结果均与基线相同。固定零位 `nopx` bit19、`vadd.f` bit13、`nopxm` bit41 的改位结果也均与基线相同，LR 为 `0x60`，返回后标记存在。`vadd.f` 的 `r4=1` 将第一输入累加器 `acc1` 视为零，因此每 lane 的基线和改位结果为 `0+2.25f=2.25f`，即 `0x40100000`；若 bit13 仅影响 `acc1` 通路，本探针无法观察该差异。
 

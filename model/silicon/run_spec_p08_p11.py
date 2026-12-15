@@ -26,7 +26,7 @@ OBSERVER_ROW = 3
 PACKET = re.compile(r"^\s*([0-9a-f]+): ((?:[0-9a-f]{2} )+)(.*?)\s*$")
 FIELDS = ("case", "phase", "run_id", "status", "core_status_pre", "events_pre", "core_status_post",
           "events_post", "result_words", "test_words32_39", "test_words32_63", "test_words40_41",
-          "end_marker", "return_marker", "check")
+          "end_marker", "return_marker", "p11b_flags_pre", "p11b_flags_post", "check")
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,12 @@ class Case:
     p09b_form: int = 0
     p09b_conf_bit: int = -1
     p09b_fp: bool = False
+    p11b_mode: int = -1
+    p11b_condition: str = ""
+    p11b_mask: int = 0
+    p11b_initial: int = 0
+    p11b_distance: int = 0
+    p11b_dest: str = "bml0"
 
 
 CASES = (
@@ -129,7 +135,35 @@ P09B_RESERVED = tuple(
     p09b_case(f"p09b_conf_b{bit}", 0, 1, 0, conf_bit=bit)
     for bit in (14, 15, 24, 25, 26, 27, 28, 29, 30, 31)
 )
-ALL_CASES = CASES + P09B_MODES + P09B_FLOAT_MODES + P09B_SPARSE + P09B_RESERVED
+
+
+def p11b_case(name, mode, condition="", mask=0, initial=0, distance=0, dest="bml0"):
+    return Case(name, 15 if mode in (0, 1) else 16, p11b_mode=mode,
+                p11b_condition=condition, p11b_mask=mask, p11b_initial=initial,
+                p11b_distance=distance, p11b_dest=dest)
+
+
+P11B_FAULTS = tuple(
+    p11b_case(f"p11b_{condition}_mask{mask:02x}", 0, condition, mask)
+    for condition, masks in (("invalid", (0x1f, 0, 0x04, 0x01)),
+                             ("overflow", (0x1f, 0, 0x02, 0x10, 0x04)),
+                             ("tiny", (0x1f, 0, 0x01, 0x08)))
+    for mask in masks
+) + (p11b_case("p11b_normal_mask1f", 0, "normal", 0x1f),
+     p11b_case("p11b_subnormal_input_mask1f", 0, "subnormal_input", 0x1f),
+     p11b_case("p11b_exact_zero_mask1f", 0, "exact_zero", 0x1f))
+P11B_CLEAR = tuple(
+    p11b_case(f"p11b_vclr_bml0_mask{mask:02x}_init{initial:02x}",
+              1, mask=mask, initial=initial)
+    for mask in (0, 1, 2, 4, 8, 16, 31)
+    for initial in (0, 0x1f, 0x0a)
+) + (p11b_case("p11b_vclr_bmh0_mask1f_init00", 1, mask=31, initial=0, dest="bmh0"),)
+P11B_OVERLAP = tuple(
+    p11b_case(f"p11b_overlap_invalid_d{distance}", 2, "invalid", 31, distance=distance)
+    for distance in range(1, 9)
+)
+P11B_CASES = P11B_FAULTS + P11B_CLEAR + P11B_OVERLAP
+ALL_CASES = CASES + P09B_MODES + P09B_FLOAT_MODES + P09B_SPARSE + P09B_RESERVED + P11B_CASES
 
 
 def p09b_input_words():
@@ -170,6 +204,17 @@ def emit_design(directory, case):
                 ).view(np.int32)
             if case.kind in (13, 14):
                 shared_initial[64:116] = np.array(p09b_input_words(), dtype=np.uint32).view(np.int32)
+            if case.kind in (15, 16):
+                operand = {"invalid": (0x7f80, 0x0000),
+                           "overflow": (0x7f7f, 0x7f7f),
+                           "tiny": (0x0080, 0x0080),
+                           "subnormal_input": (0x0001, 0x0001),
+                           "exact_zero": (0x0000, 0x3f80),
+                           "normal": (0x3f80, 0x3f80)}.get(case.p11b_condition, (0x3f80, 0x3f80))
+                word_x1 = (operand[0] << 16) | operand[0]
+                word_x0 = (operand[1] << 16) | operand[1]
+                shared_initial[64:80] = np.full(16, word_x1, dtype=np.uint32).view(np.int32)
+                shared_initial[96:112] = np.full(16, word_x0, dtype=np.uint32).view(np.int32)
             shared = buffer(target, tensor, name="shared", initial_value=shared_initial)
             lock(target, lock_id=15, init=0, sym_name="observer_gate")
             start = object_fifo("start", shim, target, 1, tensor)
@@ -298,9 +343,14 @@ def build_case(directory, case, peano, env):
               f".set P08B_VARIANT, {case.p08b_variant}\n"
               f".set P08C_VARIANT, {case.p08b_variant if case.p08c else 0}\n"
               f".set P09B_FORM, {case.p09b_form}\n")
+    prefix += (f".set P11B_MODE, {case.p11b_mode}\n"
+               f".set P11B_DISTANCE, {case.p11b_distance}\n"
+               f".set P11B_DEST_BMH, {1 if case.p11b_dest == 'bmh0' else 0}\n")
     source = directory / "probe.s"
     source.write_text(prefix + template.replace("CONF_VALUE", str(case.conf))
-                      .replace("INITIAL_FLAGS", str(case.initial_flags)))
+                      .replace("INITIAL_FLAGS", str(case.initial_flags))
+                      .replace("#P11B_MASK", f"#{case.p11b_mask}")
+                      .replace("#P11B_INITIAL", f"#{case.p11b_initial}"))
     (directory / "input.bin").write_bytes(BUFFER.pack(*([0] * WORDS)))
     if command([peano / "clang", "--target=aie2", "-c", source, "-o", directory / "probe.o"],
                directory / "assembler.log", env, timeout=20):
@@ -369,6 +419,8 @@ def decode(case, words):
     if words[0] != READY:
         raise RuntimeError("observer did not read the target buffer")
     marker = words[21]
+    if case.kind in (15, 16) and marker != END:
+        raise RuntimeError("P-11b target completion marker is missing")
     check = "post snapshot present" if marker == END else "target did not reach post snapshot"
     return_marker = words[31] if case.p08c else 0
     if case.p08c and return_marker != RETURNED:
@@ -385,6 +437,8 @@ def decode(case, words):
             "test_words40_41": " ".join(f"{word:08x}" for word in words[30:32]) if case.p08c else "",
             "end_marker": f"{marker:08x}",
             "return_marker": f"{return_marker:08x}" if case.p08c else "",
+            "p11b_flags_pre": f"0x{words[8]:08x}" if case.kind in (15, 16) else "",
+            "p11b_flags_post": f"0x{words[9]:08x}" if case.kind in (15, 16) else "",
             "check": check}
 
 
