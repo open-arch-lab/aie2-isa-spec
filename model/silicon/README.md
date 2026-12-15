@@ -184,6 +184,8 @@ python run_spec_p08_p11.py --case 'p11_*' --repeat 1
 python run_spec_p08_p11.py
 ```
 
+- **P-08 其他格式的 SBZ 位**：dontcare 位的 `vbcst.64`、`paddb`、`padds`、`padda.3d` bit8/4 和 `vfloor` bit2 改位结果均与基线相同。固定零位 `nopx` bit19、`vadd.f` bit13、`nopxm` bit41 的改位结果也均与基线相同，LR 为 `0x60`，返回后标记存在。`vadd.f` 的 `r4=1` 将第一输入累加器 `acc1` 视为零，因此每 lane 的基线和改位结果为 `0+2.25f=2.25f`，即 `0x40100000`；若 bit13 仅影响 `acc1` 通路，本探针无法观察该差异。
+
 ### 控制流边界（`control_flow.s`）
 
 观察核在固定窗口后读取计数和 `lc`（P-02），或读回已知迭代数下的标记（P-03、P-05）；运行序列随后复位被测核。

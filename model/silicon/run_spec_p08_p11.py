@@ -19,12 +19,14 @@ WORDS = 128
 BUFFER = struct.Struct(f"<{WORDS}I")
 READY = 0x13579BDF
 END = 0xB10B0002
+RETURNED = 0xB10B00C0
 TARGET_COLUMN = 0
 TARGET_ROW = 2
 OBSERVER_ROW = 3
 PACKET = re.compile(r"^\s*([0-9a-f]+): ((?:[0-9a-f]{2} )+)(.*?)\s*$")
 FIELDS = ("case", "phase", "run_id", "status", "core_status_pre", "events_pre", "core_status_post",
-          "events_post", "result_words", "end_marker", "check")
+          "events_post", "result_words", "test_words32_39", "test_words40_41", "end_marker",
+          "return_marker", "check")
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,9 @@ class Case:
     conf: int = 0
     initial_flags: int = 0
     p08_variant: int = 0
+    p08b_variant: int = 0
+    p08b_bit: int = -1
+    p08c: bool = False
     column: int = TARGET_COLUMN
     row: int = TARGET_ROW
 
@@ -45,6 +50,37 @@ CASES = (
     Case("p08_load_sbz", 8, p08_variant=1),
     Case("p08_vector_baseline", 8, p08_variant=2),
     Case("p08_vector_sbz", 8, p08_variant=2),
+    Case("p08b_alu_nopx_baseline", 12, p08b_variant=1),
+    Case("p08b_alu_nopx_sbz_b19", 12, p08b_variant=1, p08b_bit=26),
+    Case("p08b_mv_vbcst64_baseline", 12, p08b_variant=2),
+    Case("p08b_mv_vbcst64_sbz_b11", 12, p08b_variant=2, p08b_bit=16),
+    Case("p08b_mv_vbcst64_sbz_b10", 12, p08b_variant=2, p08b_bit=15),
+    Case("p08b_lda_padda3d_baseline", 12, p08b_variant=3),
+    Case("p08b_lda_padda3d_sbz_b8", 12, p08b_variant=3, p08b_bit=14),
+    Case("p08b_lda_padda3d_sbz_b4", 12, p08b_variant=3, p08b_bit=10),
+    Case("p08b_ldb_paddb_baseline", 12, p08b_variant=4),
+    Case("p08b_ldb_paddb_sbz_b4", 12, p08b_variant=4, p08b_bit=15),
+    Case("p08b_ldb_paddb_sbz_b3", 12, p08b_variant=4, p08b_bit=14),
+    Case("p08b_st_vfloor_baseline", 12, p08b_variant=5),
+    Case("p08b_st_vfloor_sbz_b2", 12, p08b_variant=5, p08b_bit=8),
+    Case("p08b_st_padds_baseline", 12, p08b_variant=6),
+    Case("p08b_st_padds_sbz_b8", 12, p08b_variant=6, p08b_bit=14),
+    Case("p08b_st_padds_sbz_b4", 12, p08b_variant=6, p08b_bit=10),
+    Case("p08b_vec_vaddf_baseline", 12, p08b_variant=7),
+    Case("p08b_vec_vaddf_sbz_b13", 12, p08b_variant=7, p08b_bit=19),
+    Case("p08b_lng_nopxm_baseline", 12, p08b_variant=8),
+    Case("p08b_lng_nopxm_sbz_b41", 12, p08b_variant=8, p08b_bit=47),
+    Case("p08b_lda_padda3d_baseline_c", 12, p08b_variant=3, p08c=True),
+    Case("p08b_lda_padda3d_sbz_b8_c", 12, p08b_variant=3, p08b_bit=14, p08c=True),
+    Case("p08b_lda_padda3d_sbz_b4_c", 12, p08b_variant=3, p08b_bit=10, p08c=True),
+    Case("p08b_st_vfloor_baseline_c", 12, p08b_variant=5, p08c=True),
+    Case("p08b_st_vfloor_sbz_b2_c", 12, p08b_variant=5, p08b_bit=8, p08c=True),
+    Case("p08b_vec_vaddf_baseline_c", 12, p08b_variant=7, p08c=True),
+    Case("p08b_vec_vaddf_sbz_b13_c", 12, p08b_variant=7, p08b_bit=19, p08c=True),
+    Case("p08b_alu_nopx_baseline_c", 12, p08b_variant=1, p08c=True),
+    Case("p08b_alu_nopx_sbz_b19_c", 12, p08b_variant=1, p08b_bit=26, p08c=True),
+    Case("p08b_lng_nopxm_baseline_c", 12, p08b_variant=8, p08c=True),
+    Case("p08b_lng_nopxm_sbz_b41_c", 12, p08b_variant=8, p08b_bit=47, p08c=True),
     Case("p09_conf_baseline", 9, conf=8),
     Case("p09_conf_reserved", 9, conf=8 | (1 << 15)),
     Case("p09_conf_submask_hi", 9, conf=8 | (1 << 24)),
@@ -78,18 +114,28 @@ def emit_design(directory, case):
             shim = tile(case.column, 0)
             target = tile(case.column, case.row)
             observer = tile(case.column, case.row + 1)
-            shared = buffer(target, tensor, name="shared", initial_value=np.zeros(WORDS, dtype=np.int32))
+            shared_initial = np.zeros(WORDS, dtype=np.int32)
+            if case.p08c and case.p08b_variant == 5:
+                shared_initial[48:56] = np.array(
+                    [0xBFC04020, 0xC0304050, 0xC0604090, 0xC0883FA0,
+                     0xC0B040D8, 0xC0D040B0, 0xC0F040E8, 0xC1044108], dtype=np.uint32
+                ).view(np.int32)
+            shared = buffer(target, tensor, name="shared", initial_value=shared_initial)
             lock(target, lock_id=15, init=0, sym_name="observer_gate")
             start = object_fifo("start", shim, target, 1, tensor)
             output = object_fifo("output", observer, shim, 1, tensor)
             obj = str(directory / "probe.o")
             probe = external_func("spec_probe", inputs=[tensor], link_with=obj)
             observe = external_func("spec_observe", inputs=[tensor, tensor], link_with=obj)
+            if case.p08c:
+                mark_returned = external_func("spec_probe_returned", inputs=[tensor], link_with=obj)
 
             @core(target)
             def target_core():
                 start.acquire(ObjectFifoPort.Consume, 1)
                 probe(shared)
+                if case.p08c:
+                    mark_returned(shared)
                 start.release(ObjectFifoPort.Consume, 1)
 
             @core(observer)
@@ -117,6 +163,48 @@ def packets(disassembly):
 
 
 def patch_object(directory, case, peano):
+    if case.kind == 12 and case.p08b_bit >= 0:
+        dis = (directory / "probe.dis").read_text()
+        wanted = {
+            1: "nopx",
+            2: "vbcst.64 x0, r17:r16",
+            3: "padda.3d [p3], d0",
+            4: "paddb [p3], m0",
+            5: "vfloor.s32.bf16 x4, wl0, s0",
+            6: "padds [p3], m0",
+            7: "vadd.f bml0, bml1, bml2, r4",
+            8: "nopxm",
+        }[case.p08b_variant]
+        matches = [(address, raw) for address, raw, text in packets(dis)
+                   if text == wanted]
+        if not matches:
+            raise RuntimeError(f"cannot locate standalone {wanted} in object disassembly")
+        # The assembler may put a same-text NOP packet in function alignment
+        # padding after the probe. The first match is the probe's test body.
+        address, raw = matches[0]
+        if case.p08b_bit >= len(raw) * 8:
+            raise RuntimeError(f"packet bit {case.p08b_bit} is outside {wanted}")
+        object_path = directory / "probe.o"
+        data = bytearray(object_path.read_bytes())
+        if data[:6] != b"\x7fELF\x01\x01":
+            raise RuntimeError("expected a little-endian ELF32 object")
+        section_offset = struct.unpack_from("<I", data, 32)[0]
+        section_entry_size, section_count, names_index = struct.unpack_from("<HHH", data, 46)
+        sections = [struct.unpack_from("<IIIIIIIIII", data, section_offset + index * section_entry_size)
+                    for index in range(section_count)]
+        names_section = sections[names_index]
+        names = data[names_section[4]:names_section[4] + names_section[5]]
+        text_section = next(section for section in sections
+                            if names[section[0]:].split(b"\0", 1)[0] == b".text")
+        file_offset = text_section[4] + address
+        value = int.from_bytes(data[file_offset:file_offset + len(raw)], "little")
+        if value & (1 << case.p08b_bit):
+            raise RuntimeError(f"target bit already set for {wanted}")
+        data[file_offset:file_offset + len(raw)] = (value | (1 << case.p08b_bit)).to_bytes(len(raw), "little")
+        object_path.write_bytes(data)
+        command([peano / "llvm-objdump", "-dr", object_path], directory / "probe_patched.dis", os.environ,
+                timeout=20)
+        return
     if not case.name.endswith("_sbz"):
         return
     dis = (directory / "probe.dis").read_text()
@@ -156,7 +244,9 @@ def build_case(directory, case, peano, env):
     directory.mkdir()
     template = (HERE / "spec_p08_p11.s").read_text()
     prefix = (f".set PROBE_KIND, {case.kind}\n"
-              f".set P08_VARIANT, {case.p08_variant}\n")
+              f".set P08_VARIANT, {case.p08_variant}\n"
+              f".set P08B_VARIANT, {case.p08b_variant}\n"
+              f".set P08C_VARIANT, {case.p08b_variant if case.p08c else 0}\n")
     source = directory / "probe.s"
     source.write_text(prefix + template.replace("CONF_VALUE", str(case.conf))
                       .replace("INITIAL_FLAGS", str(case.initial_flags)))
@@ -178,7 +268,7 @@ def build_case(directory, case, peano, env):
         elf, = (directory / "probe.mlir.prj").glob(f"elfs_main_core_{case.column}_{row}/*.elf")
         status = command([peano / "llvm-objdump", "-dr", elf], directory / f"linked_{row}.dis", env,
                          timeout=20)
-        if status and not case.name.endswith("_sbz"):
+        if status and not case.name.endswith("_sbz") and case.kind != 12:
             raise RuntimeError("linked disassembly failed")
     physical = (directory / "input_with_addresses.mlir").read_text()
     exits = [line for line in physical.splitlines() if "aie.masterset" in line]
@@ -229,12 +319,21 @@ def decode(case, words):
         raise RuntimeError("observer did not read the target buffer")
     marker = words[21]
     check = "post snapshot present" if marker == END else "target did not reach post snapshot"
+    return_marker = words[31] if case.p08c else 0
+    if case.p08c and return_marker != RETURNED:
+        check = "returned marker missing" if marker == END else "target did not reach post snapshot"
+    elif case.p08c:
+        check = "probe returned"
     return {"core_status_pre": f"{words[1]:08x}",
             "events_pre": " ".join(f"{word:08x}" for word in words[2:6]),
             "core_status_post": f"{words[16]:08x}" if marker == END else "",
             "events_post": " ".join(f"{word:08x}" for word in words[17:21]) if marker == END else "",
             "result_words": " ".join(f"{word:08x}" for word in words[8:16]),
-            "end_marker": f"{marker:08x}", "check": check}
+            "test_words32_39": " ".join(f"{word:08x}" for word in words[22:30]) if case.kind == 12 else "",
+            "test_words40_41": " ".join(f"{word:08x}" for word in words[30:32]) if case.p08c else "",
+            "end_marker": f"{marker:08x}",
+            "return_marker": f"{return_marker:08x}" if case.p08c else "",
+            "check": check}
 
 
 def run_case(directory, case, repeat, env):

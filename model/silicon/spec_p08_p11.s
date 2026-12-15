@@ -27,6 +27,81 @@ spec_probe:
     read_tm r6, 0xb4204, 12
     read_tm r7, 0xb4208, 16
     read_tm r8, 0xb420c, 20
+    .if PROBE_KIND == 12
+        // P-08b test operands and pointer are prepared before releasing the observer.
+        // p3 points at shared word 32, away from the ready/end words.
+        mov r9, lr
+        mov r10, p1
+        mov r11, p2
+        mov r12, p4
+        mov r15, p5
+        mov r18, p6
+        mov r19, p7
+        mov p3, p0
+        padda [p3], #128
+        mov r30, p0
+        // p2 remains the dedicated result pointer even when p3 is modified.
+        mov p2, p0
+        padda [p2], #128
+        // During the risky instruction, every pointer register addresses the
+        // isolated result region. Restore the shared base after the test body.
+        mov p0, p2
+        mov p1, p2
+        mov p4, p2
+        mov p5, p2
+        mov p6, p2
+        mov p7, p2
+        movxm r29, #p08b_safe_after_test
+        mov lr, r29
+        mov r4, #1
+        mov r5, #0x55
+        mov r16, #1
+        mov r17, #0
+        mov m0, r4
+        mov s0, #1
+        vbcst.32 x0, r5
+        vclr bml0
+        vclr bml1
+        vclr bml2
+        vclr bmh2
+        .if P08C_VARIANT == 3
+            // d0 consists of m/dn/dj/dc for dimensions 0 and 4.
+            mov m0, #16
+            mov dn0, #1
+            mov dj0, #4
+            mov dc0, #0
+            mov m4, #0
+            mov dn4, #0
+            mov dj4, #8
+            mov dc4, #0
+        .elseif P08C_VARIANT == 5
+            // Load 16 distinct non-integral bf16 inputs from aligned shared word 48.
+            mov s0, #0
+            padda [p3], #64
+            vlda wl0, [p3, #0]
+            gap 8
+            padda [p3], #-64
+        .elseif P08C_VARIANT == 7
+            // Seed bml1 and bml2 with distinct, non-zero fp32 broadcasts.
+            movxm r5, #0x3fc00000
+            movxm r6, #0x40100000
+            vbcst.32 x0, r5
+            vbcst.32 x1, r6
+            gap 8
+            vmov bml1, x0
+            vmov bml2, x1
+        .elseif P08C_VARIANT == 1 || P08C_VARIANT == 8
+            // Scalar sentinels for detecting unintended writes from NOP encodings.
+            mov r20, #0x20
+            mov r21, #0x21
+            mov r22, #0x22
+            mov r23, #0x23
+            mov r24, #0x24
+            mov r25, #0x25
+            mov r26, #0x26
+            mov r27, #0x27
+        .endif
+    .endif
     mov r14, #1
     gap 8
     // Wake the adjacent observer before any instruction under test executes.
@@ -122,7 +197,83 @@ spec_probe:
             gap 8
             st r4, [p0, #36]
         .endif
+    .elseif PROBE_KIND == 12
+        .if P08B_VARIANT == 1
+            nopx
+            gap 8
+            st r4, [p2, #0]
+        .elseif P08B_VARIANT == 2
+            vbcst.64 x0, r17:r16
+            gap 8
+            vst wl0, [p2, #0]
+        .elseif P08B_VARIANT == 3
+            padda.3d [p3], d0
+            gap 8
+            mov r4, p3
+            st r4, [p2, #0]
+            .if P08C_VARIANT == 3
+                mov r4, dc0
+                st r4, [p2, #4]
+            .endif
+        .elseif P08B_VARIANT == 4
+            paddb [p3], m0
+            gap 8
+            mov r4, p3
+            st r4, [p2, #0]
+        .elseif P08B_VARIANT == 5
+            vfloor.s32.bf16 x4, wl0, s0
+            gap 8
+            vst wl4, [p2, #0]
+        .elseif P08B_VARIANT == 6
+            padds [p3], m0
+            gap 8
+            mov r4, p3
+            st r4, [p2, #0]
+        .elseif P08B_VARIANT == 7
+            vadd.f bml0, bml1, bml2, r4
+            .if P08C_VARIANT == 7
+                gap 8
+                vmov x2, bml0
+                gap 8
+                vst wl2, [p2, #0]
+            .else
+                gap 8
+                vst.srs.d16.s32 bml0, s0, [p2, #0]
+            .endif
+        .else
+            nopxm
+            gap 8
+            st r4, [p2, #0]
+        .endif
     .endif
+
+.if PROBE_KIND == 12
+p08b_safe_after_test:
+    mov p0, r30
+    mov p1, r10
+    mov p2, r11
+    mov p4, r12
+    mov p5, r15
+    mov p6, r18
+    mov p7, r19
+    mov lr, r9
+    .if P08C_VARIANT != 0
+        mov p2, p0
+        padda [p2], #128
+        mov r28, lr
+        st r28, [p2, #32]
+        .if P08C_VARIANT == 1 || P08C_VARIANT == 8
+            st r20, [p2, #0]
+            st r21, [p2, #4]
+            st r22, [p2, #8]
+            st r23, [p2, #12]
+            st r24, [p2, #16]
+            st r25, [p2, #20]
+            st r26, [p2, #24]
+            st r27, [p2, #28]
+        .endif
+    .endif
+.endif
 
     gap 24
     read_tm r4, 0xb2004, 64
@@ -134,9 +285,28 @@ spec_probe:
     gap 8
     st r13, [p0, #84]
     gap 32
+    .if PROBE_KIND == 12
+        mov p2, r11
+    .endif
     ret lr
     gap 5
 .size spec_probe, .-spec_probe
+
+.if PROBE_KIND == 12 && P08C_VARIANT != 0
+.p2align 4
+.globl spec_probe_returned
+.type spec_probe_returned,@function
+spec_probe_returned:
+    movxm r13, #0xb10b00c0
+    gap 8
+    mov r14, p0
+    padda [p0], #160
+    st r13, [p0, #4]
+    mov p0, r14
+    ret lr
+    gap 5
+.size spec_probe_returned, .-spec_probe_returned
+.endif
 
 .p2align 4
 .globl spec_observe
@@ -214,6 +384,40 @@ spec_observe:
     lda r4, [p0, #84]
     gap 8
     st r4, [p1, #84]
+    mov p3, p0
+    padda [p3], #128
+    lda r4, [p3, #0]
+    gap 8
+    st r4, [p1, #88]
+    lda r4, [p3, #4]
+    gap 8
+    st r4, [p1, #92]
+    lda r4, [p3, #8]
+    gap 8
+    st r4, [p1, #96]
+    lda r4, [p3, #12]
+    gap 8
+    st r4, [p1, #100]
+    lda r4, [p3, #16]
+    gap 8
+    st r4, [p1, #104]
+    lda r4, [p3, #20]
+    gap 8
+    st r4, [p1, #108]
+    lda r4, [p3, #24]
+    gap 8
+    st r4, [p1, #112]
+    lda r4, [p3, #28]
+    gap 8
+    st r4, [p1, #116]
+    .if P08C_VARIANT != 0
+        lda r4, [p3, #32]
+        gap 8
+        st r4, [p1, #120]
+        lda r4, [p3, #36]
+        gap 8
+        st r4, [p1, #124]
+    .endif
     gap 8
     ret lr
     gap 5
