@@ -470,7 +470,7 @@ test_end:
     vst wl2, [p5, #160]
 .endm
 
-.macro p16_cm d
+.macro p16_cm_setup
     timer_setup
     mov r4, #8
     mov r5, #1
@@ -479,9 +479,12 @@ test_end:
     mov crSat, #0
     mov crRnd, #0
     mov crSRSSign, #0
+    mov crUPSSign, #0
     vclr bml0
     vclr cm1
     vclr cm2
+    gap 8
+    vlda.ups.s32.d16 bml0, s0, [p3, #64]
     vbcst.32 x0, r5
     vbcst.32 x1, r5
     vbcst.32 x2, r6
@@ -491,25 +494,41 @@ test_end:
     mov p5, p3
     padda [p5], #128
     gap 8
+.endm
+
+.macro p16_cm_srs_baseline
+    p16_cm_setup
     timed_begin
 test_begin:
-    .if \d == 0
-    vst.srs.d16.s32 bml0, s0, [p5, #0]; vaddmac cm1, cm1, cm2, x2, x3, r4
-    .else
     vst.srs.d16.s32 bml0, s0, [p5, #0]
-    gap \d-1
-    vaddmac cm1, cm1, cm2, x2, x3, r4
-    .endif
 test_end:
     timed_end
     gap 8
     vlda wl3, [p5, #0]
     gap 8
+    vst wl3, [p5, #32]
+.endm
+
+.macro p16_cm_vaddmac_srs d
+    p16_cm_setup
+    timed_begin
+test_begin:
+    .if \d == 0
+    vaddmac cm1, cm1, cm2, x2, x3, r4; vst.srs.d16.s32 bml0, s0, [p5, #0]
+    .else
+    vaddmac cm1, cm1, cm2, x2, x3, r4
+    gap \d-1
+    vst.srs.d16.s32 bml0, s0, [p5, #0]
+    .endif
+test_end:
+    timed_end
+    gap 8
     vsrs.d16.s32 x2, cm1, s0
     gap 8
-    vst wl3, [p5, #32]
-    vst wl2, [p5, #64]
-    vst wh2, [p5, #96]
+    vst wl2, [p5, #32]
+    vsrs.d16.s32 x3, cm2, s0
+    gap 8
+    vst wl3, [p5, #64]
 .endm
 
 .p2align 4
