@@ -354,6 +354,164 @@ test_end:
     st r5, [p1, #12]
 .endm
 
+.macro p16_rv d, byte=0
+    timer_setup
+    mov r4, #8
+    mov r5, #7
+    mov r6, #1
+    vclr cm0
+    vbcst.32 x0, r6
+    vbcst.32 x1, r6
+    mov s0, #0
+    mov crSat, #0
+    mov crRnd, #0
+    mov crSRSSign, #0
+    gap 8
+    timed_begin
+test_begin:
+    .if \d == 0
+    st r5, [p0, #0]; vmac cm0, cm0, x0, x1, r4
+    .else
+    .if \byte
+    st.s8 r5, [p0, #0]
+    .else
+    st.s16 r5, [p0, #0]
+    .endif
+    gap \d-1
+    vmac cm0, cm0, x0, x1, r4
+    .endif
+test_end:
+    timed_end
+    gap 8
+    lda r7, [p0, #0]
+    gap 8
+    st r7, [p1, #12]
+    vsrs.d16.s32 x2, cm0, s0
+    gap 8
+    vst wl2, [p1, #32]
+    vst wh2, [p1, #64]
+.endm
+
+.macro p16_rv_conf_r5
+    timer_setup
+    mov r5, #7
+    mov r6, #1
+    vclr cm0
+    vbcst.32 x0, r6
+    vbcst.32 x1, r6
+    mov s0, #0
+    mov crSat, #0
+    mov crRnd, #0
+    mov crSRSSign, #0
+    gap 8
+    timed_begin
+test_begin:
+    vmac cm0, cm0, x0, x1, r5
+test_end:
+    timed_end
+    gap 8
+    vsrs.d16.s32 x2, cm0, s0
+    gap 8
+    vst wl2, [p1, #32]
+    vst wh2, [p1, #64]
+.endm
+
+.macro p16_prm shared=1
+    timer_setup
+    mov r5, #7
+    mov p5, p3
+    padda [p5], #160
+    mov r7, #1
+    vbcst.32 x0, r7
+    vbcst.32 x1, r7
+    timed_begin
+test_begin:
+    .if \shared
+    st r5, [p0, #0]; mov r6, p5
+    .else
+    st r5, [p0, #0]; vadd.32 x2, x0, x1
+    .endif
+test_end:
+    timed_end
+    gap 8
+    lda r7, [p0, #0]
+    gap 8
+    st r7, [p1, #12]
+    lda r8, [p5, #0]
+    gap 8
+    st r8, [p1, #16]
+    .if \shared
+    st r6, [p1, #20]
+    .else
+    vst wl2, [p5, #32]
+    .endif
+.endm
+
+.macro p16_wrs d
+    timer_setup
+    mov crUnpackSign, #0
+    mov p5, p3
+    padda [p5], #64
+    vlda wl0, [p5, #0]
+    vlda wl1, [p5, #32]
+    gap 8
+    timed_begin
+test_begin:
+    vunpack.s8.s4 x0, wl0
+    gap \d-1
+    vst wl1, [p5, #64]
+test_end:
+    timed_end
+    gap 8
+    vlda wl2, [p5, #64]
+    gap 8
+    vst wl0, [p5, #96]
+    vst wh0, [p5, #128]
+    vst wl2, [p5, #160]
+.endm
+
+.macro p16_cm d
+    timer_setup
+    mov r4, #8
+    mov r5, #1
+    mov r6, #2
+    mov s0, #0
+    mov crSat, #0
+    mov crRnd, #0
+    mov crSRSSign, #0
+    vclr bml0
+    vclr cm1
+    vclr cm2
+    vbcst.32 x0, r5
+    vbcst.32 x1, r5
+    vbcst.32 x2, r6
+    vbcst.32 x3, r6
+    vmac cm1, cm1, x0, x1, r4
+    vmac cm2, cm2, x2, x3, r4
+    mov p5, p3
+    padda [p5], #128
+    gap 8
+    timed_begin
+test_begin:
+    .if \d == 0
+    vst.srs.d16.s32 bml0, s0, [p5, #0]; vaddmac cm1, cm1, cm2, x2, x3, r4
+    .else
+    vst.srs.d16.s32 bml0, s0, [p5, #0]
+    gap \d-1
+    vaddmac cm1, cm1, cm2, x2, x3, r4
+    .endif
+test_end:
+    timed_end
+    gap 8
+    vlda wl3, [p5, #0]
+    gap 8
+    vsrs.d16.s32 x2, cm1, s0
+    gap 8
+    vst wl3, [p5, #32]
+    vst wl2, [p5, #64]
+    vst wh2, [p5, #96]
+.endm
+
 .p2align 4
 .globl control_target
 .type control_target,@function

@@ -147,6 +147,33 @@ def cases():
     for kind in ("vst", "srs", "conv", "byte", "half", "pack"):
         yield from p13_store_pair_cases(f"pair_half_{kind}", "st.s16", kind)
 
+    # P-16 shared read-port conflicts. Distances on each side of the
+    # predicted collision are retained as controls with identical operations.
+    rv_word_pair = ("st r5, [p0, #0]", "vmac cm0, cm0, x0, x1, r4")
+    yield Case("P-16", "rr_word_bundle", 0, "p16_rv 0, 0",
+               output_word=11, observe_words=21, store_pair=rv_word_pair)
+    yield Case("P-16", "rr_conf_r5_ref", 0, "p16_rv_conf_r5",
+               output_word=16, observe_words=16)
+    rv_pair = ("st.s8 r5, [p0, #0]", "vmac cm0, cm0, x0, x1, r4")
+    for d in range(4, 9):
+        yield Case("P-16", "rr_byte", d, f"p16_rv {d}, 1",
+                   output_word=11, observe_words=21, store_pair=rv_pair)
+    prm_pair = ("st r5, [p0, #0]", "mov r6, p5")
+    yield Case("P-16", "prm_bundle", 0, "p16_prm", output_word=11,
+               observe_words=3, store_pair=prm_pair)
+    prm_control = ("st r5, [p0, #0]", "vadd.32 x2, x0, x1")
+    yield Case("P-16", "prm_nonshared_bundle", 0, "p16_prm 0",
+               output_word=11, observe_words=45, store_pair=prm_control)
+    wrs_pair = ("vunpack.s8.s4 x0, wl0", "vst wl1, [p5, #0x40]")
+    for d in range(4, 9):
+        yield Case("P-16", "wrs_vunpack_vst", d, f"p16_wrs {d}",
+                   output_word=16, observe_words=48, store_pair=wrs_pair)
+    cm_pair = ("vst.srs.d16.s32 bml0, s0, [p5, #0]",
+               "vaddmac cm1, cm1, cm2, x2, x3, r4")
+    for d in range(5):
+        yield Case("P-16", "cm_srs_vaddmac", d, f"p16_cm {d}",
+                   output_word=32, observe_words=32, store_pair=cm_pair)
+
 
 def compile_image(directory):
     from aie.dialects.aie import (
@@ -165,6 +192,8 @@ def compile_image(directory):
             shim, target, observer = tile(0, 0), tile(0, 2), tile(0, 3)
             p13_pair = directory.name.startswith("p13_pair_")
             p13_other = p13_pair or directory.name.startswith("p13_half_other_")
+            p16_wrs = directory.name.startswith("p16_wrs_vunpack_vst_")
+            p16_prm = directory.name.startswith(("p16_prm_bundle_", "p16_prm_nonshared_bundle_"))
             initial = np.full(WORDS, INITIAL, dtype=np.int32)
             if p13_other:
                 initial.fill(STORE_OLD)
@@ -176,6 +205,15 @@ def compile_image(directory):
                                 initial_value=shared_initial)
                 other_bank = buffer(target, tensor, name="other_bank", address=0xC000,
                                     initial_value=initial)
+            elif p16_wrs or p16_prm:
+                shared_initial = initial.copy()
+                if p16_wrs:
+                    shared_initial[16:24] = [0x10203040] * 8
+                    shared_initial[24:32] = [0x55667788] * 8
+                if p16_prm:
+                    shared_initial[40] = 0x13572468
+                shared = buffer(target, tensor, name="shared",
+                                initial_value=shared_initial)
             else:
                 shared = buffer(target, tensor, name="shared", initial_value=initial)
             start = object_fifo("start", shim, target, 1, tensor)
@@ -393,6 +431,8 @@ def run_case(case, directory, repeat, env, ready_file, writer):
             verdict = "INCOMPLETE"
         elif not timer_consistent:
             verdict = "TIMER_MISMATCH"
+        elif case.probe == "P-16" and case.timed and cycles != case.cycles:
+            verdict = "TIMER_MISMATCH"
         writer.writerow((case.probe, case.variant, case.distance, "", repeat,
                          "observe only", " ".join(f"0x{value:08x}" for value in actual),
                          start, end, cycles, verdict, f"0x{words[3]:08x}", xrt_state))
@@ -421,10 +461,16 @@ def run_case(case, directory, repeat, env, ready_file, writer):
     if case.observe_words:
         actual = words[offset:offset + case.observe_words]
         observed.append(actual)
+        complete = case.probe != "P-16" or words[3] == COMPLETION_MARKER
+        verdict = ("INCOMPLETE" if not complete else
+                   "OBSERVE" if timing_ok else "FAIL")
         writer.writerow((case.probe, case.variant, case.distance, case.conflict_slot, repeat,
                          "observe only", " ".join(f"0x{value:08x}" for value in actual),
-                         start, end, cycles, "OBSERVE" if timing_ok else "FAIL", "", xrt_state))
+                         start, end, cycles, verdict,
+                         f"0x{words[3]:08x}" if case.probe == "P-16" else "", xrt_state))
         if not timing_ok:
+            passed = False
+        if not complete:
             passed = False
     return cycles, tuple(observed), passed
 

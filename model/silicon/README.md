@@ -70,6 +70,11 @@ python run_pipeline_hazards.py --case p06_lda_separate_3 --repeat 1 --ready-file
 - **P-13 存储类型扫距**。用 `--compile-only --case 'p13_pair_*'` 选择下列用例。结果 CSV 的 `observed` 先记录第一条存储的目标字，再记录第二条存储的全部目标字（标量 1 个字，向量 8 个字），`cycles` 记录计时，`completion_marker` 记录被测核的完成标记 `0xb10b0001`，`xrt_state` 记录 XRT dispatch 状态。
   - `p13_pair_byte_samebank_<d>`、`p13_pair_byte_otherbank_<d>` 比较 `st.s8 → st` 写同 bank 异字、异 bank 两种地址关系，均扫 `d=0..12`。归档全量扫描的 samebank 地址为 word 4→word 1（异行），仅 d=6 丢失第一条写回，3/3；恢复版补测 word 4→word 5（同一个 128 位行），d=6 同样丢失，3/3，邻距 d=5、7 正常，各 3/3。otherbank 变体也仅在 d=6 丢失，3/3；以上计时均为 `10+d`。
   - `p13_pair_half_{vst,srs,conv,pack,byte,half}_<d>` 比较 `st.s16` 后发射 `vst`（256 位）、`vst.srs.d16.s32`、`vst.conv.bf16.fp32`、`vst.pack.s8.s16`、`st.s8`、`st.s16`，第二目的地址均在异 bank。各扫 `d=0..12`，其中 `byte` 和 `half` 的 `d=0` 检查汇编器拒绝同占 `lda` 槽，实机扫 `d=1..12`。
+- **P-16 寄存器读口冲突**：`p16_rr_word_bundle_0` 与 `p16_rr_byte_<4..8>` 测试 `st`/`st.s8` 和读取 conf 的 `vmac` 对 `R_RV_PORT` 的同包与 d=6 冲突；`p16_rr_conf_r5_ref_0` 记录 conf=`r5=7` 的累加器结果。`p16_prm_bundle_0` 使用指向 word 40 的诱饵指针测试 `P_RM_PORT`，`p16_prm_nonshared_bundle_0` 是不共享该端口的对照；`p16_wrs_vunpack_vst_<4..8>` 测试 `W_RS_PORT` 的预测 d=6，`p16_cm_srs_vaddmac_<0..4>` 测试 `CM_RM_PORT` 的预测 d=2。所有向量访存基址均 32 字节对齐，数据初始化于 shared。19 个用例构建和距离检查通过。实测 R_RV 同包及 d=6 时存储读到 `r4=8`，W_RS d=6 时 `vunpack` 读到 `wl1`；P_RM 和 CM_RM 无可见影响。所有距离计时均为 `10+d`，没有停顿或 XRT 异常。
+
+```bash
+python run_pipeline_verified_flow.py --compile-only --case 'p16_*'
+```
 - **P-07 写回冲突**：`p07_lda_mova_<d>`（`d=5/6/7`）、`p07_vlda_vpack_<d>`（`d=4/5/6`）为正序用例；`p07_lda_mova_rev_alt_<d>`、`p07_vlda_vpack_rev_alt_<d>` 为反序用例（短延迟的 `mova`/`vpack` 在前，load 在后，写同一个寄存器）；`p07_lda_mova_separate_<d>`、`p07_vlda_vpack_separate_<d>` 为两条指令写不同目的寄存器的用例。正序结果：同拍写回时只有 `mova`、`vpack` 的结果留在寄存器中。
 
 注意事项：
