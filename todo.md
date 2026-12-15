@@ -17,3 +17,4 @@
 | P-11 | `vclr bm` 是否更新 `srFPFlags` | [§7.3.2](06_matrix_and_accum_isa.md) |
 | P-13 | `st.s16` 的子字存储窗口，以及窗口内访问其他地址是否安全 | [§3.4](02_vliw_encoding_and_pipeline.md) |
 | P-15 | 存储到 `rel` 的最小提交距离；`vst.conv`、`st.s16` 等存储类型，以及锁请求经 MM 或相邻 Tile 的情形 | [§8.1](07_sync_and_stream_isa.md) |
+| P-16 | 寄存器读口冲突（如 `st r` 与读 `r` 中 `conf` 的 `vmac` 同包争 `R_RV_PORT`）的实际后果：停顿、读错值，还是汇编器拒绝 | [§3.4](02_vliw_encoding_and_pipeline.md) |
