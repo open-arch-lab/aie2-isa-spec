@@ -115,12 +115,17 @@ python run_p06_lock_stall.py --case p06_lock_vlda_6 --repeat 1 --ready-file "$RE
 - core B 对所测三类存储（`st`、`vst.srs`、`st.s8`）的 `d=1…12` 均读到新值；MM2S BD 消费者的 `st` 从 `d=1` 起、`st.s8` 从 `d=2` 起稳定读到新值。获取锁的停顿可达约 145 拍。
 - core B 的 `d=1` 读取路径在 `rel` 后约 5–6 拍进入 E5 访存阶段，因此核心扫描分辨不出 LLVM 调度器给出的 4、6、10 拍保守距离。
 - `st.s16`（`core_half_*`，相邻 Tile 的 core B 读取）与 `vst.conv.bf16.fp32`（`dma_conv_*`，MM2S BD 读取）在 `d=1…12` 均三次读到新值；先 `rel` 后存储的对照读到旧值。MM2S BD 之外的外部主机 MM AXI 锁请求路径未测。
+- P-15 剩余部分补测了 `core_conv_*`、`dma_half_*`、`dma_srs_*`，以及两个消费者的 `vst`、`vst.pack.s8.s16`，均扫描 `d=1…12`；`dma_byte_1`、`dma_byte_2` 各重复 10 次。另实测了所有七种存储与 `rel` 同包的 d=0 档。
 
 ```bash
 python run_lock_release_ordering.py --compile-only
 python run_lock_release_ordering.py --case acq_word_4 --repeat 1 --ready-file "$READY_FILE"
 python run_lock_release_ordering.py --ready-file "$READY_FILE"
 ```
+
+包括 d=0 在内，首次稳定读到新值的距离为：core 的 `st`、`vst.srs`、`vst.conv`、`vst`、`vst.pack` 均为 d=0，`st.s8`、`st.s16` 为 d=1；DMA 的 `st`、`vst.srs`、`vst.conv`、`vst`、`vst.pack` 均为 d=0，`st.s8`、`st.s16` 均为 d=2。`dma_half_1` 三次中 2 次旧值，d=2…12 均 3/3 新值。d=0 时，core 与 DMA 的 `st`、`vst.srs`、`vst.conv`、`vst`、`vst.pack` 均读新值，`st.s8`、`st.s16` 均读旧值；`core_byte_0` 单次冒烟曾读新值，随后复扫 3 次为旧值。`dma_byte_1` 复测 10 次为 4 次新值、6 次旧值，`dma_byte_2` 为 10 次新值。
+
+离线用例可按消费者与存储类型选择，例如 `python run_lock_release_ordering.py --compile-only --case 'core_vst_*'`；同包档名为 `core_<类型>_0` 和 `dma_<类型>_0`。目前运行设计仍使用 lock 15 作为启动 gate、lock 14 作为测试锁，早写地址对照标记位于 shared word 20（`0x13579bdf`），被测存储目标为 shared word 0；新存储档不写握手标记。
 
 ### `done` 与锁立即数边界（`done_and_lock_limits.s`）
 

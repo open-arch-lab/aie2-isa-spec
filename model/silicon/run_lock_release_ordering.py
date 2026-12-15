@@ -24,6 +24,8 @@ NEW = {
     "byte": 0x76543278,
     "half": 0x76545678,
     "conv": 0x40003F80,
+    "vst": 0x23452345,
+    "pack": 0x23232323,
 }
 STORE = {
     "word": "st",
@@ -31,6 +33,8 @@ STORE = {
     "byte": "st.s8",
     "half": "st.s16",
     "conv": "vst.conv.bf16.fp32",
+    "vst": "vst",
+    "pack": "vst.pack.s8.s16",
 }
 HOLD_DISTANCE = 21
 ACQ_DISTANCES = range(1, 11)
@@ -71,7 +75,7 @@ def emit_design(directory, consumer):
             ready = lock(a, lock_id=15, init=0, sym_name="reader_gate")
             test = lock(a, lock_id=14, init=0, sym_name="test_lock")
             initial = np.full(WORDS, OLD, dtype=np.int32)
-            initial[8:16] = NEW["srs"]
+            initial[8:16] = NEW["vst"]
             initial[16:24] = [0x40003F80] * 8
             shared = buffer(a, tensor, name="shared", initial_value=initial)
             start = object_fifo("start", shim, a, 1, tensor)
@@ -152,8 +156,9 @@ def build_case(directory, template, peano, env, consumer, kind, distance, load_d
     status = command([peano / "clang", "--target=aie2", "-c", source,
                       "-o", directory / "probe.o"], asm_log, env, timeout=20)
     if status:
-        if distance == 0 and "error: incorrect bundle" in asm_log.read_text():
-            return False
+        diagnostic = asm_log.read_text()
+        if distance == 0 and "error: incorrect bundle" in diagnostic:
+            return "rejected: incorrect bundle"
         raise RuntimeError(f"assembly failed; see {asm_log}")
 
     design = directory / "probe.mlir"
@@ -204,7 +209,7 @@ def build_case(directory, template, peano, env, consumer, kind, distance, load_d
         physical,
     ):
         raise RuntimeError("MM2S BD is missing its acquire on test_lock or its shared buffer")
-    return True
+    return "compiled"
 
 
 def check_device(ready_file):
@@ -298,6 +303,8 @@ def main():
               for kind in STORE for d in STORE_DISTANCES]
     cases += [Case(f"dma_{kind}_{d}", "dma", kind, d)
               for kind in STORE for d in (HOLD_DISTANCE, -HOLD_DISTANCE, *STORE_DISTANCES)]
+    cases += [Case(f"{consumer}_{kind}_0", consumer, kind, 0)
+              for consumer in ("core", "dma") for kind in STORE]
     cases = [case for case in cases if fnmatchcase(case.name, args.case)]
     if not cases:
         parser.error("no matching cases")
@@ -324,14 +331,16 @@ def main():
                         load_distance = stable_distance(acq_outcomes, ACQ_DISTANCES)
                         if load_distance is None:
                             raise RuntimeError("ACQ scan found no stable k")
-                build_case(directory, template, peano, env, case.consumer, case.kind,
-                           case.distance, load_distance)
+                build_result = build_case(directory, template, peano, env, case.consumer,
+                                          case.kind, case.distance, load_distance)
                 distances = f"d={case.distance}"
                 if case.consumer == "core":
                     distances += f" k={load_distance}"
                 if args.compile_only:
-                    print(f"{case.name} {distances}: compiled", flush=True)
+                    print(f"{case.name} {distances}: {build_result}", flush=True)
                     continue
+                if build_result != "compiled":
+                    raise RuntimeError(f"unexpected assembler rejection for runnable case: {build_result}")
                 results = []
                 for repeat in range(1, args.repeat + 1):
                     row = run_case(directory, case, load_distance, repeat, env,

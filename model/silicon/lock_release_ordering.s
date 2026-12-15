@@ -22,6 +22,12 @@
     .ifc \kind,conv
     vst.conv.bf16.fp32 bml0, [p0, #0]
     .endif
+    .ifc \kind,vst
+    vst wl0, [p0, #0]
+    .endif
+    .ifc \kind,pack
+    vst.pack.s8.s16 x0, [p0, #0]
+    .endif
 .endm
 
 .macro producer kind, d
@@ -42,6 +48,15 @@
     .endif
     .ifc \kind,conv
     vlda.conv.fp32.bf16 bml0, [p0, #64]
+    gap 8
+    .endif
+    .ifc \kind,vst
+    vlda wl0, [p0, #32]
+    gap 8
+    .endif
+    .ifc \kind,pack
+    mov r4, #0x23
+    vbcst.16 x0, r4
     gap 8
     .endif
 
@@ -67,6 +82,12 @@ producer_begin:
     .endif
     .ifc \kind,conv
     vst.conv.bf16.fp32 bml0, [p0, #0]; rel #62, r5
+    .endif
+    .ifc \kind,vst
+    vst wl0, [p0, #0]; rel #62, r5
+    .endif
+    .ifc \kind,pack
+    vst.pack.s8.s16 x0, [p0, #0]; rel #62, r5
     .endif
     .elseif \d > 0
     store \kind
