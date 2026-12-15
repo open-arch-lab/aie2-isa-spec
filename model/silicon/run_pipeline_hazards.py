@@ -130,6 +130,8 @@ def compile_image(directory):
                              initial_value=fixture)
             result = buffer(tested, tensor, name="probe_result", address=0x0400,
                             initial_value=np.zeros(WORDS, dtype=np.int32))
+            start = object_fifo("probe_start", shim, tested, 1, tensor)
+            done = object_fifo("probe_done", tested, observer, 1, tensor)
             output = object_fifo("probe_output", observer, shim, 1, tensor)
             obj = str(directory / "probe.o")
             probe = external_func(KERNEL, inputs=[tensor, tensor], link_with=obj)
@@ -137,11 +139,17 @@ def compile_image(directory):
 
             @core(tested)
             def test_core():
+                start.acquire(ObjectFifoPort.Consume, 1)
                 probe(scratch, result)
+                done_token = done.acquire(ObjectFifoPort.Produce, 1)
+                done.release(ObjectFifoPort.Produce, 1)
+                start.release(ObjectFifoPort.Consume, 1)
 
             @core(observer)
             def observe_core():
                 host_output = output.acquire(ObjectFifoPort.Produce, 1)
+                done_token = done.acquire(ObjectFifoPort.Consume, 1)
+                done.release(ObjectFifoPort.Consume, 1)
                 observe(result, host_output)
                 output.release(ObjectFifoPort.Produce, 1)
 
@@ -150,6 +158,8 @@ def compile_image(directory):
                 for row in (2, 3):
                     npu_maskwrite32(column=0, row=row, address=0x32038, value=1, mask=1)
                 npu_dma_memcpy_nd(metadata=output, bd_id=0, mem=host_output,
+                                  sizes=[1, 1, 1, WORDS])
+                npu_dma_memcpy_nd(metadata=start, bd_id=1, mem=host_input,
                                   sizes=[1, 1, 1, WORDS])
                 dma_wait(output)
                 for row in (2, 3):
@@ -269,17 +279,17 @@ def build_case(case, directory, template, peano, env):
     if not wait_op or len(resets) != 2 or any(wait_op.start() >= reset.start() for reset in resets):
         raise RuntimeError("tested-core reset must follow the observer output DMA wait")
     call = linked.split(f"<{KERNEL}>:", 1)[0]
-    target = rf"R_AIE_(?:1|8)\s+{KERNEL}\b"
-    if not re.search(target, call) or not re.search(r"movxm\s+p0, #0x78000\b", call) or not re.search(
-            r"movxm\s+p1, #0x70400\b", call):
+    target = rf"R_AIE_(?:0|1|3|8)\s+{KERNEL}\b"
+    if not re.search(target, call) or not re.search(r"movxm\s+p\d+, #0x78000\b", call) or not re.search(
+            r"movxm\s+p\d+, #0x70400\b", call):
         raise RuntimeError("unexpected input/output pointers at the assembly call")
     observer_text = (directory / "observer.dis").read_text()
     if f"<{OBSERVER}>:" not in observer_text:
         raise RuntimeError("missing independent readback function")
     call = observer_text.split(f"<{OBSERVER}>", 1)[0]
-    target = rf"R_AIE_3\s+{OBSERVER}\b"
-    if not re.search(target, call) or not re.search(r"movxm\s+p0, #0x40400\b", call) or not re.search(
-            r"movxm\s+p1, #0x70400\b", call):
+    target = rf"R_AIE_(?:0|3)\s+{OBSERVER}\b"
+    if not re.search(target, call) or not re.search(r"movxm\s+p\d+, #0x40400\b", call) or not re.search(
+            r"movxm\s+p\d+, #0x70400\b", call):
         raise RuntimeError("unexpected observer result/output pointers")
 
 
