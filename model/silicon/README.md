@@ -12,7 +12,7 @@
 | `p06_lock_stall.s`、`run_p06_lock_stall.py` | 锁停顿期间在途 load 是否冻结 |
 | `lock_release_ordering.s`、`run_lock_release_ordering.py` | `acq` 到读取、存储到 `rel` 的时序 |
 | `done_and_lock_limits.s`、`run_done_and_lock_limits.py` | `done` 之后的存储包、`acq -64` 与大于 63 的 `rel` 增量 |
-| `address_windows.s`、`run_address_windows.py` | 数据地址 `0x00000–0x7FFFF` 的译码 |
+| `address_windows.s`、`run_address_windows.py`、`address_windows_p01b.s`、`run_address_windows_p01b.py` | 数据地址窗口标量、向量、多字及边缘 Tile 探针 |
 | `spec_p08_p11.s`、`run_spec_p08_p11.py` | SBZ 位、`conf`、`s0..s3`、`CORE_ID`、`vclr bm` |
 | `core_id_grid.s`、`run_core_id_grid.py` | `CORE_ID` 全网格取值与设备分区宽度对照 |
 | `control_flow.s`、`run_control_flow.py` | 零开销循环、循环设置距离、2 B 对齐的控制转移 |
@@ -156,13 +156,28 @@ python run_done_and_lock_limits.py
 - 低窗口按 64 KiB 分块，`0x00000/0x10000/0x20000/0x30000` 块分别与 South、West、North、本地相同，即 `addr ^ 0x40000`；块内四种偏移均读到对应高窗口的签名，不读零、不停顿；store 写入对应物理 module，其余三个不变。
 - 每次低地址访问置位 `DM_ADDRESS_OUT_OF_RANGE`（事件 60）及错误组事件，`CORE_STATUS` 仍只有 enable 位。
 - post-increment 指针从 `0x3FFFC` 加 4 得 `0x40000`，继续读出 South 的签名，不回绕；从 `0x7FFFC` 加 4 得 `0x80000`，保留 20 位值。
-- 未覆盖阵列边缘缺邻居的核心，也未测向量 load/store 与多字访问。
+- 以上为标量 32-bit 访问的结果；向量、多字访问与边缘 Tile 见下文 P-01 扩展用例。
+
+P-01 的扩展用例为 `p01b_load_*`、`p01b_store_*`、`p01b_tail_*` 和 `p01b_edge_*`：
+
+- **内部 Tile `(1,3)`**（`p01b_load_*`、`p01b_store_*`、`p01b_tail_*`，62 个用例各运行两次，全部完成且逐次一致）：
+  - 8/16/32/128/256-bit load（A、B 两个 load 单元）在 4 个低窗口块的读回与对应高窗口逐 word 相同；
+  - 8/16/32/128/256-bit store 只改写对应的 South、West、North 或本地 module，子字 store 只改目标字节，其他 module 的签名保持；
+  - 起点 `0x3FFE0` 的 256-bit 读，8 个 word 全部来自本地 module；
+  - 所有低窗口访问都置位 `DM_ADDRESS_OUT_OF_RANGE`（事件 60），`CORE_STATUS` 只有 enable 位；
+  - `vldb.4x64.lo` 的输出 word 0、1、4、5 对应偏移 `0x1000`、`0x1004`、`0x1008`、`0x100c`，word 2、3、6、7 为零，与“4 个 lane 各取一个地址”的预期不符，布局语义未解释。因此它只证明了首地址按别名访问，其余 lane 地址未得到验证。访问后额外置位事件 23（`CORE_MEMORY_STALL`）。
+- **边缘 Tile**（`p01b_edge_*`，每档 2～5 次，dispatch 全部完成，核心没有停顿）：
+  - 北边缘 `(1,5)` 读 N 窗口（高窗口、低窗口别名、256-bit）：读到非零且随运行变化的值，置位 `DM_ACCESS_TO_UNAVAILABLE`（事件 66）；N 窗口标量写后核心继续执行，同样置位事件 66；
+  - 南边缘 `(1,2)` 读 S 窗口：读到固定的非零值，不是预写在 Mem Tile `(1,1)` 的签名，即 S 窗口不访问 Mem Tile；高窗口与低窗口别名的读值不同；置位事件 66；
+  - 西边缘 `(0,3)` 读 W 窗口（指向分区外的列）：首次读值与之后不同，之后稳定；高窗口访问没有置位事件 66 或任何错误组事件，表现与访问一个存在的存储模块相同；
+  - 边缘读到的值都不是 0、全 1 或已知签名，按未定义处理。
 
 ```bash
 python run_address_windows.py --compile-only
 python run_address_windows.py --case high_base --repeat 1
 python run_address_windows.py --case low_01000 --repeat 1
 python run_address_windows.py
+python run_address_windows_p01b.py --compile-only
 ```
 
 ### 编码与状态（`spec_p08_p11.s`）
