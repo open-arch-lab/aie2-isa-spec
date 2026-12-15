@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "control_flow.s"
 INITIAL = 0x5EADBEEF
 READY = 0x13579BDF
+P03B_LOOP_TARGET_OFFSET = 0x120
 FIELDS = (
     "probe", "case", "parameter", "run_id", "status", "observer_ready",
     "counter", "last_lc", "marker2", "marker3", "terminal", "lc_to_ls_bytes",
@@ -36,6 +37,8 @@ class Case:
     parameter: int
     lc_value: int = 0
     le_mod16: int = 0
+    mode: str = ""
+    preset_value: int = 0
 
 
 def cases():
@@ -53,6 +56,17 @@ def cases():
                    Case("p02b_lc3_le8", "P-02b", 120, 3, 8),
                    Case("p02b_lc3_le0", "P-02b", 112, 3, 0),
                    Case("p02b_lc0_le2", "P-02b", 114, 0, 2)))
+    result.extend(Case(f"p03b_fine_d{distance}", "P-03b", distance, 3,
+                       mode="fine2") for distance in range(64, 82, 2))
+    result.extend(Case(f"p03b_pkt16_d{distance}", "P-03b", distance, 3,
+                       mode="fine16") for distance in (48, 64, 80))
+    result.extend(Case(f"p03b_v1_pre{preset}_d{distance}", "P-03b", distance, 3,
+                       mode="v1", preset_value=preset)
+                  for preset in (1, 7) for distance in (32, 48, 64, 80))
+    result.extend(Case(f"p03b_v2_d{distance}", "P-03b", distance, 3,
+                       mode="v2") for distance in (32, 48, 64, 80))
+    result.extend(Case(f"p03b_lc{count}_d112", "P-03b", 112, count,
+                       mode="count") for count in (1, 2, 4, 7, 100))
     for distance in range(112, 15, -16):
         result.append(Case(f"p03_distance{distance}", "P-03", distance))
     result.extend((
@@ -68,7 +82,100 @@ CASES = cases()
 
 def target_body(case, *, p02_gap=0, p03_padding=0, branch_padding=0,
                 call_padding=0, pre_call_padding=0, ls_padding=0,
-                p02b_setup_padding=0, p02b_loop_padding=0):
+                p02b_setup_padding=0, p02b_loop_padding=0,
+                p03b_setup_padding=0, p03b_tail_padding=0):
+    if case.probe == "P-03b":
+        body = (
+            "    add r6, r6, #1; st r6, [p0, #4]; vbcst.32 x0, r6\n"
+            "    mov r7, lc\n"
+            "    gap 1\n"
+            "    st r7, [p0, #8]\n"
+            "    gap 16\n"
+        )
+        if case.mode in {"fine2", "count"}:
+            return (
+                "    mov r6, #1\n"
+                "    .p2align 4\n"
+                "p03b_region_start:\n"
+                f"    gap {p03b_setup_padding}\n"
+                "p03b_config_start:\n"
+                "p03b_ls_set:\n"
+                "    movxm ls, #p03b_loop_start\n"
+                "p03b_le_set:\n"
+                "    movxm le, #p03b_loop_end\n"
+                "p03b_lc_set:\n"
+                f"    movx lc, #{case.lc_value}\n"
+                "p03b_config_end:\n"
+                f"    gap {p03b_tail_padding}\n"
+                "p03b_loop_start:\n"
+                "p03b_loop_end:\n"
+                + body
+            )
+        if case.mode == "fine16":
+            packet_count = case.parameter // 16 - 1
+            return (
+                "    mov r6, #1\n"
+                "    .p2align 4\n"
+                "p03b_region_start:\n"
+                f"    gap {p03b_setup_padding}\n"
+                "p03b_config_start:\n"
+                "p03b_ls_set:\n"
+                "    movxm ls, #p03b_loop_start\n"
+                "p03b_le_set:\n"
+                "    movxm le, #p03b_loop_end\n"
+                "p03b_lc_set:\n"
+                f"    movx lc, #{case.lc_value}\n"
+                "p03b_config_end:\n"
+                "p03b_pad16_start:\n"
+                f"    .rept {packet_count}\n"
+                "        nopa; nops; nopm; nopv; nopb\n"
+                "    .endr\n"
+                "p03b_pad16_end:\n"
+                f"    gap {p03b_tail_padding}\n"
+                "p03b_loop_start:\n"
+                "p03b_loop_end:\n"
+                + body
+            )
+        if case.mode == "v1":
+            return (
+                "    mov r6, #1\n"
+                "p03b_ls_set:\n"
+                "    movxm ls, #p03b_loop_start\n"
+                "p03b_le_set:\n"
+                "    movxm le, #p03b_loop_end\n"
+                "p03b_lc_preset:\n"
+                f"    movx lc, #{case.preset_value}\n"
+                "    .p2align 4\n"
+                "p03b_region_start:\n"
+                f"    gap {p03b_setup_padding}\n"
+                "p03b_config_start:\n"
+                "p03b_lc_set:\n"
+                "    movx lc, #3\n"
+                "p03b_config_end:\n"
+                f"    gap {p03b_tail_padding}\n"
+                "p03b_loop_start:\n"
+                "p03b_loop_end:\n"
+                + body
+            )
+        if case.mode == "v2":
+            return (
+                "    mov r6, #1\n"
+                "p03b_lc_set:\n"
+                "    movx lc, #3\n"
+                "    .p2align 4\n"
+                "p03b_region_start:\n"
+                f"    gap {p03b_setup_padding}\n"
+                "p03b_config_start:\n"
+                "p03b_ls_set:\n"
+                "    movxm ls, #p03b_loop_start\n"
+                "p03b_le_set:\n"
+                "    movxm le, #p03b_loop_end\n"
+                "p03b_config_end:\n"
+                f"    gap {p03b_tail_padding}\n"
+                "p03b_loop_start:\n"
+                "p03b_loop_end:\n"
+                + body
+            )
     if case.probe == "P-02b":
         end_alias = case.le_mod16 == 0 and case.name.endswith(tuple(
             f"d{distance}" for distance in (16, 32, 48, 64, 80, 112)))
@@ -231,7 +338,21 @@ def assemble(directory, source_text, peano, env):
 def tune_assembly(case, directory, peano, env):
     nm = peano / "llvm-nm"
     padding = {}
-    if case.name.startswith("p03_"):
+    if case.probe == "P-03b":
+        assemble(directory, render_source(case), peano, env)
+        table = symbols(nm, directory / "probe.o", directory, env)
+        selected = "p03b_le_set" if case.mode == "v2" else "p03b_lc_set"
+        region_bytes = P03B_LOOP_TARGET_OFFSET - table["p03b_region_start"]
+        selected_offset = table[selected] - table["p03b_region_start"]
+        config_bytes = table["p03b_config_end"] - table["p03b_config_start"]
+        fill_bytes = case.parameter - 16 if case.mode == "fine16" else 0
+        before_bytes = region_bytes - selected_offset - case.parameter
+        tail_bytes = region_bytes - before_bytes - config_bytes - fill_bytes
+        if min(before_bytes, tail_bytes) < 0 or before_bytes % 2 or tail_bytes % 2:
+            raise RuntimeError(f"cannot place {case.name} in the fixed P-03b setup region")
+        padding.update(p03b_setup_padding=before_bytes // 2,
+                       p03b_tail_padding=tail_bytes // 2)
+    elif case.name.startswith("p03_"):
         wanted = case.parameter
         base_obj = assemble(directory, render_source(case, p03_padding=0), peano, env)
         base = symbols(nm, base_obj, directory, env)
@@ -315,7 +436,46 @@ def verify_case(case, directory, padding, peano, env):
     if any(term not in text for term in required):
         raise RuntimeError("disassembly is missing a required control-flow or observer symbol")
 
-    if case.probe == "P-02b":
+    if case.probe == "P-03b":
+        names = ["p03b_region_start", "p03b_config_start", "p03b_config_end",
+                 "p03b_loop_start", "p03b_loop_end"]
+        if case.mode in {"fine2", "fine16", "count"}:
+            names += ["p03b_lc_set", "p03b_ls_set", "p03b_le_set"]
+            delta_start = table["p03b_loop_end"] - table["p03b_lc_set"]
+        elif case.mode == "v1":
+            names += ["p03b_lc_preset", "p03b_lc_set", "p03b_ls_set", "p03b_le_set"]
+            delta_start = table["p03b_loop_end"] - table["p03b_lc_set"]
+            preset_delta = table["p03b_loop_end"] - table["p03b_lc_preset"]
+            if preset_delta < 112:
+                raise RuntimeError(f"V1 preset-to-end distance is only {preset_delta} bytes")
+        else:
+            names += ["p03b_lc_set", "p03b_ls_set", "p03b_le_set"]
+            delta_start = table["p03b_loop_end"] - table["p03b_le_set"]
+            lc_delta = table["p03b_loop_end"] - table["p03b_lc_set"]
+            if lc_delta < 112:
+                raise RuntimeError(f"V2 lc-to-end distance is only {lc_delta} bytes")
+        if case.mode == "fine16":
+            names += ["p03b_pad16_start", "p03b_pad16_end"]
+        if delta_start != case.parameter:
+            raise RuntimeError(f"requested {case.parameter}-byte distance, assembled {delta_start}")
+        if table["p03b_loop_start"] != table["p03b_loop_end"]:
+            raise RuntimeError("P-03b loop start and end must share one packet")
+        if table["p03b_loop_start"] % 16 or table["p03b_loop_end"] % 16:
+            raise RuntimeError("P-03b LS and LE targets must be 16-byte aligned")
+        if table["p03b_loop_end"] != P03B_LOOP_TARGET_OFFSET:
+            raise RuntimeError("P-03b target moved from the common fixed address")
+        if case.mode == "fine16":
+            fill_size = table["p03b_pad16_end"] - table["p03b_pad16_start"]
+            if fill_size != case.parameter - 16 or fill_size % 16:
+                raise RuntimeError(f"P-03b 16-byte NOP fill has unexpected size {fill_size}")
+            padding["nop16_fill_bytes"] = fill_size
+        for name in names:
+            padding[name] = table[name]
+        padding["distance_bytes"] = delta_start
+        padding["lc_to_le_bytes"] = table["p03b_loop_end"] - table["p03b_lc_set"]
+        padding["le_write_to_target_bytes"] = table["p03b_loop_end"] - table["p03b_le_set"]
+        padding["loop_end_mod16"] = table["p03b_loop_end"] % 16
+    elif case.probe == "P-02b":
         delta = table["p02b_loop_end"] - table["p02b_lc_set"]
         if delta != case.parameter:
             raise RuntimeError(f"requested {case.parameter}-byte distance, assembled {delta}")
@@ -462,7 +622,44 @@ def build_case(case, work, peano, env):
     padding = tune_assembly(case, directory, peano, env)
     verified = verify_case(case, directory, padding, peano, env)
     linked_symbols = compile_design(directory, env)
-    if case.probe == "P-02b":
+    if case.probe == "P-03b":
+        linked_names = {"p03b_region_start", "p03b_config_start", "p03b_config_end",
+                        "p03b_loop_start", "p03b_loop_end", "p03b_lc_set"}
+        if case.mode in {"fine2", "fine16", "count"}:
+            distance = linked_symbols["p03b_loop_end"] - linked_symbols["p03b_lc_set"]
+        elif case.mode == "v1":
+            linked_names.add("p03b_lc_preset")
+            distance = linked_symbols["p03b_loop_end"] - linked_symbols["p03b_lc_set"]
+            if linked_symbols["p03b_loop_end"] - linked_symbols["p03b_lc_preset"] < 112:
+                raise RuntimeError("linked V1 preset-to-end distance is below 112 bytes")
+        else:
+            linked_names.update(("p03b_ls_set", "p03b_le_set"))
+            distance = linked_symbols["p03b_loop_end"] - linked_symbols["p03b_le_set"]
+            if linked_symbols["p03b_loop_end"] - linked_symbols["p03b_lc_set"] < 112:
+                raise RuntimeError("linked V2 lc-to-end distance is below 112 bytes")
+        if distance != case.parameter:
+            raise RuntimeError("linked P-03b distance or loop-start alignment changed")
+        if linked_symbols["p03b_loop_start"] != linked_symbols["p03b_loop_end"]:
+            raise RuntimeError("linked P-03b loop start and end do not share one packet")
+        if (linked_symbols["p03b_loop_start"] % 16 or
+                linked_symbols["p03b_loop_end"] % 16):
+            raise RuntimeError("linked P-03b LS or LE target is not 16-byte aligned")
+        if (linked_symbols["p03b_loop_end"] !=
+                linked_symbols["control_target"] + P03B_LOOP_TARGET_OFFSET):
+            raise RuntimeError("linked P-03b target moved from the common fixed address")
+        if case.mode == "fine16":
+            linked_names.update(("p03b_pad16_start", "p03b_pad16_end"))
+            if (linked_symbols["p03b_pad16_end"] - linked_symbols["p03b_pad16_start"]
+                    != case.parameter - 16):
+                raise RuntimeError("linked 16-byte NOP fill size changed")
+        if case.mode in {"fine2", "fine16", "count", "v1"}:
+            linked_names.update(("p03b_ls_set", "p03b_le_set"))
+        for name in linked_names:
+            linked_offset = linked_symbols[name] - linked_symbols["p03b_loop_start"]
+            object_offset = verified[name] - verified["p03b_loop_start"]
+            if linked_offset != object_offset:
+                raise RuntimeError(f"linked P-03b symbol changed: {name}")
+    elif case.probe == "P-02b":
         if linked_symbols["p02b_loop_end"] - linked_symbols["p02b_lc_set"] != case.parameter:
             raise RuntimeError("linked P-02b setup-to-end distance changed")
         if (linked_symbols["p02b_loop_start"] % 16 or
@@ -558,6 +755,15 @@ def decode(case, words):
             interpretation = f"loop exited; final lc=0x{words[2]:08x}"
         else:
             interpretation = "other progress pattern"
+    elif case.probe == "P-03b":
+        if not ready:
+            interpretation = "observer timeout before ready marker"
+        elif words[3] != 0xB10B0001 and words[1] > 1:
+            interpretation = "loop continues without exit; lc not sampled"
+        elif words[3] == 0xB10B0001:
+            interpretation = f"loop exited after {words[1]} iterations; final lc=0x{words[2]:08x}"
+        else:
+            interpretation = "other progress pattern"
     elif case.probe == "P-02":
         if not ready:
             interpretation = "observer timeout before ready marker"
@@ -597,7 +803,7 @@ def decode(case, words):
             interpretation = "three loop iterations; lc ended at one"
         else:
             interpretation = "other loop count or termination pattern"
-    measured_loop = case.probe in {"P-02", "P-02b", "P-03"} or case.name == "p05_ls_target"
+    measured_loop = case.probe in {"P-02", "P-02b", "P-03", "P-03b"} or case.name == "p05_ls_target"
     return {
         "observer_ready": int(ready), "counter": words[1] if measured_loop else "",
         "last_lc": f"0x{words[2]:08x}" if measured_loop else "",
