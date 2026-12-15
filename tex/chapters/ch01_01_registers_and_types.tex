@@ -110,14 +110,14 @@ AIE2 的标量控制面由 32-bit 通用整数域、6-bit 移位量域与 20-bit
 {\sffamily 寄存器名} & {\sffamily 数量 × 位宽} & {\sffamily 寄存器类} & {\sffamily 硬件编码 (\isacode{HWEnc})} & {\sffamily 架构功能说明} \\
 \midrule
 \endhead
-\isacode{s0 .. s3} & 4 × 6b & \isacode{eS} (\isacode{mSs}/\isacode{mSm}) & \isacode{2b: 00..11} & 为 \isacode{VSRS}/\isacode{VST.SRS}/\isacode{VUPS}/\isacode{VLDA.UPS}/\isacode{VSHIFT.ALIGN} 提供移位位数（AM020 第 58 页：6 位）。用 \isacode{mov} 写入 32-bit 值后只有低 6 位参与运算；读回时高位是零扩展、符号扩展还是保留原写入值，未公开（待实测，见探针 P-10） \\
+\isacode{s0 .. s3} & 4 × 6b & \isacode{eS} (\isacode{mSs}/\isacode{mSm}) & \isacode{2b: 00..11} & 为 \isacode{VSRS}/\isacode{VST.SRS}/\isacode{VUPS}/\isacode{VLDA.UPS}/\isacode{VSHIFT.ALIGN} 提供移位位数（AM020 第 58 页：6 位）。用 \isacode{mov} 写入 32-bit 值后只有低 6 位参与运算；读回时高位是零扩展、符号扩展还是保留原写入值，未公开 \\
 \isacode{sp} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 1100\_\allowbreak{}111} (\isacode{0x67}) & 硬件栈指针，支持 \isacode{[sp,\allowbreak{} \#imm]} 访存及 \isacode{padda [sp],\allowbreak{} \#imm} / \isacode{paddb [sp],\allowbreak{} \#imm}（32B 步进；不支持 \isacode{padds}） \\
 \isacode{lr} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0100\_\allowbreak{}111} (\isacode{0x27}) & 子程序返回链接寄存器，\isacode{jl} 在 \isacode{E4} 拍写入返回地址，\isacode{ret lr} 读取跳转 \\
 \isacode{ls} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0000\_\allowbreak{}111} (\isacode{0x07}) & 零开销硬件循环（ZOL）循环体起始字节 PC 地址 \\
 \isacode{le} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 1000\_\allowbreak{}111} (\isacode{0x47}) & 零开销硬件循环循环体末尾指令包字节 PC 地址 \\
 \isacode{dp} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0010\_\allowbreak{}111} (\isacode{0x17}) & 硬件稀疏/权重流解压引擎内部比特流游标指针 \\
 \isacode{lc} & 1 × 32b & \isacode{eLC} (独立 32b 类) & \isacode{7b: 1010\_\allowbreak{}111} (\isacode{0x57}) & 零开销硬件循环剩余迭代计数器（独立于 \isacode{eSpecial20}，支持 \isacode{mov}/\isacode{mova}/\isacode{movx}/\isacode{movxm}/\isacode{add.nc}） \\
-\isacode{CORE\_\allowbreak{}ID} & 1 × 20b (只读) & 仅源端 \isacode{mMvSclSrc} & \isacode{7b: 0110\_\allowbreak{}111} (\isacode{0x37}) & 当前 Compute Tile 的坐标标识（只读，对应 intrinsic \isacode{get\_\allowbreak{}coreid()}）。列号、行号在其中的位域划分未公开（待实测，见探针 P-10） \\
+\isacode{CORE\_\allowbreak{}ID} & 1 × 20b (只读) & 仅源端 \isacode{mMvSclSrc} & \isacode{7b: 0110\_\allowbreak{}111} (\isacode{0x37}) & 当前 Compute Tile 的坐标标识（只读，对应 intrinsic \isacode{get\_\allowbreak{}coreid()}）。列号、行号在其中的位域划分未公开 \\
 \isacode{cntr} & 1 × 64b (只读) & \isacode{tile\_\allowbreak{}cntr} & 专用 \isacode{mov r奇:r偶,\allowbreak{} cntr} & Tile 自由运行 64-bit 核心时钟周期计数器（\isacode{E1} 单拍读入 \isacode{r17:r16..r31:r30}） \\
 \bottomrule
 \end{longtable}

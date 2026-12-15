@@ -93,7 +93,7 @@ AMD AIE2（AI Engine-ML，\isacode{\_\allowbreak{}\_\allowbreak{}AIE\_\allowbrea
 \begin{enumerate}
   \item 正文描述指令集：编码、语义，以及程序正确性所依赖的发射约束与可见延迟。
   \item 标为“实现说明（非规范性）”的块和 §2.6.2 调用约定，描述参考实现的单元与端口组织、缓冲容量、吞吐、平台信息和编译器约定。这些内容依据 AMD 公开资料、llvm-aie 调度模型与 8845HS 实测整理，用来解释指令集为何如此设计（例如某些指令为何不能同包、为何有这些延迟），不构成对实现的要求。
-  \item “未定义（UNPREDICTABLE）”表示本手册不保证任何结果，软件不得依赖。“待实测（P-xx）”表示该问题需要实机探针确认，清单见 §1.6。
+  \item “未定义（UNPREDICTABLE）”表示本手册不保证任何结果，软件不得依赖。仍需实机确认的问题集中在仓库根目录的 \isacode{todo.md} 跟踪，不属于规范内容。
 \end{enumerate}
 
 AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\allowbreak{}\_\allowbreak{}AIE\_\allowbreak{}ARCH\_\allowbreak{}\_\allowbreak{} = 21}）。本手册只讨论 AIE2。
@@ -112,7 +112,7 @@ AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\all
   \item 外部存储映射 AXI4 主设备（如 PS 或主机）对本 Tile 的访问。
   \item 事件单元的动作（event actions）和调试器暂停。
 \end{itemize}
-  \item \textbf{停顿期间的在途指令。} 核心停顿时，已发射的在途指令随发射一起冻结，在途指令之间的相对拍距保持不变，因此 §3.4 的可见延迟按发射的指令包计数，不因停顿而缩短。这一行为已在数据存储 Bank 冲突引起的停顿上实测确认：在一条 \isacode{lda}/\isacode{vlda} 写回之前插入一次冲突，计时多出 1 拍，但后续指令仍在相隔 7 个包时才读到新值（探针 P-06）。锁、流端口等其他停顿来源尚未单独测量，依赖精确拍距的代码仍不宜跨越这些可能停顿的指令。
+  \item \textbf{停顿期间的在途指令。} 核心停顿时，已发射的在途指令随发射一起冻结，在途指令之间的相对拍距保持不变，因此 §3.4 的可见延迟按发射的指令包计数，不因停顿而缩短。这一行为已在数据存储 Bank 冲突引起的停顿上实测确认：在一条 \isacode{lda}/\isacode{vlda} 写回之前插入一次冲突，计时多出 1 拍，但后续指令仍在相隔 7 个包时才读到新值。锁、流端口等其他停顿来源尚未单独测量，依赖精确拍距的代码仍不宜跨越这些可能停顿的指令。
   \item \textbf{5 个分支延迟槽。} 控制转移指令（\isacode{j}、\isacode{jl}、\isacode{jz}、\isacode{jnz}、\isacode{jnzd}、\isacode{ret lr}）没有分支预测。紧随其后的 5 个指令包无论是否跳转都会执行。
   \item \textbf{相邻共享存储。} 每个 Tile 的 64 KB 数据存储模块位于核心东侧，程序员视角下分为 4 个 16 KB Bank。阵列内部的核可以用 20-bit 字节地址访问南、西、北三个相邻存储模块和本地（东侧）模块，共 4×64 KB，地址映射见 §1.2.1。同时可见 4×16 把 6-bit 锁，锁号的方向顺序与存储模块相同（§8.1）。阵列边缘的 Tile 可见的相邻模块相应减少。
   \item \textbf{计算与数据整形分离。} \isacode{vec} 槽负责矩阵乘累加和累加器运算；1D SIMD 运算、比较和 \isacode{vshuffle} 在 \isacode{mv} 槽；升精度（UPS）、移位舍入饱和（SRS）、4/8-bit 打包解包和稀疏解压嵌在 \isacode{lda}、\isacode{ldb}、\isacode{st} 的访存通路中。
@@ -216,7 +216,7 @@ AIE2 指令集包含 608 种槽内指令编码、78 种 VLIW 包模板和 393 �
 图中字段分三类：
 
 \begin{enumerate}
-  \item 二进制常量（如 \isacode{1}、\isacode{00}、\isacode{1110}）：固定位，软件必须按图写入。它们多数是区分操作码的位；另有一部分是工具链编码表中固定写 \isacode{0} 的保留位（SBZ，Should-Be-Zero），硬件是否检查这些位没有公开资料，写入非零值的行为未定义（待实测，见探针 P-08）。
+  \item 二进制常量（如 \isacode{1}、\isacode{00}、\isacode{1110}）：固定位，软件必须按图写入。它们多数是区分操作码的位；另有一部分是工具链编码表中固定写 \isacode{0} 的保留位（SBZ，Should-Be-Zero），硬件是否检查这些位没有公开资料，写入非零值的行为未定义。
   \item \isacode{x}、\isacode{xx}：真正的无关位（Don't-Care），只用于工具链编码表中明确标为 dontcare 的位，例如寄存器锁号的 \isacode{[14]}、64-bit 标量操作数的低 2 位、\isacode{padd*} 的填充位。工具链汇编时写 \isacode{0}，反汇编时忽略。软件应写 \isacode{0}。
   \item 命名字段（如 \isacode{mRx0}、\isacode{dst}、\isacode{imm[10:6]}、\isacode{ag\_\allowbreak{}all}）：操作数或子编码。拆到不连续位段的立即数用 \isacode{[hi:lo]} 标出各段，如 \isacode{movxm} 的 \isacode{i[31:12]} 和 \isacode{i[11:0]}。
 \end{enumerate}
@@ -237,33 +237,3 @@ AIE2 指令集包含 608 种槽内指令编码、78 种 VLIW 包模板和 393 �
 \begin{isanote}{说明}
 Peano 汇编语法中目的操作数在左、源操作数在右，例如 \isacode{add r0,\allowbreak{} r1,\allowbreak{} r2} 表示 \isacode{r0 = r1 + r2}。存储类指令（\isacode{st}、\isacode{vst}）和流写出指令（\isacode{mov MCD,\allowbreak{} src}）的源寄存器写在前面。具体方向以各条目的伪代码为准。
 \end{isanote}
-
-\section{待实测事项}
-
-下列问题目前只有工具链或文档依据、或依据之间互相矛盾，正文中以“待实测（P-xx）”引用。实测结论出来后会直接修订正文。已完成的探针源码与复现方法见 model/silicon/。
-
-\begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{119.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.2mm}@{}}
-\toprule
-{\sffamily 编号} & {\sffamily 待确认的问题} & {\sffamily 正文位置} \\
-\midrule
-\endhead
-P-01 & （已由实测关闭）\isacode{0x00000}～\isacode{0x3FFFF} 是 \isacode{0x40000}～\isacode{0x7FFFF} 的别名，\isacode{A \textasciicircum{} 0x40000}，每次访问置位 \isacode{DM\_\allowbreak{}ADDRESS\_\allowbreak{}OUT\_\allowbreak{}OF\_\allowbreak{}RANGE} 事件，核心不停顿；仅测了内部 Tile 的标量 32-bit 访问，边缘与向量访问待测 & §1.2.1 \\
-P-02 & \isacode{lc = 0} 进入零开销循环的行为 & §4.4.3 \\
-P-03 & 循环设置到末包距离不足 112 B 时的后果 & §4.4.3 \\
-P-04 & （部分关闭）\isacode{done} 之后紧跟的第 1～4 个包中的存储写入可见，第 5 个包起不可见（NOP 对照全部可见）；只说明存储写入的可见性，寄存器写回待测 & §8.4.2 \\
-P-05 & 分支、返回、\isacode{ls} 目标不按 16 B 对齐时的行为 & §4.4.2 \\
-P-06 & （部分关闭）停顿期间在途指令是否冻结、拍距是否保持：Bank 冲突停顿下整体冻结、拍距保持；锁与流端口停顿待测 & §1.2 \\
-P-07 & （部分关闭）各旁路延迟与结构冒险违反后的实际后果：\isacode{vadd}、\isacode{vmac}、\isacode{vmac.f}、\isacode{mul} 的可见距离与本手册一致；标量 X 写回组冲突时先发射者的结果丢失；其余组合待测 & §3.4 \\
-P-08 & SBZ 位写入非零值的行为 & §1.4.1 \\
-P-09 & \isacode{conf} 保留位与未列出模式值的行为 & §7.1 \\
-P-10 & \isacode{s0..s3} 的读回宽度与扩展方式；\isacode{CORE\_\allowbreak{}ID} 的位域 & §2.1.2 \\
-P-11 & \isacode{vclr bm} 是否更新 \isacode{srFPFlags} & §7.3.2 \\
-P-12 & （已由实测关闭）\isacode{crSat = 0} 时 \isacode{srSRS\_\allowbreak{}of} 是否置位：会置位 & §2.5.2 \\
-P-13 & （部分关闭）存储到加载的可见距离：\isacode{st}、\isacode{vst.srs}、\isacode{st.s8} 分别为 1、2、6 个包；子字存储窗口内同字写入会被覆盖。\isacode{st.s16}、窗口内访问其他地址是否安全待测 & §3.4 \\
-P-14 & （已由实测关闭）\isacode{mRy} 低 7 位按有符号数解释（64 即 −64，65 即 −63，127 即 −1）；\isacode{rel} 按模 64 回卷并置溢出／下溢；\isacode{acq -64} 永远等待，锁值不变 & §8.1.2 \\
-P-15 & （部分关闭）锁指令与前后访存的顺序：\isacode{acq} 之后 1～3 个包内的 \isacode{lda} 可能读到旧值，第 4 个包起读到新值；\isacode{st.s8} 之后 1 个包发射 \isacode{rel} 时，本 Tile 的 DMA 可能读到旧值。存储到 \isacode{rel} 的最小提交距离未能直接测出；\isacode{vst.conv}、\isacode{st.s16} 等存储类型，以及锁请求经 MM 或相邻 Tile 的情形待测 & §8.1 \\
-\bottomrule
-\end{longtable}
-\endgroup
-

@@ -16,6 +16,8 @@
 7. [06_matrix_and_accum_isa.md](06_matrix_and_accum_isa.md)：`conf` 控制字、矩阵乘累加、累加器运算。
 8. [07_sync_and_stream_isa.md](07_sync_and_stream_isa.md)：锁、Cascade、AXI-Stream、事件。
 
+另有 [todo.md](todo.md)，跟踪规范中仍需实机确认的问题（不属于规范内容）。
+
 ## 目录结构与制作规范
 
 - `pic/`：插图的 SVG 与 PNG。SVG 由 `pic/gen_figures.py` 生成（AGU 图除外），修改后运行 `bash scripts/svg2png.sh` 重新渲染。Markdown 引用 `pic/*.png`，PDF 构建脚本会自动读取同名 `.svg` 生成原生矢量图。
@@ -41,6 +43,7 @@ ctest --test-dir model/build --output-on-failure
 
 ## 修订记录
 
+- 2026-12-14：待实测清单移至 [todo.md](todo.md)，删除 §1.6；正文去掉探针编号与“待实测”标注，未确认的行为只陈述规范立场。
 - 2026-12-13：依据 8845HS 实机探针（数据地址窗口探针、`done` 与锁立即数边界探针）关闭 P-01、P-14，部分关闭 P-04：
   1. 数据地址 `0x00000`～`0x3FFFF` 是 `0x40000`～`0x7FFFF` 的别名（`A ^ 0x40000`），访问置位 `DM_ADDRESS_OUT_OF_RANGE` 事件，核心不停顿（§1.2.1）。
   2. 锁寄存器值取低 7 位按有符号数解释，`rel` 按模 64 回卷并置状态位，`acq -64` 永远等待（§8.1.2）。
@@ -56,7 +59,7 @@ ctest --test-dir model/build --output-on-failure
   3. 数据存储地址映射改为 `0x40000–0x7FFFF`（S/W/N/E，本地 = E），并补充 `0x80000` 起的 TM 窗口。
   4. `jnzd` 改为按旧值判定。
   5. 流水线冒险改写为 ISA 级发射约束。
-  6. 未定义或未经证实的行为标为“未定义（实现相关）”或“待实测”，汇总见 [aie2_isa.md](aie2_isa.md) §1.6 探针 P-01..P-14。
+  6. 未定义或未经证实的行为标为“未定义（实现相关）”或“待实测”，仍需实机确认的问题见 [todo.md](todo.md)。
   7. 功能单元、吞吐、8845HS 平台与 ABI 内容移入“实现说明（非规范性）”块，并删去营销措辞。
   8. 参考模型同步更新本地存储窗口 `0x70000–0x7FFFF`。
 

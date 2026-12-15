@@ -33,11 +33,11 @@ Register: conf ($c in r0..r31, 32-bit Matrix & Accumulator Control Word)
 5. `conf[8]`（`sgn_y`）、`conf[9]`（`sgn_x`）：分别为 B（`$s2`）和 A（`$s1`）的符号位，`1` = 有符号，`0` = 无符号。四种符号组合均支持。
 6. `conf[10]`（`shift16`）：置 `1` 时先计算 `acc1 << 16` 再加本拍乘积，用于以两拍 `16b×16b` 合成 `32b×16b` 或 `32b×32b` 乘法。
 7. `conf[11]`（`sub0` / `sub_mul`）、`conf[12]`（`sub1` / `sub_acc1`）、`conf[13]`（`sub2` / `sub_acc2`）：运行时取负位，分别作用于乘积 `A×B`、`acc1`、`acc2`。
-8. `conf[31:16]`（`sub_mask`）：16-bit 复数逐项符号掩码（工具链 `aiev2_compute_control` 以 `sub_mask << 16` 打包，不截断）。`aiev2_core.h` 预定义的取值都只用到低 8 位：复数乘 `(ar+j·ai)(br+j·bi)` 用 `OP_TERM_NEG_COMPLEX = 0x0A`，共轭 X 用 `0xA0`，共轭 Y 用 `0x50`，同时共轭用 `0xFA`，蝶形用 `0x9C`/`0xC6`。高 8 位 `conf[31:24]` 目前没有已知语义，软件应写 `0`，非零时的行为未定义（待实测，见探针 P-09）。
+8. `conf[31:16]`（`sub_mask`）：16-bit 复数逐项符号掩码（工具链 `aiev2_compute_control` 以 `sub_mask << 16` 打包，不截断）。`aiev2_core.h` 预定义的取值都只用到低 8 位：复数乘 `(ar+j·ai)(br+j·bi)` 用 `OP_TERM_NEG_COMPLEX = 0x0A`，共轭 X 用 `0xA0`，共轭 Y 用 `0x50`，同时共轭用 `0xFA`，蝶形用 `0x9C`/`0xC6`。高 8 位 `conf[31:24]` 目前没有已知语义，软件应写 `0`，非零时的行为未定义。
 
 ### 7.1.2 硬件矩阵/卷积/逐元素/稀疏模式 `(amode, bmode, variant)` 对照总表
 
-下表列出全部 26 种合法模式。`conf[15:14]` 保留，软件应写 `0`。保留位非零、或使用下表未列出的 `(amode, bmode, variant)` 组合时，行为未定义（待实测，见探针 P-09）。
+下表列出全部 26 种合法模式。`conf[15:14]` 保留，软件应写 `0`。保留位非零、或使用下表未列出的 `(amode, bmode, variant)` 组合时，行为未定义。
 
 | 累加器类型 (`amode`) | `bmode` | `variant` | 形状标识 | 左操作数 A (`$s1`) | 右操作数 B (`$s2`) | 每条指令乘加数 ($M \times K \times N$ 或并行度) |
 |---|---:|---:|---|---|---|---|
@@ -211,4 +211,4 @@ Slot: vec (26-bit) | Format: Floating-Point VACC.F (Row 1) & VNEG.F / VCLR_BF (R
 | `vadd.f` / `vsub.f` `$dst, $acc1, $acc2, $c` | `bm0..8` | `{c[4:0], acc1[4:0], 1'b0, 2'b00, acc2[4:0], dst[4:0], md2, 2'b10}` | 6 拍 | `md2=0`: `acc1+acc2`; `md2=1`: `acc1-acc2` (`16×fp32`) |
 | `vnegsub.f` / `vnegadd.f` | `bm0..8` | `{c[4:0], acc1[4:0], 1'b1, 2'b00, acc2[4:0], dst[4:0], md2, 2'b10}` | 6 拍 | `md2=0`: `-acc1+acc2`; `md2=1`: `-acc1-acc2` (`16×fp32`) |
 | `vneg.f $dst, $acc1, $c` | `bm0..8` | `{c[4:0], acc1[4:0], 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 16×`fp32` 逐元素取负 |
-| `vclr $dst` (`bml0..bmh8`) | `bm0..8` | `{5'b00000, 5'b11111, 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 512-bit `$dst = 0`。工具链调度模型（`II_VCLRf`）显示它在 `E7` 读 `crFPMask`、写 `srFPFlags`；它是否真的会改变 `srFPFlags` 未经实测（见探针 P-11） |
+| `vclr $dst` (`bml0..bmh8`) | `bm0..8` | `{5'b00000, 5'b11111, 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 512-bit `$dst = 0`。工具链调度模型（`II_VCLRf`）显示它在 `E7` 读 `crFPMask`、写 `srFPFlags`；它是否真的会改变 `srFPFlags` 未经实测 |

@@ -1,5 +1,7 @@
 # AIE2 实机探针
 
+各探针对应的待确认问题见 [../../todo.md](../../todo.md)。
+
 `run_silicon_verify.py` 在 NPU1 上运行指令探针，可用 `--model` 与 C++ 参考模型对拍，或用 `--capture-events` 检查核心事件序列。
 
 ## 流水线冒险探针
