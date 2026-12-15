@@ -61,6 +61,19 @@ python run_pipeline_verified_flow.py --case p07_vadd_1 --repeat 1 --ready-file "
 python run_pipeline_hazards.py --case p06_lda_separate_3 --repeat 1 --ready-file "$READY_FILE"
 ```
 
+### 有界观察核流程的用例（`run_pipeline_verified_flow.py`）
+
+用例名为 `<探针>_<变体>_<距离>`，可用 `--case` 按通配符选择。
+
+- **P-17 `st.tm`**：`p17_st_tm_bus_off_0` 保持 `Core_Processor_Bus` 为 0，`p17_st_tm_bus_late_enable_0` 在启动 DMA 之后再置位该位（延迟开启变体）。结果：该位为 0 时核心停在 `st.tm`，置位后继续执行。
+- **P-13 子字存储同拍写冲突**：`p13_half_other_samebank_<d>`、`p13_half_other_bank_<d>`（`d=0..12`）在 `st.s16` 之后相隔 `d` 个包发射 `st`，写同 bank 的另一个字或另一个 bank 的字。结果：只有 `d=6` 时子字写回丢失，其余距离正常，计时不变。
+- **P-07 写回冲突**：`p07_lda_mova_<d>`（`d=5/6/7`）、`p07_vlda_vpack_<d>`（`d=4/5/6`）为正序用例；`p07_lda_mova_rev_alt_<d>`、`p07_vlda_vpack_rev_alt_<d>` 为反序用例（短延迟的 `mova`/`vpack` 在前，load 在后，写同一个寄存器）；`p07_lda_mova_separate_<d>`、`p07_vlda_vpack_separate_<d>` 为两条指令写不同目的寄存器的用例。正序结果：同拍写回时只有 `mova`、`vpack` 的结果留在寄存器中。
+
+注意事项：
+
+- P-07 向量反序用例（`vpack` 在前、`vlda` 在后写同一个 `w`，即 `p07_vlda_vpack_rev_alt_<d>`）在相隔 4 个包时读回的 8 个 lane 都是非预期值，相隔 6 个包时设备超时、硬件上下文恢复失败，原因未查清，查清前不要运行。
+- `p06_lock_stall.s` 的 observer 直接对本 Tile 执行 `rel #15`、`rel #14`，没有绑定到被测 Tile（row 2）声明的锁，被测核会停在初始 gate `acq`，修正前结果无效。
+
 ## 探针组与当前结果
 
 `d` 表示生产者与消费者的发射包编号之差，`d=0` 是同包，`d=1` 是相邻两包。
@@ -68,8 +81,8 @@ python run_pipeline_hazards.py --case p06_lda_separate_3 --repeat 1 --ready-file
 ### 流水线冒险（`pipeline_hazards.s`）
 
 - **P-06 bank 冲突**：对 `lda` 和 `vlda` 分别在第 `k=1`、`k=3` 包制造同 bank 冲突，并用不同 bank 做对照。两组均在 `k=7` 首次读到新值，计时分别为 19 和 18 拍。
-- **P-07 写回与旁路**：`vadd.32 → vadd.32`、`vmac → vmac`、`vmac.f → vmac.f`、`mul → add` 的最小距离依次为 1、2、4、2。同拍争用标量写口时，`add` 写回保留，`mul` 写回丢失。`vadd.32 → vst`：`d=0`、`d=1` 存储旧值，`d≥2` 存储新结果。`lda → mova` 的 `d=5/6/7` 读回 `0x76543210` / `0x246` / `0x246`；`vlda → vpack` 的 `d=4/5/6` 读回 `0x76543210` / `0x34343434` / `0x34343434`（8 个 lane 相同）；这两组共享写回组的冲突语义未定。4 个 P-07 同槽指令包和 P-13 的 `lda; st.s8` 同槽指令包由汇编器拒绝，脚本检查对应诊断。
-- **P-13 子字存储**：`st`、`vst.srs.d16.s32`、`st.s8`、`st.s16` 写入后同址 `lda` 首次读到新值的距离依次为 1、2、6、6。子字存储后同字的全字存储：`d=0..5` 被子字合并结果覆盖，`d=6..10` 全字存储生效。子字窗口内访问其他地址：`d=1,3,5,7,10` 读到更新后的值，`d=6` 的同 bank 与另一 bank 变体都读到旧值（周期 16，模型预测 17），不单调，原因未定。
+- **P-07 写回与旁路**：`vadd.32 → vadd.32`、`vmac → vmac`、`vmac.f → vmac.f`、`mul → add` 的最小距离依次为 1、2、4、2。同拍争用标量写口时，`add` 写回保留，`mul` 写回丢失。`vadd.32 → vst`：`d=0`、`d=1` 存储旧值，`d≥2` 存储新结果。`lda → mova` 的 `d=5/6/7` 读回 `0x76543210` / `0x246` / `0x246`；`vlda → vpack` 的 `d=4/5/6` 读回 `0x76543210` / `0x34343434` / `0x34343434`（8 个 lane 相同）；这两组同拍写回同一寄存器时的结果见下文有界观察核用例。4 个 P-07 同槽指令包和 P-13 的 `lda; st.s8` 同槽指令包由汇编器拒绝，脚本检查对应诊断。
+- **P-13 子字存储**：`st`、`vst.srs.d16.s32`、`st.s8`、`st.s16` 写入后同址 `lda` 首次读到新值的距离依次为 1、2、6、6。子字存储后同字的全字存储：`d=0..5` 被子字合并结果覆盖，`d=6..10` 全字存储生效。子字窗口内访问其他地址：`d=1,3,5,7,10` 读到更新后的值，`d=6` 的同 bank 与另一 bank 变体都读到旧值（周期 16，模型预测 17）；该现象的解释与补充用例见下文有界观察核用例。
 
 ```bash
 python run_pipeline_hazards.py --compile-only --case 'p13_half*'

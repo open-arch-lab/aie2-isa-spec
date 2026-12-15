@@ -10,12 +10,11 @@
 | P-04 | `done` 之后紧跟的指令包中，寄存器写回是否同样被取消 | [§8.4.2](07_sync_and_stream_isa.md) |
 | P-05 | 2 mod 16 以外的其他目标偏移；间接分支目标；`le` 不对齐 | [§4.4.2](03_scalar_and_control_isa.md) |
 | P-06 | 流端口停顿期间在途指令是否冻结；锁停顿下区分整体冻结与部分排空 | [§1.2](aie2_isa.md) |
-| P-07 | 除标量 X 写回组外，其余写回组冲突与结构冒险违反后的实际后果；其他旁路延迟。已有原始观测：`lda → mova` 相隔 d=5/6/7 个包时读回 `0x76543210` / `0x246` / `0x246`；`vlda → vpack` 相隔 d=4/5/6 个包时 8 个 lane 分别读回 `0x76543210` / `0x34343434` / `0x34343434`。共享写回组冲突的语义仍未确定 | [§3.4](02_vliw_encoding_and_pipeline.md) |
+| P-07 | 写回组冲突的剩余范围：目的寄存器不同时 `lda`/`mova`、`vlda`/`vpack` 两组的 load 写回是否同样被丢弃；`vsrs`（`E4`）等其他组合；结构冒险违反后的实际后果；其他旁路延迟 | [§3.4](02_vliw_encoding_and_pipeline.md) |
 | P-08 | 其他指令格式与 SBZ 位写入非零值的一般行为 | [§1.4.1](aie2_isa.md) |
 | P-09 | 其余 `conf` 保留位与未列出模式值的组合 | [§7.1](06_matrix_and_accum_isa.md) |
 | P-10 | `CORE_ID` 字段的确切宽度，以及更大网格上的取值 | [§2.1.2](01_registers_and_types.md) |
 | P-11 | `vclr bm` 在其他 `crFPMask` 取值与浮点异常条件下是否更新 `srFPFlags` | [§7.3.2](06_matrix_and_accum_isa.md) |
-| P-13 | 子字存储窗口内访问其他地址是否安全。原始观测：`st.s16` 后在 d=1、3、5、7、10 处的访问读到更新后的值，但 d=6 时同 bank 与另一 bank 两种变体都读回旧值 `0x76543210`（另一字 `0x76aa3210`），计时 16 拍而模型预测 17 拍；结果不随距离单调，原因未定 | [§3.4](02_vliw_encoding_and_pipeline.md) |
-| P-15 | 存储到 `rel` 的最小提交距离；`vst.conv`、`st.s16` 等存储类型，以及锁请求经 MM 或相邻 Tile 的情形（探针已写好，尚未上板） | [§8.1](07_sync_and_stream_isa.md) |
+| P-13 | 子字存储之后相隔 6 个包的存储：`st.s8` 是否同样丢失子字写回；相隔 6 个包的是向量存储（`vst` 等）或其他存储类型时是否相同 | [§3.4](02_vliw_encoding_and_pipeline.md) |
+| P-15 | 存储到 `rel` 的剩余情形：存储与 `rel` 在同一个包内（相隔 0）；锁请求经 MM 的短距离情形；`st.s8`、`vst.pack` 等其他存储类型 | [§8.1](07_sync_and_stream_isa.md) |
 | P-16 | 寄存器读口冲突（如 `st r` 与读 `r` 中 `conf` 的 `vmac` 同包争 `R_RV_PORT`）的实际后果：停顿、读错值，还是汇编器拒绝 | [§3.4](02_vliw_encoding_and_pipeline.md) |
-| P-17 | `Core_Processor_Bus`（`0x32038`）bit 0 为 0 时 `st.tm` 的行为（`lda.tm` 已测：核心停在该指令） | [§1.2.1](aie2_isa.md) |
