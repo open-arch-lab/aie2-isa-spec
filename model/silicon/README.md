@@ -14,6 +14,7 @@
 | `done_and_lock_limits.s`、`run_done_and_lock_limits.py` | `done` 之后的存储包、`acq -64` 与大于 63 的 `rel` 增量 |
 | `address_windows.s`、`run_address_windows.py` | 数据地址 `0x00000–0x7FFFF` 的译码 |
 | `spec_p08_p11.s`、`run_spec_p08_p11.py` | SBZ 位、`conf`、`s0..s3`、`CORE_ID`、`vclr bm` |
+| `core_id_grid.s`、`run_core_id_grid.py` | `CORE_ID` 全网格取值与设备分区宽度对照 |
 | `control_flow.s`、`run_control_flow.py` | 零开销循环、循环设置距离、2 B 对齐的控制转移 |
 | `reference.cc` | C++ 参考模型的探针入口 |
 
@@ -174,6 +175,14 @@ python run_address_windows.py
 - 所测 Tile 的 `CORE_ID`：MLIR 列 0/1、行 2/3 上分别为 `0x00010002`、`0x00020002`、`0x00010003`、`0x00020003`。
 - `vclr bm` 在 `crFPMask=31` 时保留已初始化的零值和 `0x1f` 标志值。
 - 未测试的 SBZ 位、`conf` 组合和 Tile 坐标不作推断。
+
+P-10 的 `p10b_grid_c<列>_r<行>` 覆盖 `npu1` 的列 0–3、行 2–5，16 个用例的两次读数全部一致，解码列号均为 MLIR 列号加 1，解码行号等于 MLIR 行号；bits 5–15 和 23–31 全为 0。`p10b_partition_npu1_1col_c0_r2`、`p10b_partition_npu1_2col_c0_r2`、`p10b_partition_npu1_3col_c0_r2` 和 `p10b_partition_npu1_c0_r2` 的读数也都为 `0x00010002`，每个两次一致。目标核经 2-word output objectfifo 回传原始 `CORE_ID` 与完成标记，目标 Tile 的 MM2S BD 和 shim S2MM DMA 均传输 2 word；主机 128-word 输出缓冲其余位置预填哨兵。
+
+```bash
+python run_core_id_grid.py --compile-only --case 'p10b_*'
+python run_core_id_grid.py --case 'p10b_grid_*' --repeat 2 --ready-file "$READY_FILE"
+python run_core_id_grid.py --case 'p10b_partition_*' --repeat 2 --ready-file "$READY_FILE"
+```
 
 ```bash
 python run_spec_p08_p11.py --compile-only
