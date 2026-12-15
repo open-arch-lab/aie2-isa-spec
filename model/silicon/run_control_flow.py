@@ -34,6 +34,8 @@ class Case:
     name: str
     probe: str
     parameter: int
+    lc_value: int = 0
+    le_mod16: int = 0
 
 
 def cases():
@@ -42,6 +44,15 @@ def cases():
         for gap_bytes in (0, 16, 32, 64):
             result.append(Case(f"p02_{style}_gap{gap_bytes}", "P-02", gap_bytes))
     result.append(Case("p02_unaligned_ls_movx", "P-02", 18))
+    result.extend(Case(f"p02b_lc0_d{distance}", "P-02b", distance, 0)
+                  for distance in (16, 32, 48, 64, 80, 112))
+    result.extend(Case(f"p02b_lc3_d{distance}", "P-02b", distance, 3)
+                  for distance in (16, 32, 48, 64, 80, 112))
+    result.extend((Case("p02b_lc3_le12", "P-02b", 124, 3, 12),
+                   Case("p02b_lc3_le2", "P-02b", 114, 3, 2),
+                   Case("p02b_lc3_le8", "P-02b", 120, 3, 8),
+                   Case("p02b_lc3_le0", "P-02b", 112, 3, 0),
+                   Case("p02b_lc0_le2", "P-02b", 114, 0, 2)))
     for distance in range(112, 15, -16):
         result.append(Case(f"p03_distance{distance}", "P-03", distance))
     result.extend((
@@ -56,7 +67,30 @@ CASES = cases()
 
 
 def target_body(case, *, p02_gap=0, p03_padding=0, branch_padding=0,
-                call_padding=0, pre_call_padding=0, ls_padding=0):
+                call_padding=0, pre_call_padding=0, ls_padding=0,
+                p02b_setup_padding=0, p02b_loop_padding=0):
+    if case.probe == "P-02b":
+        end_alias = case.le_mod16 == 0 and case.name.endswith(tuple(
+            f"d{distance}" for distance in (16, 32, 48, 64, 80, 112)))
+        loop_end = ("p02b_loop_end:\n" if end_alias else
+                    f"    gap {p02b_loop_padding}\np02b_loop_end:\n")
+        return (
+            "    mov r6, #1\n"
+            "    movxm ls, #p02b_loop_start\n"
+            "    movxm le, #p02b_loop_end\n"
+            "    .p2align 4\n"
+            "p02b_lc_set:\n"
+            f"    movx lc, #{case.lc_value}\n"
+            f"    gap {p02b_setup_padding}\n"
+            "    .p2align 4\n"
+            "p02b_loop_start:\n"
+            f"{loop_end}"
+            "    add r6, r6, #1; st r6, [p0, #4]; vbcst.32 x0, r6\n"
+            "    mov r7, lc\n"
+            "    gap 1\n"
+            "    st r7, [p0, #8]\n"
+            "    gap 16\n"
+        )
     if case.name.startswith("p02_"):
         set_lc = "movx lc, #0" if "movx" in case.name else "add.nc lc, r5, #0"
         init = "mov r5, #0\n    gap 8\n" if "addnc" in case.name else ""
@@ -244,6 +278,24 @@ def tune_assembly(case, directory, peano, env):
         if match is None:
             raise RuntimeError("could not place the loop start at a 2-byte offset")
         padding["ls_padding"] = match
+    elif case.probe == "P-02b":
+        match = None
+        for setup_padding in range(80):
+            for loop_padding in range(9):
+                obj = assemble(directory, render_source(
+                    case, p02b_setup_padding=setup_padding,
+                    p02b_loop_padding=loop_padding), peano, env)
+                table = symbols(nm, obj, directory, env)
+                if (table["p02b_loop_start"] % 16 == 0 and
+                        table["p02b_loop_end"] - table["p02b_lc_set"] == case.parameter and
+                        table["p02b_loop_end"] % 16 == case.le_mod16):
+                    match = (setup_padding, loop_padding)
+                    break
+            if match is not None:
+                break
+        if match is None:
+            raise RuntimeError(f"could not place P-02b loop end for {case.name}")
+        padding.update(p02b_setup_padding=match[0], p02b_loop_padding=match[1])
     elif case.name.startswith("p02_"):
         padding["p02_gap"] = case.parameter
 
@@ -263,7 +315,19 @@ def verify_case(case, directory, padding, peano, env):
     if any(term not in text for term in required):
         raise RuntimeError("disassembly is missing a required control-flow or observer symbol")
 
-    if case.name.startswith("p02_"):
+    if case.probe == "P-02b":
+        delta = table["p02b_loop_end"] - table["p02b_lc_set"]
+        if delta != case.parameter:
+            raise RuntimeError(f"requested {case.parameter}-byte distance, assembled {delta}")
+        if table["p02b_loop_start"] % 16 or table["p02b_loop_end"] % 16 != case.le_mod16:
+            raise RuntimeError("unexpected P-02b LS/LE target alignment")
+        padding["lc_to_le_bytes"] = delta
+        padding["ls_address"] = table["p02b_loop_start"]
+        padding["le_address"] = table["p02b_loop_end"]
+        padding["lc_set_address"] = table["p02b_lc_set"]
+        padding["ls_mod16"] = table["p02b_loop_start"] % 16
+        padding["le_mod16"] = table["p02b_loop_end"] % 16
+    elif case.name.startswith("p02_"):
         delta = table["p02_loop_start"] - table["p02_lc_set"]
         end_delta = table["p02_loop_end"] - table["p02_lc_set"]
         wanted_ls = 2 if case.name == "p02_unaligned_ls_movx" else 0
@@ -398,7 +462,13 @@ def build_case(case, work, peano, env):
     padding = tune_assembly(case, directory, peano, env)
     verified = verify_case(case, directory, padding, peano, env)
     linked_symbols = compile_design(directory, env)
-    if case.name.startswith("p02_"):
+    if case.probe == "P-02b":
+        if linked_symbols["p02b_loop_end"] - linked_symbols["p02b_lc_set"] != case.parameter:
+            raise RuntimeError("linked P-02b setup-to-end distance changed")
+        if (linked_symbols["p02b_loop_start"] % 16 or
+                linked_symbols["p02b_loop_end"] % 16 != case.le_mod16):
+            raise RuntimeError("linked P-02b target alignment changed")
+    elif case.name.startswith("p02_"):
         if linked_symbols["p02_loop_start"] - linked_symbols["p02_lc_set"] != verified["lc_to_ls_bytes"]:
             raise RuntimeError("linked P-02 loop-start distance changed")
         if linked_symbols["p02_loop_end"] - linked_symbols["p02_lc_set"] != verified["setup_to_le_bytes"]:
@@ -479,7 +549,16 @@ def dispatch_image(directory, output):
 def decode(case, words):
     ready = words[0] == READY
     interpretation = ""
-    if case.probe == "P-02":
+    if case.probe == "P-02b":
+        if not ready:
+            interpretation = "observer timeout before ready marker"
+        elif words[3] != 0xB10B0001 and words[1] > 1:
+            interpretation = "loop continues without exit; lc not sampled"
+        elif words[3] == 0xB10B0001:
+            interpretation = f"loop exited; final lc=0x{words[2]:08x}"
+        else:
+            interpretation = "other progress pattern"
+    elif case.probe == "P-02":
         if not ready:
             interpretation = "observer timeout before ready marker"
         elif words[3] != 0xB10B0001 and words[1] > 1 and words[2] >= 0xFFFFFF00:
@@ -518,7 +597,7 @@ def decode(case, words):
             interpretation = "three loop iterations; lc ended at one"
         else:
             interpretation = "other loop count or termination pattern"
-    measured_loop = case.probe in {"P-02", "P-03"} or case.name == "p05_ls_target"
+    measured_loop = case.probe in {"P-02", "P-02b", "P-03"} or case.name == "p05_ls_target"
     return {
         "observer_ready": int(ready), "counter": words[1] if measured_loop else "",
         "last_lc": f"0x{words[2]:08x}" if measured_loop else "",
