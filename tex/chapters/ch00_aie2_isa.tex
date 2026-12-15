@@ -141,7 +141,7 @@ AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\all
 
 \begin{enumerate}
   \item 上表取自工具链实际生成的机器码。mlir-aie \isacode{AIETargetModel} 给出 AIE2 的 S/W/N/E 基址 \isacode{0x40000/\allowbreak{}0x50000/\allowbreak{}0x60000/\allowbreak{}0x70000}，其链接脚本把本核 \isacode{.data} 与栈放在 \isacode{0x70000} 起；Peano \isacode{aiev2intrin.h} 的 \isacode{read\_\allowbreak{}tm}/\isacode{write\_\allowbreak{}tm} 默认 TM 基址为 \isacode{0x80000}。
-  \item \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 61 页写 AGU 地址范围为 \isacode{0x00000}～\isacode{0x3FFFF}（256 KB），与工具链使用的窗口不一致。实测（数据地址窗口探针）表明该区间是上表窗口的别名：\isacode{0x00000}、\isacode{0x10000}、\isacode{0x20000}、\isacode{0x30000} 起的各 64 KB 依次等同 S、W、N、本地窗口，即地址 \isacode{A} 按 \isacode{A \textasciicircum{} 0x40000} 访问。读写都落到对应方向的存储模块，不读零，核心不停顿；每次低窗口访问置位 \isacode{DM\_\allowbreak{}ADDRESS\_\allowbreak{}OUT\_\allowbreak{}OF\_\allowbreak{}RANGE} 事件及错误组事件，高窗口访问不置。指针后增不回绕（\isacode{0x3FFFC} 加 4 得 \isacode{0x40000}，\isacode{0x7FFFC} 加 4 得 \isacode{0x80000}，指针保留 20 位）。该结论只在内部 Tile 上用标量 32-bit 访问测得；向量与多字访问、阵列边缘缺邻居时的行为未测。软件仍应使用上表窗口。
+  \item \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 61 页写 AGU 地址范围为 \isacode{0x00000}～\isacode{0x3FFFF}（256 KB），与工具链使用的窗口不一致。实测表明该区间是上表窗口的别名：\isacode{0x00000}、\isacode{0x10000}、\isacode{0x20000}、\isacode{0x30000} 起的各 64 KB 依次等同 S、W、N、本地窗口，即地址 \isacode{A} 按 \isacode{A \textasciicircum{} 0x40000} 访问。读写都落到对应方向的存储模块，不读零，核心不停顿；每次低窗口访问置位 \isacode{DM\_\allowbreak{}ADDRESS\_\allowbreak{}OUT\_\allowbreak{}OF\_\allowbreak{}RANGE} 事件及错误组事件，高窗口访问不置。指针后增不回绕（\isacode{0x3FFFC} 加 4 得 \isacode{0x40000}，\isacode{0x7FFFC} 加 4 得 \isacode{0x80000}，指针保留 20 位）。该结论只在内部 Tile 上用标量 32-bit 访问测得；向量与多字访问、阵列边缘缺邻居时的行为未测。软件仍应使用上表窗口。
   \item 阵列边缘的 Tile 访问不存在的方向窗口，结果未定义。
 \end{enumerate}
 
