@@ -24,9 +24,13 @@ READY = 0x13579BDF
 P03B_LOOP_TARGET_OFFSET = 0x120
 FIELDS = (
     "probe", "case", "parameter", "run_id", "status", "observer_ready",
-    "counter", "last_lc", "marker2", "marker3", "terminal", "lc_to_ls_bytes",
-    "setup_to_le_bytes", "ls_mod16", "le_mod16", "branch_target_mod16",
-    "return_target_mod16", "interpretation", "reset_after_readback",
+    "counter", "last_lc", "marker1", "marker2", "marker3", "marker4", "terminal", "lc_to_ls_bytes",
+    "setup_to_le_bytes", "lc_to_le_bytes", "ls_set_address", "le_set_address",
+    "ls_address", "le_address", "ls_mod16",
+    "le_mod16", "branch_target_mod16",
+    "return_target_mod16", "jump_address", "target_address", "target_offset",
+    "trap_address", "return_address", "lc_set_address", "interpretation",
+    "reset_after_readback",
 )
 
 
@@ -74,6 +78,18 @@ def cases():
         Case("p05_jl_ret_target", "P-05", 0),
         Case("p05_ls_target", "P-05", 0),
     ))
+    result.extend(Case(f"p05b_j_off{offset}", "P-05b", offset, mode="j_direct")
+                  for offset in (4, 8, 14))
+    result.append(Case("p05b_j_off12_cross", "P-05b", 12,
+                       mode="j_direct_cross"))
+    result.extend(Case(f"p05b_jl_off{offset}", "P-05b", offset,
+                       mode="jl_direct") for offset in (4, 8, 14))
+    result.extend(Case(f"p05b_jp_off{offset}", "P-05b", offset,
+                       mode="j_indirect") for offset in (0, 2, 8, 14))
+    result.extend(Case(f"p05b_jlp_off{offset}", "P-05b", offset,
+                       mode="jl_indirect") for offset in (2, 14))
+    result.extend(Case(f"p05b_ls_off{offset}", "P-05b", offset, 3,
+                       mode="loop") for offset in (2, 4, 8, 14))
     return tuple(result)
 
 
@@ -83,7 +99,9 @@ CASES = cases()
 def target_body(case, *, p02_gap=0, p03_padding=0, branch_padding=0,
                 call_padding=0, pre_call_padding=0, ls_padding=0,
                 p02b_setup_padding=0, p02b_loop_padding=0,
-                p03b_setup_padding=0, p03b_tail_padding=0):
+                p03b_setup_padding=0, p03b_tail_padding=0,
+                p05b_pre_padding=0, p05b_block_padding=0,
+                p05b_return_padding=0, p05b_loop_padding=0):
     if case.probe == "P-03b":
         body = (
             "    add r6, r6, #1; st r6, [p0, #4]; vbcst.32 x0, r6\n"
@@ -303,6 +321,132 @@ def target_body(case, *, p02_gap=0, p03_padding=0, branch_padding=0,
             "    st r7, [p0, #8]\n"
             "    gap 16\n"
         )
+    if case.probe == "P-05b":
+        if case.mode in {"j_direct", "j_direct_cross", "j_indirect"}:
+            indirect = case.mode == "j_indirect"
+            target = "p05b_target"
+            branch = "j p5" if indirect else f"j #{target}"
+            pointer_setup = (
+                "p05b_pointer_set:\n"
+                "    movxm p5, #p05b_target\n"
+                "    gap 16\n" if indirect else ""
+            )
+            trap = ""
+            if case.parameter >= 4:
+                trap = (
+                    "p05b_trap:\n"
+                    "    st r6, [p0, #28]\n"
+                    f"    gap {p05b_block_padding}\n"
+                )
+            else:
+                trap = f"    gap {p05b_block_padding}\n"
+            return (
+                "    mov r6, #0x21\n"
+                + pointer_setup
+                + f"    gap {p05b_pre_padding}\n"
+                + f"p05b_branch:\n    {branch}\n"
+                + "p05b_delay_slots_start:\n"
+                + "    gap 5\n"
+                + "p05b_fallthrough_marker:\n"
+                + "    movxm r7, #0x11110001\n"
+                + "    gap 8\n"
+                + "    st r7, [p0, #16]\n"
+                + "p05b_skip_branch:\n"
+                + "    j #p05b_done\n"
+                + "p05b_skip_delay_slots_start:\n"
+                + "    gap 5\n"
+                + "p05b_skip_delay_slots_end:\n"
+                + "    .p2align 4\n"
+                + "p05b_block_start:\n"
+                + trap
+                + "p05b_target:\n"
+                + "    movxm r7, #0x22220002\n"
+                + "p05b_target_after_mov:\n"
+                + "    gap 8\n"
+                + "    st r7, [p0, #20]\n"
+                + "p05b_done:\n"
+            )
+        if case.mode in {"jl_direct", "jl_indirect"}:
+            indirect = case.mode == "jl_indirect"
+            branch = "jl p5" if indirect else "jl #p05b_target"
+            if case.parameter >= 4:
+                trap = (
+                    "p05b_trap:\n"
+                    "    st r6, [p0, #28]\n"
+                    f"    gap {p05b_block_padding}\n"
+                )
+            else:
+                trap = f"    gap {p05b_block_padding}\n"
+            pointer_setup = (
+                "p05b_pointer_set:\n"
+                "    movxm p5, #p05b_target\n"
+                "    gap 16\n" if indirect else ""
+            )
+            return (
+                "    mov r6, #0x31\n"
+                + pointer_setup
+                + f"    gap {p05b_pre_padding}\n"
+                + f"p05b_branch:\n    {branch}\n"
+                + "p05b_delay_slots_start:\n"
+                + "    gap 5\n"
+                + "p05b_return_point:\n"
+                + "    movxm r7, #0x11110001\n"
+                + "    gap 8\n"
+                + "    st r7, [p0, #16]\n"
+                + "    movxm r7, #0x33330003\n"
+                + "    gap 8\n"
+                + "    st r7, [p0, #24]\n"
+                + "p05b_skip_branch:\n"
+                + "    j #p05b_done\n"
+                + "p05b_skip_delay_slots_start:\n"
+                + "    gap 5\n"
+                + "p05b_skip_delay_slots_end:\n"
+                + "    .p2align 4\n"
+                + "p05b_block_start:\n"
+                + trap
+                + "p05b_target:\n"
+                + "    movxm r7, #0x44440004\n"
+                + "    gap 8\n"
+                + "    st r7, [p0, #20]\n"
+                + "    ret lr\n"
+                + "p05b_ret_delay_slots_start:\n"
+                + "    gap 5\n"
+                + "p05b_ret_delay_slots_end:\n"
+                + "p05b_done:\n"
+            )
+        if case.mode == "loop":
+            trap = ""
+            if case.parameter >= 4:
+                trap = (
+                    "p05b_trap:\n"
+                    "    st r6, [p0, #28]\n"
+                    f"    gap {p05b_block_padding}\n"
+                )
+            else:
+                trap = f"    gap {p05b_block_padding}\n"
+            return (
+                "    mov r6, #1\n"
+                "p05b_ls_set:\n"
+                "    movxm ls, #p05b_loop_start\n"
+                "p05b_le_set:\n"
+                "    movxm le, #p05b_loop_end\n"
+                "p05b_lc_set:\n"
+                "    movx lc, #3\n"
+                f"    gap {p05b_loop_padding}\n"
+                + "    .p2align 4\n"
+                + "p05b_block_start:\n"
+                + trap
+                + "p05b_loop_start:\n"
+                + "    gap 54\n"
+                + "    add r6, r6, #1\n"
+                + "    gap 1\n"
+                + "    st r6, [p0, #4]\n"
+                + "    mov r7, lc\n"
+                + "    .p2align 4\n"
+                + "p05b_loop_end:\n"
+                + "    st r7, [p0, #8]\n"
+                + "p05b_done:\n"
+            )
     raise ValueError(case.name)
 
 
@@ -361,6 +505,38 @@ def tune_assembly(case, directory, peano, env):
         if extra < 0 or extra % 2:
             raise RuntimeError(f"cannot encode {wanted}-byte setup distance from a {initial_delta}-byte base")
         padding["p03_padding"] = extra // 2
+    elif case.probe == "P-05b":
+        offset = case.parameter
+        block_padding = (offset - 4) // 2 if offset >= 4 else offset // 2
+        padding.update(p05b_block_padding=block_padding)
+        if case.mode in {"jl_direct", "jl_indirect"}:
+            desired_return_offset = offset if case.mode == "jl_direct" else 8
+            match = None
+            for pre_padding in range(32):
+                obj = assemble(directory, render_source(
+                    case, p05b_pre_padding=pre_padding,
+                    p05b_block_padding=block_padding), peano, env)
+                table = symbols(nm, obj, directory, env)
+                if table["p05b_return_point"] % 16 == desired_return_offset:
+                    match = pre_padding
+                    break
+            if match is None:
+                raise RuntimeError(
+                    f"could not place P-05b return point at {desired_return_offset} mod 16")
+            padding["p05b_pre_padding"] = match
+        elif case.mode == "loop":
+            match = None
+            for loop_padding in range(128):
+                obj = assemble(directory, render_source(
+                    case, p05b_block_padding=block_padding,
+                    p05b_loop_padding=loop_padding), peano, env)
+                table = symbols(nm, obj, directory, env)
+                if table["p05b_loop_end"] - table["p05b_lc_set"] >= 112:
+                    match = loop_padding
+                    break
+            if match is None:
+                raise RuntimeError("could not place P-05b loop setup at least 112 bytes from LE")
+            padding["p05b_loop_padding"] = match
     elif case.name == "p05_j_target":
         match = None
         for gap_count in range(8):
@@ -508,6 +684,86 @@ def verify_case(case, directory, padding, peano, env):
         padding["setup_to_le_bytes"] = delta
         padding["ls_mod16"] = table["p03_loop_start"] % 16
         padding["le_mod16"] = table["p03_loop_end"] % 16
+    elif case.probe == "P-05b":
+        target_name = "p05b_loop_start" if case.mode == "loop" else "p05b_target"
+        names = ["control_target", "p05b_block_start", target_name]
+        target = table[target_name]
+        target_offset = target % 16
+        if target_offset != case.parameter:
+            raise RuntimeError(
+                f"P-05b target offset is {target_offset}, requested {case.parameter}")
+        if case.mode == "loop":
+            names += ["p05b_ls_set", "p05b_le_set", "p05b_lc_set", "p05b_loop_end"]
+            if table["p05b_block_start"] % 16:
+                raise RuntimeError("P-05b sequential-entry trap block is not 16-byte aligned")
+            if table["p05b_loop_end"] % 16:
+                raise RuntimeError("P-05b LE target is not 16-byte aligned")
+            if table["p05b_loop_end"] - table["p05b_lc_set"] < 112:
+                raise RuntimeError("P-05b LC setup-to-LE distance is below 112 bytes")
+            padding.update(
+                ls_set_address=table["p05b_ls_set"],
+                le_set_address=table["p05b_le_set"],
+                lc_set_address=table["p05b_lc_set"],
+                ls_address=table["p05b_loop_start"],
+                le_address=table["p05b_loop_end"],
+                lc_to_le_bytes=table["p05b_loop_end"] - table["p05b_lc_set"],
+                ls_mod16=table["p05b_loop_start"] % 16,
+                le_mod16=table["p05b_loop_end"] % 16,
+            )
+        elif case.mode in {"jl_direct", "jl_indirect"}:
+            names += ["p05b_return_point", "p05b_delay_slots_start",
+                      "p05b_ret_delay_slots_start", "p05b_ret_delay_slots_end",
+                      "p05b_skip_delay_slots_start", "p05b_skip_delay_slots_end"]
+            expected_return = case.parameter if case.mode == "jl_direct" else 8
+            if table["p05b_return_point"] % 16 != expected_return:
+                raise RuntimeError("P-05b return-point offset changed")
+            if table["p05b_return_point"] - table["p05b_delay_slots_start"] != 10:
+                raise RuntimeError("P-05b call lacks five 2-byte delay packages")
+            if (table["p05b_ret_delay_slots_end"] -
+                    table["p05b_ret_delay_slots_start"] != 10):
+                raise RuntimeError("P-05b ret lacks five 2-byte delay packages")
+            if (table["p05b_skip_delay_slots_end"] -
+                    table["p05b_skip_delay_slots_start"] != 10):
+                raise RuntimeError("P-05b skip branch lacks five 2-byte delay packages")
+            padding.update(return_address=table["p05b_return_point"],
+                           return_target_mod16=expected_return)
+        else:
+            names += ["p05b_fallthrough_marker", "p05b_delay_slots_start",
+                      "p05b_skip_delay_slots_start", "p05b_skip_delay_slots_end"]
+            if (table["p05b_fallthrough_marker"] -
+                    table["p05b_delay_slots_start"] != 10):
+                raise RuntimeError("P-05b branch lacks five 2-byte delay packages")
+            if (table["p05b_skip_delay_slots_end"] -
+                    table["p05b_skip_delay_slots_start"] != 10):
+                raise RuntimeError("P-05b skip branch lacks five 2-byte delay packages")
+        if case.mode.endswith("indirect"):
+            names.append("p05b_pointer_set")
+            if table["p05b_branch"] - table["p05b_pointer_set"] < 38:
+                raise RuntimeError("P-05b indirect pointer setup is too close to the branch")
+        trap_expected = case.parameter >= 4
+        has_trap = "p05b_trap" in table
+        if trap_expected != has_trap:
+            raise RuntimeError("P-05b trap presence does not match the target offset")
+        if has_trap:
+            names.append("p05b_trap")
+            if table["p05b_trap"] != table["p05b_block_start"]:
+                raise RuntimeError("P-05b trap is not at the aligned target-block start")
+            if target - table["p05b_trap"] != case.parameter:
+                raise RuntimeError("P-05b trap-to-target offset changed")
+        elif target - table["p05b_block_start"] != case.parameter:
+            raise RuntimeError("P-05b target offset changed")
+        if case.mode == "j_direct_cross":
+            names.append("p05b_target_after_mov")
+            if (table["p05b_target_after_mov"] - target != 6 or
+                    table["p05b_target_after_mov"] <= table["p05b_block_start"] + 16):
+                raise RuntimeError("P-05b target instruction does not cross the 16-byte boundary")
+        for name in names:
+            padding[name] = table[name]
+        padding.update(target_address=target, target_offset=target_offset,
+                       trap_address=table.get("p05b_trap", ""),
+                       branch_target_mod16=target_offset)
+        if case.mode != "loop":
+            padding["jump_address"] = table["p05b_branch"]
     elif case.name == "p05_j_target":
         target = table["p05_branch_target"] % 16
         if target != 2:
@@ -679,6 +935,49 @@ def build_case(case, work, peano, env):
             raise RuntimeError("linked P-03 distance differs from the requested value")
         if linked_symbols["p03_loop_start"] % 16 or linked_symbols["p03_loop_end"] % 16:
             raise RuntimeError("linked P-03 LS/LE targets are not 16-byte aligned")
+    elif case.probe == "P-05b":
+        target_name = "p05b_loop_start" if case.mode == "loop" else "p05b_target"
+        linked_target = linked_symbols[target_name]
+        if linked_target % 16 != case.parameter:
+            raise RuntimeError("linked P-05b target offset changed")
+        linked_names = [name for name in verified if name.startswith("p05b_")]
+        for name in linked_names:
+            if name not in linked_symbols:
+                continue
+            linked_offset = linked_symbols[name] - linked_symbols["control_target"]
+            object_offset = verified[name] - verified["control_target"]
+            if linked_offset != object_offset:
+                raise RuntimeError(f"linked P-05b symbol changed: {name}")
+            verified[name] = linked_symbols[name]
+        if case.mode == "loop":
+            if (linked_symbols["p05b_loop_end"] % 16 or
+                    linked_symbols["p05b_loop_end"] - linked_symbols["p05b_lc_set"] < 112):
+                raise RuntimeError("linked P-05b loop alignment or setup distance changed")
+            if linked_symbols["p05b_block_start"] % 16:
+                raise RuntimeError("linked P-05b sequential-entry trap block is not aligned")
+            verified.update(
+                ls_set_address=linked_symbols["p05b_ls_set"],
+                le_set_address=linked_symbols["p05b_le_set"],
+                lc_set_address=linked_symbols["p05b_lc_set"],
+                ls_address=linked_symbols["p05b_loop_start"],
+                le_address=linked_symbols["p05b_loop_end"],
+                lc_to_le_bytes=linked_symbols["p05b_loop_end"] - linked_symbols["p05b_lc_set"],
+            )
+        else:
+            if case.parameter >= 4:
+                if linked_symbols["p05b_trap"] != linked_symbols["p05b_block_start"]:
+                    raise RuntimeError("linked P-05b trap moved from its aligned block start")
+            if case.mode in {"jl_direct", "jl_indirect"}:
+                if linked_symbols["p05b_return_point"] % 16 != verified["return_target_mod16"]:
+                    raise RuntimeError("linked P-05b return point offset changed")
+                verified["return_address"] = linked_symbols["p05b_return_point"]
+        verified.update(
+            target_address=linked_target,
+            target_offset=linked_target % 16,
+            trap_address=linked_symbols.get("p05b_trap", ""),
+        )
+        if case.mode != "loop":
+            verified["jump_address"] = linked_symbols["p05b_branch"]
     elif case.name == "p05_j_target":
         if linked_symbols["p05_branch_target"] % 16 != 2:
             raise RuntimeError("linked direct-branch target is not 2 mod 16")
@@ -803,12 +1102,32 @@ def decode(case, words):
             interpretation = "three loop iterations; lc ended at one"
         else:
             interpretation = "other loop count or termination pattern"
-    measured_loop = case.probe in {"P-02", "P-02b", "P-03", "P-03b"} or case.name == "p05_ls_target"
+    elif case.probe == "P-05b":
+        if case.mode == "loop":
+            if words[3] == 0xB10B0001:
+                interpretation = (
+                    f"loop count={words[1]}; final lc=0x{words[2]:08x}; "
+                    f"trap=0x{words[7]:08x}")
+            else:
+                interpretation = "observer timeout or loop did not reach terminal marker"
+        elif case.mode in {"j_direct", "j_direct_cross", "j_indirect"}:
+            interpretation = (
+                f"target=0x{words[5]:08x}; fallthrough=0x{words[4]:08x}; "
+                f"trap=0x{words[7]:08x}")
+        else:
+            interpretation = (
+                f"target=0x{words[5]:08x}; return=0x{words[6]:08x}; "
+                f"return_point=0x{words[4]:08x}; trap=0x{words[7]:08x}")
+    measured_loop = (case.probe in {"P-02", "P-02b", "P-03", "P-03b"} or
+                     case.name == "p05_ls_target" or
+                     (case.probe == "P-05b" and case.mode == "loop"))
     return {
         "observer_ready": int(ready), "counter": words[1] if measured_loop else "",
         "last_lc": f"0x{words[2]:08x}" if measured_loop else "",
+        "marker1": f"0x{words[4]:08x}",
         "marker2": f"0x{words[5]:08x}",
-        "marker3": f"0x{words[6]:08x}", "terminal": f"0x{words[3]:08x}",
+        "marker3": f"0x{words[6]:08x}", "marker4": f"0x{words[7]:08x}",
+        "terminal": f"0x{words[3]:08x}",
         "interpretation": interpretation,
     }
 

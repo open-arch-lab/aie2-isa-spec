@@ -62,6 +62,9 @@ observer_snapshot:
     lda r4, [p0, #24]
     gap 8
     st r4, [p1, #24]
+    lda r4, [p0, #28]
+    gap 8
+    st r4, [p1, #28]
     gap 16
     ret lr
     gap 5
