@@ -108,7 +108,7 @@ python run_p06_lock_stall.py --case p06_lock_vlda_6 --repeat 1 --ready-file "$RE
 - core B 从 `k=4` 起三次均读到新值，`k=1…3` 均读到旧值。
 - core B 对所测三类存储（`st`、`vst.srs`、`st.s8`）的 `d=1…12` 均读到新值；MM2S BD 消费者的 `st` 从 `d=1` 起、`st.s8` 从 `d=2` 起稳定读到新值。获取锁的停顿可达约 145 拍。
 - core B 的 `d=1` 读取路径在 `rel` 后约 5–6 拍进入 E5 访存阶段，因此核心扫描分辨不出 LLVM 调度器给出的 4、6、10 拍保守距离。
-- `st.s16` 与 `vst.conv.bf16.fp32` 档（`core_half_*`）已可离线构建，尚未上板；MM2S BD 之外的外部主机 MM AXI 锁请求路径也未测。
+- `st.s16`（`core_half_*`，相邻 Tile 的 core B 读取）与 `vst.conv.bf16.fp32`（`dma_conv_*`，MM2S BD 读取）在 `d=1…12` 均三次读到新值；先 `rel` 后存储的对照读到旧值。MM2S BD 之外的外部主机 MM AXI 锁请求路径未测。
 
 ```bash
 python run_lock_release_ordering.py --compile-only
