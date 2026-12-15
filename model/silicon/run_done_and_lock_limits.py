@@ -34,6 +34,9 @@ class Case:
     operand: int = 0
     initial: int = 5
     wake: bool = False
+    writeback_packet: int = 0
+    store_packet: int = 0
+    writeback_instruction: str = "add"
 
     @property
     def kind(self):
@@ -48,6 +51,14 @@ CASES = (
     Case("rel_plus63", "rel", 63),
     Case("done_nop_control", "nop"),
     Case("done", "done"),
+    *(Case(f"done_alu_i{packet}", "done", writeback_packet=packet)
+      for packet in range(1, 4)),
+    *(Case(f"done_alu_i{packet}_nop", "nop", writeback_packet=packet)
+      for packet in range(1, 4)),
+    Case("done_alu_mul_i1_j3", "done", writeback_packet=1, store_packet=3,
+         writeback_instruction="mul"),
+    Case("done_alu_mul_i1_j3_nop", "nop", writeback_packet=1, store_packet=3,
+         writeback_instruction="mul"),
     Case("acq_minus64_at63", "acq", -64, 63),
     Case("acq_minus64_at0", "acq", -64, 0),
     Case("rel_plus64", "rel", 64),
@@ -117,9 +128,23 @@ def verify_image(directory, case):
     test = disassembly.split("<done_lock_begin>:", 1)[1].split("<done_lock_end>:", 1)[0]
     packets = [match[1] for line in test.splitlines() if (match := PACKET.match(line))]
     if case.kind < 2:
-        expected = [case.instruction] + [
-            fr"st\s+r{index},\s*\[p0, #{4 * index}\]" for index in range(1, 13)
-        ]
+        if case.writeback_packet:
+            after_done = []
+            store_packet = case.store_packet or case.writeback_packet + 1
+            operation = (r"add\s+r9,\s*r10,\s*r11" if case.writeback_instruction == "add"
+                         else r"mul\s+r9,\s*r10,\s*r11")
+            for packet in range(1, 5):
+                if packet == case.writeback_packet:
+                    after_done.append(operation)
+                elif packet == store_packet:
+                    after_done.append(r"st\s+r9,\s*\[p0, #4\]")
+                else:
+                    after_done.append("nop")
+            expected = [case.instruction] + after_done
+        else:
+            expected = [case.instruction] + [
+                fr"st\s+r{index},\s*\[p0, #{4 * index}\]" for index in range(1, 13)
+            ]
     else:
         operation = fr"{case.instruction}\s+#0x2e,\s*r4"
         expected = ([r"lda\.tm\s+r10,\s*\[p2\]"] + ["nop"] * 8
@@ -150,6 +175,9 @@ def build_case(directory, case, template, peano, env):
     directory.mkdir()
     source = directory / "probe.s"
     source.write_text(f".set PROBE_KIND, {case.kind}\n.set WAKE_CONTROL, {int(case.wake)}\n"
+                      f".set P04_PACKET, {case.writeback_packet}\n"
+                      f".set P04_STORE_PACKET, {case.store_packet or case.writeback_packet + 1}\n"
+                      f".set P04_MULTIPLY, {int(case.writeback_instruction == 'mul')}\n"
                       + template.replace("LOCK_OPERAND_VALUE", str(case.operand)))
     (directory / "input.bin").write_bytes(bytes(BUFFER_LAYOUT.size))
     log = directory / "assembler.log"
@@ -199,6 +227,26 @@ def decode(case, row, words):
     if case.kind < 2:
         if early != late:
             raise ValueError("post-DONE snapshots differ")
+        if case.writeback_packet:
+            expected = 15 if case.writeback_instruction == "mul" else 0x22440015
+            actual = late[1]
+            if case.instruction == "nop":
+                if actual != expected:
+                    raise ValueError(f"NOP control lost register result: 0x{actual:08x}")
+                row["status"] = "NOP_CONTROL_NEW"
+            elif actual == expected:
+                row["status"] = "WRITEBACK_KEPT"
+            elif actual == 0x11220009:
+                row["status"] = "WRITEBACK_CANCELLED"
+            elif actual == INITIAL_WORD:
+                row["status"] = "STORE_CANCELLED"
+            else:
+                raise ValueError(f"unexpected post-DONE register value: 0x{actual:08x}")
+            row["done_store_packets"] = (
+                f"{case.writeback_instruction} packet {case.writeback_packet}; store packet "
+                f"{case.store_packet or case.writeback_packet + 1}; word1=0x{actual:08x}"
+            )
+            return
         stores = [index for index, (actual, marker) in enumerate(zip(late[1:13], MARKERS), 1)
                   if actual == marker]
         if any(actual not in (INITIAL_WORD, marker) for actual, marker in zip(late[1:13], MARKERS)):

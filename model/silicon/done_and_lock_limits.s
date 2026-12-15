@@ -49,25 +49,52 @@ done_lock_probe:
         movxm r10, #0x1122000a
         movxm r11, #0x1122000b
         movxm r12, #0x1122000c
+        .if P04_MULTIPLY
+            mov r10, #3
+            mov r11, #5
+        .endif
         gap 8
 done_lock_begin:
-        .if PROBE_KIND == 1
-            done
+        .if P04_PACKET
+            .if PROBE_KIND == 1
+                done
+            .else
+                nop
+            .endif
+            .rept P04_PACKET-1
+                nop
+            .endr
+            .if P04_MULTIPLY
+                mul r9, r10, r11
+            .else
+                add r9, r10, r11
+            .endif
+            .rept P04_STORE_PACKET-P04_PACKET-1
+                nop
+            .endr
+            st r9, [p0, #4]
+            .rept 4-P04_STORE_PACKET
+                nop
+            .endr
         .else
-            nop
+            .if PROBE_KIND == 1
+                done
+            .else
+                nop
+            .endif
+            st r1, [p0, #4]
+            st r2, [p0, #8]
+            st r3, [p0, #12]
+            st r4, [p0, #16]
+            st r5, [p0, #20]
+            st r6, [p0, #24]
+            st r7, [p0, #28]
+            st r8, [p0, #32]
+            st r9, [p0, #36]
+            st r10, [p0, #40]
+            st r11, [p0, #44]
+            st r12, [p0, #48]
         .endif
-        st r1, [p0, #4]
-        st r2, [p0, #8]
-        st r3, [p0, #12]
-        st r4, [p0, #16]
-        st r5, [p0, #20]
-        st r6, [p0, #24]
-        st r7, [p0, #28]
-        st r8, [p0, #32]
-        st r9, [p0, #36]
-        st r10, [p0, #40]
-        st r11, [p0, #44]
-        st r12, [p0, #48]
 done_lock_end:
     .else
         // 0xb40f8 is the local tile's core timer low register via lda.tm.
