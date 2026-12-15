@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 BUILD = Path("/tmp/aie2_pipeline_probes_build")
 DEVICE = Path("/dev/accel/accel0")
 KERNEL = "aie2_pipeline_hazards_probe"
+OBSERVER = "aie2_pipeline_hazards_observe"
 WORDS = 64
 BUFFER_LAYOUT = struct.Struct(f"<{WORDS}I")
 LOAD_OLD, LOAD_NEW = 0x11223344, 0x55667788
@@ -84,10 +85,6 @@ def cases():
         yield Case("P-07", "port_different", d, f"p07_port {d}, 0",
                    ((6 if d == 2 else 7, 12),))
 
-    for d in (2, 1, 0):
-        expected = ((14,) * 8,) if d >= 2 else ((7,) * 8,)
-        yield Case("P-07", "vadd_vst", d, f"p07_vadd_vst {d}", expected,
-                   output_word=8)
     for d in (7, 6, 5):
         yield Case("P-07", "lda_mova", d, f"p07_lda_mova {d}",
                    observe_words=1)
@@ -116,43 +113,57 @@ def cases():
 
 
 def compile_image(directory):
-    import aie.iron as iron
-    from aie.dialects.aiex import npu_maskwrite32
-    from aie.iron import CompileTime, Kernel, ObjectFifo, Program, Runtime, Worker
-    from aie.iron.device import NPU1, Tile
+    from aie.dialects.aie import (
+        AIEDevice, ObjectFifoPort, buffer, core, device, external_func, object_fifo, tile,
+    )
+    from aie.dialects.aiex import dma_wait, npu_dma_memcpy_nd, npu_maskwrite32, runtime_sequence
+    from aie.extras.context import mlir_mod_ctx
     import numpy as np
 
-    buffer_type = np.ndarray[(WORDS,), np.dtype[np.int32]]
+    tensor = np.ndarray[(WORDS,), np.dtype[np.int32]]
+    fixture = np.frombuffer((directory / "input.bin").read_bytes(), dtype="<i4").copy()
+    with mlir_mod_ctx() as context:
+        @device(AIEDevice.npu1_1col)
+        def design():
+            shim, tested, observer = tile(0, 0), tile(0, 2), tile(0, 3)
+            scratch = buffer(tested, tensor, name="probe_scratch", address=0x8000,
+                             initial_value=fixture)
+            result = buffer(tested, tensor, name="probe_result", address=0x0400,
+                            initial_value=np.zeros(WORDS, dtype=np.int32))
+            output = object_fifo("probe_output", observer, shim, 1, tensor)
+            obj = str(directory / "probe.o")
+            probe = external_func(KERNEL, inputs=[tensor, tensor], link_with=obj)
+            observe = external_func(OBSERVER, inputs=[tensor, tensor], link_with=obj)
 
-    @iron.jit
-    def design(*, object_path: CompileTime[str]):
-        source = ObjectFifo(buffer_type, name="probe_input")
-        sink = ObjectFifo(buffer_type, name="probe_output")
-        kernel = Kernel(KERNEL, object_path, arg_types=[buffer_type, buffer_type],
-                        stack_size_override=256)
+            @core(tested)
+            def test_core():
+                probe(scratch, result)
 
-        def core(in_fifo, out_fifo, function):
-            input_buffer = in_fifo.acquire(1)
-            output_buffer = out_fifo.acquire(1)
-            function(input_buffer, output_buffer)
-            in_fifo.release(1)
-            out_fifo.release(1)
+            @core(observer)
+            def observe_core():
+                host_output = output.acquire(ObjectFifoPort.Produce, 1)
+                observe(result, host_output)
+                output.release(ObjectFifoPort.Produce, 1)
 
-        def sequence(host_input, host_output, in_fifo, out_fifo):
-            # Core_Processor_Bus_Control enables lda.tm.
-            npu_maskwrite32(column=0, row=2, address=0x32038, value=1, mask=1)
-            in_fifo.fill(host_input)
-            out_fifo.drain(host_output, wait=True)
-            # Reset the tested core after host output has been published.
-            npu_maskwrite32(column=0, row=2, address=0x32000, value=2, mask=3)
+            @runtime_sequence(tensor, tensor)
+            def sequence(host_input, host_output):
+                for row in (2, 3):
+                    npu_maskwrite32(column=0, row=row, address=0x32038, value=1, mask=1)
+                npu_dma_memcpy_nd(metadata=output, bd_id=0, mem=host_output,
+                                  sizes=[1, 1, 1, WORDS])
+                dma_wait(output)
+                for row in (2, 3):
+                    npu_maskwrite32(column=0, row=row, address=0x32000, value=2, mask=3)
 
-        runtime = Runtime(sequence, [buffer_type, buffer_type, source.prod(), sink.cons()])
-        worker = Worker(core, [source.cons(), sink.prod(), kernel], tile=Tile(0, 2),
-                        while_true=False)
-        return Program(NPU1(), runtime, workers=[worker]).resolve_program()
-
-    program = design.specialize(object_path=str(directory / "probe.o"), use_cache=False)
-    program.compile(directory / "probe.xclbin", directory / "insts.bin")
+        design_path = directory / "probe.mlir"
+        design_path.write_text(str(context.module))
+    status = subprocess.run(
+        ["aiecc", "--get-xclbin", "--get-npu-insts", "--xclbin-name=probe.xclbin",
+         "--npu-insts-name=insts.bin", "--get-input-with-addresses", design_path],
+        cwd=directory, env=os.environ, timeout=120,
+    )
+    if status.returncode:
+        raise RuntimeError(f"aiecc failed with status {status.returncode}")
 
 
 def dispatch_image(directory, output):
@@ -224,11 +235,13 @@ def build_case(case, directory, template, peano, env):
     compile_log = directory / "compile.log"
     if command([sys.executable, __file__, "--compile-image", directory], compile_log, env):
         raise RuntimeError(f"image compilation failed; see {compile_log}")
-    project = directory / "probe.prj"
-    elf, = project.glob("elfs_main_core_0_2/*.elf")
-    for binary, name in ((directory / "probe.o", "probe.dis"), (elf, "linked.dis")):
+    project = directory / "probe.mlir.prj"
+    tested, = project.glob("elfs_main_core_0_2/*.elf")
+    observer, = project.glob("elfs_main_core_0_3/*.elf")
+    for binary, name in ((directory / "probe.o", "probe.dis"), (tested, "linked.dis"),
+                         (observer, "observer.dis")):
         log = directory / name
-        if command([peano / "llvm-objdump", "-dr", binary], log, env):
+        if command([peano / "llvm-objdump", "-dr", binary], log, env, timeout=20):
             raise RuntimeError(f"disassembly failed; see {log}")
 
     linked = (directory / "linked.dis").read_text()
@@ -243,17 +256,31 @@ def build_case(case, directory, template, peano, env):
             case.distance == 0 and ";" not in obj_packets[0]):
         raise RuntimeError("unexpected producer/consumer packet spacing")
 
-    # Check the control packet overlay and the FIFO addresses used in the call.
-    physical = (project / "input_with_addresses.mlir").read_text()
+    physical = (directory / "input_with_addresses.mlir").read_text()
     exits = [line for line in physical.splitlines() if "aie.masterset" in line]
     if not exits or any("keep_pkt_header = true" not in line for line in exits):
         raise RuntimeError("missing keep_pkt_header = true on a packet route")
+    sequence = physical.split("aie.runtime_sequence", 1)[1].split("aie.shim_dma_allocation", 1)[0]
+    wait_op = re.search(r"aiex\.npu\.dma_wait \{symbol = @probe_output__shim_alloc\}", sequence)
+    resets = list(re.finditer(
+        r"aiex\.npu\.maskwrite32\(%c204800_i32, %c2_i32, %c3_i32\)"
+        r" \{column = 0 : i32, row = ([23]) : i32\}", sequence
+    ))
+    if not wait_op or len(resets) != 2 or any(wait_op.start() >= reset.start() for reset in resets):
+        raise RuntimeError("tested-core reset must follow the observer output DMA wait")
     call = linked.split(f"<{KERNEL}>:", 1)[0]
-    operands = rf"R_AIE_1\s+{KERNEL}\b([\s\S]*?)\brel\b"
-    match = re.search(operands, call)
-    if not match or not re.search(r"movxm\s+p0, #0x78000\b", match[1]) or not re.search(
-            r"movxm\s+p1, #0x70400\b", match[1]):
+    target = rf"R_AIE_(?:1|8)\s+{KERNEL}\b"
+    if not re.search(target, call) or not re.search(r"movxm\s+p0, #0x78000\b", call) or not re.search(
+            r"movxm\s+p1, #0x70400\b", call):
         raise RuntimeError("unexpected input/output pointers at the assembly call")
+    observer_text = (directory / "observer.dis").read_text()
+    if f"<{OBSERVER}>:" not in observer_text:
+        raise RuntimeError("missing independent readback function")
+    call = observer_text.split(f"<{OBSERVER}>", 1)[0]
+    target = rf"R_AIE_3\s+{OBSERVER}\b"
+    if not re.search(target, call) or not re.search(r"movxm\s+p0, #0x40400\b", call) or not re.search(
+            r"movxm\s+p1, #0x70400\b", call):
+        raise RuntimeError("unexpected observer result/output pointers")
 
 
 def check_device(ready_file):

@@ -16,13 +16,16 @@ from run_pipeline_hazards import BUFFER_LAYOUT, DEVICE, PACKET, WORDS, command, 
 HERE = Path(__file__).resolve().parent
 BUILD = Path("/tmp/aie2_p06_lock_stall_build")
 CASES = {
-    "p06_lock_lda": (0, (0x55667788, 0x55667788)),
-    "p06_lock_vlda": (1, (0x55667788,) * 16),
+    f"p06_{stall}_{load}_{distance}": (vector, stall, distance)
+    for stall in ("control", "lock")
+    for load, vector in (("lda", 0), ("vlda", 1))
+    for distance in (6, 7)
 }
-FIELDS = ("case", "run_id", "status", "expected", "observed", "check")
+OLD, NEW = 0x11223344, 0x55667788
+FIELDS = ("case", "run_id", "status", "expected", "observed", "source", "completion", "check")
 
 
-def emit_design(directory):
+def emit_design(directory, case):
     from aie.dialects.aie import (
         AIEDevice, ObjectFifoPort, buffer, core, device, external_func,
         lock, object_fifo, tile,
@@ -38,21 +41,20 @@ def emit_design(directory):
         @device(AIEDevice.npu1_1col)
         def design():
             shim, tested, observer = tile(0, 0), tile(0, 2), tile(0, 3)
-            shared = buffer(tested, tensor, name="shared",
-                            initial_value=np.full(WORDS, 0x55667788, dtype=np.int32))
+            initial = np.full(WORDS, OLD, dtype=np.int32)
+            initial[:8 if CASES[case][0] else 1] = NEW
+            shared = buffer(tested, tensor, name="shared", mem_bank=1,
+                            initial_value=initial)
             lock(tested, lock_id=14, init=0, sym_name="tested_lock")
             lock(tested, lock_id=15, init=0, sym_name="observer_gate")
-            start = object_fifo("p06_start", shim, tested, 1, tensor)
             output = object_fifo("p06_output", observer, shim, 1, tensor)
             obj = str(directory / "probe.o")
-            probe = external_func("p06_probe", inputs=[tensor, tensor], link_with=obj)
+            probe = external_func("p06_probe", inputs=[tensor], link_with=obj)
             observe = external_func("p06_observe", inputs=[tensor, tensor], link_with=obj)
 
             @core(tested)
             def test_core():
-                token = start.acquire(ObjectFifoPort.Consume, 1)
-                probe(shared, token)
-                start.release(ObjectFifoPort.Consume, 1)
+                probe(shared)
 
             @core(observer)
             def observe_core():
@@ -66,8 +68,6 @@ def emit_design(directory):
                     npu_maskwrite32(column=0, row=row, address=0x32038, value=1, mask=1)
                 npu_dma_memcpy_nd(metadata=output, bd_id=0, mem=host_output,
                                   sizes=[1, 1, 1, WORDS])
-                npu_dma_memcpy_nd(metadata=start, bd_id=1, mem=host_input,
-                                  sizes=[1, 1, 1, WORDS])
                 dma_wait(output)
                 # Reset the tested core after the observer publishes readback.
                 npu_maskwrite32(column=0, row=2, address=0x32000, value=2, mask=3)
@@ -76,7 +76,7 @@ def emit_design(directory):
 
 
 def verify_image(directory, case):
-    vector = CASES[case][0]
+    vector, stall, distance = CASES[case]
     for row, symbol in ((2, "p06_probe"), (3, "p06_observe")):
         disassembly = (directory / f"linked_{row}.dis").read_text()
         if f"<{symbol}>:" not in disassembly:
@@ -84,11 +84,14 @@ def verify_image(directory, case):
     disassembly = (directory / "linked_2.dis").read_text()
     body = disassembly.split("<test_begin>:", 1)[1].split("<test_end>:", 1)[0]
     packets = [match[1] for line in body.splitlines() if (match := PACKET.match(line))]
-    load = (r"vlda\s+wl0,\s*\[p0, #0x?0?\];\s*rel\s+#0x3f,\s*r5"
-            if vector else
-            r"lda\s+r6,\s*\[p0, #0x?0?\];\s*rel\s+#0x3f,\s*r5")
-    consumer = r"vst\s+wl0,\s*\[p0, #0x20\]" if vector else r"mov\s+r8,\s*r6"
-    expected = [load, r"acq\s+#0xe,\s*r4"] + ["nop"] * 5 + [consumer]
+    load = r"vlda\s+wl0,\s*\[p0, #0x?0?\]" if vector else r"lda\s+r6,\s*\[p0, #0x?0?\]"
+    if stall == "lock":
+        wait = r"acq\s+#0xe,\s*r4"
+    else:
+        wait = "nop"
+    consumer = r"vst\s+wl0,\s*\[p0, #(?:0x20|32)\]" if vector else r"st\s+r6,\s*\[p0, #(?:0x20|32)\]"
+    expected = [load, wait]
+    expected += ["nop"] * (distance - 2) + [consumer]
     if len(packets) != len(expected) or any(
         not re.fullmatch(pattern, packet) for pattern, packet in zip(expected, packets)
     ):
@@ -98,19 +101,46 @@ def verify_image(directory, case):
     exits = [line for line in physical.splitlines() if "aie.masterset" in line]
     if not exits or any("keep_pkt_header = true" not in line for line in exits):
         raise RuntimeError("missing keep_pkt_header = true on a packet route")
+    sequence = physical.split("aie.runtime_sequence", 1)[1].split("aie.shim_dma_allocation", 1)[0]
+    wait_op = re.search(r"aiex\.npu\.dma_wait \{symbol = @p06_output__shim_alloc\}", sequence)
+    reset = re.search(r"aiex\.npu\.maskwrite32\(%c204800_i32, %c2_i32, %c3_i32\)"
+                      r" \{column = 0 : i32, row = 2 : i32\}", sequence)
+    if not wait_op or not reset or wait_op.start() >= reset.start():
+        raise RuntimeError("tested-core reset must follow the observer output DMA wait")
+
+    observer = (directory / "linked_3.dis").read_text()
+    prefix = observer.split("<observer_start>:", 1)[1].split("<observer_wake>:", 1)[0]
+    start = [match[1] for line in prefix.splitlines() if (match := PACKET.match(line))]
+    if (len(start) != 129 or not re.fullmatch(r"rel\s+#0xf,\s*r5", start[0])
+            or start[1:] != ["nop"] * 128):
+        raise RuntimeError("observer start release or bounded delay changed")
+    body = observer.split("<observer_wake>:", 1)[1].split("<observer_read>:", 1)[0]
+    packets = [match[1] for line in body.splitlines() if (match := PACKET.match(line))]
+    wake = {"lock": r"rel\s+#0xe,\s*r5", "control": "nop"}[stall]
+    if (len(packets) != 257 or not re.fullmatch(wake, packets[0])
+            or packets[1:] != ["nop"] * 256):
+        raise RuntimeError("observer release packet or bounded delay changed")
+    if ("movxm\tp0, #0x74000" not in (directory / "linked_2.dis").read_text()
+            or "movxm\tp0, #0x44000" not in observer
+            or "movxm\tp1, #0x70400" not in observer):
+        raise RuntimeError("unexpected tested-buffer or observer-output addresses")
 
 
 def build_case(case, directory, peano, env):
     directory.mkdir()
-    vector, _ = CASES[case]
+    vector, stall, distance = CASES[case]
     source = directory / "probe.s"
-    source.write_text(f".set P06_VECTOR, {vector}\n" + (HERE / "p06_lock_stall.s").read_text())
+    stall_value = {"control": 0, "lock": 1}[stall]
+    source.write_text(f".set P06_VECTOR, {vector}\n.set P06_STALL, {stall_value}\n"
+                      f".set P06_DISTANCE, {distance}\n" +
+                      (HERE / "p06_lock_stall.s").read_text())
     log = directory / "assembler.log"
     if command([peano / "clang", "--target=aie2", "-c", source,
                 "-o", directory / "probe.o"], log, env, timeout=20):
         raise RuntimeError(f"assembly failed; see {log}")
     design = directory / "probe.mlir"
-    if command([sys.executable, __file__, "--emit-design", directory], design, env, timeout=30):
+    if command([sys.executable, __file__, "--emit-design", directory, case], design, env,
+               timeout=30):
         raise RuntimeError(f"MLIR generation failed; see {design}")
     log = directory / "compile.log"
     if command(["aiecc", "--get-xclbin", "--get-npu-insts", "--xclbin-name=probe.xclbin",
@@ -138,8 +168,8 @@ def check_device(ready_file):
 
 def run_case(case, directory, run_id, env, ready_file, writer):
     check_device(ready_file)
-    vector, expected = CASES[case]
-    input_words = [0x55667788] * WORDS
+    vector, stall, distance = CASES[case]
+    input_words = [0] * WORDS
     (directory / "input.bin").write_bytes(BUFFER_LAYOUT.pack(*input_words))
     output = directory / f"output_{run_id}.bin"
     log = directory / f"run_{run_id}.log"
@@ -147,12 +177,30 @@ def run_case(case, directory, run_id, env, ready_file, writer):
                log, env, timeout=60):
         raise RuntimeError(f"dispatch failed; see {log}")
     words = BUFFER_LAYOUT.unpack(output.read_bytes())
-    observed = words[:16] if vector else words[:2]
-    passed = tuple(observed) == expected
+    observed = words[:8] if vector else words[:1]
+    source = words[8:16] if vector else words[1:2]
+    complete = words[16] if vector else words[2]
+    lane_count = 8 if vector else 1
+    expected_value = OLD if distance == 6 else NEW
+    expected_result = (expected_value,) * lane_count
+    alternatives = {expected_result}
+    if stall == "lock" and distance == 6:
+        alternatives.add((NEW,) * lane_count)
+    checks = []
+    if tuple(observed) not in alternatives:
+        checks.append("consumer value does not match an allowed d=6/d=7 outcome")
+    if tuple(source) != (NEW,) * (8 if vector else 1):
+        checks.append("observer did not read the NEW source value")
+    if complete != 0x5A172E0F:
+        checks.append("tested-core completion marker is absent")
+    passed = not checks
     row = (case, run_id, "PASS" if passed else "FAIL",
-           " ".join(f"0x{value:08x}" for value in expected),
+           " or ".join(" ".join(f"0x{value:08x}" for value in result)
+                       for result in sorted(alternatives)),
            " ".join(f"0x{value:08x}" for value in observed),
-           "" if passed else "the load result or observer source did not match the post-release value")
+           " ".join(f"0x{value:08x}" for value in source),
+           f"0x{complete:08x}",
+           "; ".join(checks))
     writer.writerow(row)
     return row
 
@@ -215,7 +263,7 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--emit-design"]:
-        emit_design(Path(sys.argv[2]))
+        emit_design(Path(sys.argv[2]), sys.argv[3])
     elif sys.argv[1:2] == ["--dispatch-image"]:
         dispatch_image(Path(sys.argv[2]), Path(sys.argv[3]))
     else:

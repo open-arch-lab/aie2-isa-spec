@@ -180,24 +180,6 @@ test_end:
     st r7, [p1, #16]
 .endm
 
-.macro p07_vadd_vst d
-    timer_setup
-    mov r4, #7
-    vbcst.32 x0, r4
-    vbcst.32 x1, r4
-    timed_begin
-test_begin:
-    .if \d == 0
-    vadd.32 x0, x1, x1; vst wl0, [p1, #32]
-    .else
-    vadd.32 x0, x1, x1
-    gap \d-1
-    vst wl0, [p1, #32]
-    .endif
-test_end:
-    timed_end
-.endm
-
 .macro p07_lda_mova d
     timer_setup
     movxm r4, #0x11223344
@@ -338,3 +320,18 @@ aie2_pipeline_hazards_probe:
     ret lr
     gap 5
 .size aie2_pipeline_hazards_probe, .-aie2_pipeline_hazards_probe
+
+.p2align 4
+.globl aie2_pipeline_hazards_observe
+.type aie2_pipeline_hazards_observe,@function
+aie2_pipeline_hazards_observe:
+    // p0 points south at the tested core's output buffer; p1 is host output.
+    gap 256
+    .rept 8
+    vlda wl0, [p0], #32
+    gap 7
+    vst wl0, [p1], #32
+    .endr
+    ret lr
+    gap 5
+.size aie2_pipeline_hazards_observe, .-aie2_pipeline_hazards_observe

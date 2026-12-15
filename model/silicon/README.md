@@ -33,40 +33,49 @@ python run_pipeline_hazards.py --ready-file "$READY_FILE"
 
 ## 锁停顿期间的流水线探针
 
-`p06_lock_stall.s` 和 `run_p06_lock_stall.py` 在 `lda` 或 `vlda` 后立即等待一把初值为 0 的锁，相邻 Tile 核延迟 128 个包后释放该锁。被测核在 load 发射后的第 7 个包距读取结果，主机等待观察核读回并输出结果。
+`p06_lock_stall.s` 和 `run_p06_lock_stall.py` 比较无停顿和锁停顿时的 `lda`、`vlda` 可见距离。目标寄存器先有旧值，存储器中是新值。观察核先放行被测核，再延迟 128 个包释放锁；它在固定窗口后读取结果、源值和完成标记。
 
-在 Ryzen 7 8845HS 上，`lda` 与 `vlda` 档各先试跑一次，再独立运行三次。四次中 load 结果均为 `0x55667788`；向量档的 8 个 lane 均为该值。观察核读回的源值也符合预期。这支持“该锁等待条件下，后续消费者在第 7 个包距读到 load 结果”的实现观察。该结果没有区分在途流水级整体冻结和部分排空，流端口空／满停顿未测。
+距离 6 的读回可区分停顿期间在途 load 是否继续写回：旧值符合流水线冻结，新值表明 load 在等待期间已写回。距离 7 是新值对照。此前的锁停顿探针曾在距离 7 读到新值，但不能区分冻结与部分排空。
+
+本轮 8845HS 设备检查和旧 `acq_control` 对照通过。之后 P-13 的首次 dispatch 出现 XRT 异常并触发 TDR，本轮未运行新的 P-06 档位。新探针的 8 个锁与对照档均已离线编译，尚无新实测结果。AXI-Stream 空端口停顿未测：当前单观察核若以阻塞式 `MS` 供数，观察核的读回完成会依赖被测核接收数据，无法满足独立读回条件。
 
 ```bash
 python run_p06_lock_stall.py --compile-only
 fuser -v /dev/accel/accel0
 : "${READY_FILE:?请先将 NPU 交接文件路径设置到 READY_FILE}"
-python run_p06_lock_stall.py --case p06_lock_lda --repeat 1 --ready-file "$READY_FILE"
-python run_p06_lock_stall.py --case p06_lock_lda --repeat 3 --ready-file "$READY_FILE"
-python run_p06_lock_stall.py --case p06_lock_vlda --repeat 1 --ready-file "$READY_FILE"
-python run_p06_lock_stall.py --case p06_lock_vlda --repeat 3 --ready-file "$READY_FILE"
+python run_p06_lock_stall.py --case p06_control_lda_6 --repeat 1 --ready-file "$READY_FILE"
+python run_p06_lock_stall.py --case p06_lock_lda_6 --repeat 1 --ready-file "$READY_FILE"
+python run_p06_lock_stall.py --case p06_lock_lda_6 --repeat 3 --ready-file "$READY_FILE"
+python run_p06_lock_stall.py --case p06_control_lda_7 --repeat 1 --ready-file "$READY_FILE"
+python run_p06_lock_stall.py --case p06_lock_lda_7 --repeat 1 --ready-file "$READY_FILE"
+python run_p06_lock_stall.py --case p06_lock_lda_7 --repeat 3 --ready-file "$READY_FILE"
+python run_p06_lock_stall.py --case p06_lock_vlda_6 --repeat 1 --ready-file "$READY_FILE"
+python run_p06_lock_stall.py --case p06_lock_vlda_6 --repeat 3 --ready-file "$READY_FILE"
 ```
 
 脚本检查交接文件、设备空闲状态和物理路由的 `keep_pkt_header`；主机只等待相邻观察核的输出，读回后通过 NPU 控制寄存器复位被测核。XRT 等待上限为 2 秒，子进程超时为 60 秒。
 
 ## P-07 其他旁路与结构冒险组合
 
-`pipeline_hazards.s` 增加 `vadd.32 → vst` 距离 0、1、2，以及 `lda → mova` 和 `vlda → vpack` 的候选写回冲突距离扫描。新增档位离线构建和指令包检查通过。本轮 `vadd.32 → vst` 的 `d=2` 首档试跑出现 XRT `unexpected command state`，没有读回数据；驱动随后报告 TDR 超时和 compute context 无进展。其余 P-07 组合没有上板，不能据此推断指令结果。
+`pipeline_hazards.s` 原有 `vadd.32 → vst` 距离 0、1、2 档和 `lda → mova`、`vlda → vpack` 候选。上一轮 `vadd.32 → vst` 的 `d=2` 试跑发生 XRT `unexpected command state`，没有读回数据；本轮内核日志记录 TDR 超时和上下文恢复失败。链接包表明 `vadd.32` 写 `x0`，`vst` 读 `wl0`，而 `wl0` 是 `x0[255:0]`，该包序确实把结果低半部传给存储指令。异常档的测试地址位于本地数据 SRAM，函数会返回。旧单核输出路径在等待 DMA 前复位被测核，现已改为独立观察核读回、DMA 完成后复位。由于 XRT/TDR 根因仍未确认，本轮没有重试该档。
 
 ```bash
-python run_pipeline_hazards.py --compile-only --case 'p07_vadd_vst_*'
 python run_pipeline_hazards.py --compile-only --case 'p07_lda_mova_*'
 python run_pipeline_hazards.py --compile-only --case 'p07_vlda_vpack_*'
 fuser -v /dev/accel/accel0
 : "${READY_FILE:?请先将 NPU 交接文件路径设置到 READY_FILE}"
-python run_pipeline_hazards.py --case p07_vadd_vst_2 --repeat 1 --ready-file "$READY_FILE"
+python run_pipeline_hazards.py --case p07_lda_mova_6 --repeat 1 --ready-file "$READY_FILE"
 ```
 
 XRT 异常后停止了本轮所有后续 dispatch。板上试跑前须检查设备空闲，并给脚本提供交接文件；XRT 等待上限为 2 秒，子进程超时为 60 秒。出现异常时先停下并分析原因。
 
+离线反汇编显示 `vadd.32 x0` 后隔一个 NOP 发射 `vst wl0`。寄存器映射中 `wl0=x0[255:0]`，所以该距离 2 档能检查结果低半部的存储依赖。链接结果将 store 目标定位到本地数据 SRAM 的 `0x70420`；测试函数没有循环或跳转跑飞，会返回。该次单核控制序列在等待输出 DMA 前复位被测核，主机完成也依赖该核返回。这一完成路径缺陷已在新探针中修正，但与 XRT/TDR 的因果关系仍未确定，因此本轮未重试。
+
 ## `st.s16` 子字窗口探针
 
-`pipeline_hazards.s` 的 P-13 扩展测量 `st.s16 → lda` 同址可见距离、与完整 word store 的同字覆盖，以及窗口内访问同 Bank 其他字和其他 Bank 地址。新增档位均已离线构建并通过指令包检查。本轮未进行实机测量，因为此前的 XRT/TDR 异常要求停止上板。
+`pipeline_hazards.s` 的 P-13 扩展测量 `st.s16 → lda` 同址可见距离、与完整 word store 的同字覆盖，以及窗口内访问同 Bank 其他字和其他 Bank 地址。
+
+本轮先检查设备空闲并运行 `acq_control` 对照，通过后开始 P-13。首档 `p13_half_10` 在 XRT 等待时出现 `unexpected command state`，内核随后报告 TDR 超时、设备无进展和上下文恢复失败；没有读回结果，也没有继续任何上板。离线反汇编确认测试段为 `st.s16`、10 个 NOP、`lda`，输入和输出均位于数据 SRAM。该次生成的控制序列在输出 DMA 等待完成前复位被测核，主机完成也依赖被测单核返回。现已改用相邻观察核独立读回，并把复位放在输出 DMA 等待之后。该修正已离线构建，硬件是否恢复及 TDR 根因是否完全解决均未验证。
 
 ```bash
 python run_pipeline_hazards.py --compile-only --case 'p13_half*'
@@ -79,7 +88,9 @@ python run_pipeline_hazards.py --case p13_half_10 --repeat 1 --ready-file "$READ
 
 ## 新存储类型到 `rel` 的探针
 
-`lock_release_ordering.s` 和 `run_lock_release_ordering.py` 增加 `st.s16` 与 `vst.conv.bf16.fp32`，分别用相邻 Tile 核和 MM2S BD 获取锁并观察数据。新增档位 `d=1…12` 均已离线构建。本轮没有实测结果，因为 P-07 的 TDR 异常后停止了全部 dispatch。MM2S BD 属于 DMA 锁请求路径，本探针没有覆盖独立外部主机 MM AXI 锁请求。
+`lock_release_ordering.s` 和 `run_lock_release_ordering.py` 增加 `st.s16` 与 `vst.conv.bf16.fp32`，分别用相邻 Tile 核和 MM2S BD 获取锁并观察数据。新增档位 `d=1…12` 均已离线构建。
+
+本轮 P-13 首档发生 XRT/TDR 异常后停止了全部后续上板，因此没有运行 P-15。MM2S BD 属于 DMA 锁请求路径；外部主机 MM AXI 锁请求路径也未运行。
 
 ```bash
 python run_lock_release_ordering.py --compile-only --case 'core_half_*'
