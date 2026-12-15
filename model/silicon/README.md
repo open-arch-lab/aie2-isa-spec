@@ -67,12 +67,18 @@ python run_pipeline_hazards.py --case p06_lda_separate_3 --repeat 1 --ready-file
 
 - **P-17 `st.tm`**：`p17_st_tm_bus_off_0` 保持 `Core_Processor_Bus` 为 0，`p17_st_tm_bus_late_enable_0` 在启动 DMA 之后再置位该位（延迟开启变体）。结果：该位为 0 时核心停在 `st.tm`，置位后继续执行。
 - **P-13 子字存储同拍写冲突**：`p13_half_other_samebank_<d>`、`p13_half_other_bank_<d>`（`d=0..12`）在 `st.s16` 之后相隔 `d` 个包发射 `st`，写同 bank 的另一个字或另一个 bank 的字。结果：只有 `d=6` 时子字写回丢失，其余距离正常，计时不变。
+- **P-13 存储类型扫距**。用 `--compile-only --case 'p13_pair_*'` 选择下列用例。结果 CSV 的 `observed` 先记录第一条存储的目标字，再记录第二条存储的全部目标字（标量 1 个字，向量 8 个字），`cycles` 记录计时，`completion_marker` 记录被测核的完成标记 `0xb10b0001`，`xrt_state` 记录 XRT dispatch 状态。
+  - `p13_pair_byte_samebank_<d>`、`p13_pair_byte_otherbank_<d>` 比较 `st.s8 → st` 写同 bank 异字、异 bank 两种地址关系，均扫 `d=0..12`。归档全量扫描的 samebank 地址为 word 4→word 1（异行），仅 d=6 丢失第一条写回，3/3；恢复版补测 word 4→word 5（同一个 128 位行），d=6 同样丢失，3/3，邻距 d=5、7 正常，各 3/3。otherbank 变体也仅在 d=6 丢失，3/3；以上计时均为 `10+d`。
+  - `p13_pair_half_{vst,srs,conv,pack,byte,half}_<d>` 比较 `st.s16` 后发射 `vst`（256 位）、`vst.srs.d16.s32`、`vst.conv.bf16.fp32`、`vst.pack.s8.s16`、`st.s8`、`st.s16`，第二目的地址均在异 bank。各扫 `d=0..12`，其中 `byte` 和 `half` 的 `d=0` 检查汇编器拒绝同占 `lda` 槽，实机扫 `d=1..12`。
 - **P-07 写回冲突**：`p07_lda_mova_<d>`（`d=5/6/7`）、`p07_vlda_vpack_<d>`（`d=4/5/6`）为正序用例；`p07_lda_mova_rev_alt_<d>`、`p07_vlda_vpack_rev_alt_<d>` 为反序用例（短延迟的 `mova`/`vpack` 在前，load 在后，写同一个寄存器）；`p07_lda_mova_separate_<d>`、`p07_vlda_vpack_separate_<d>` 为两条指令写不同目的寄存器的用例。正序结果：同拍写回时只有 `mova`、`vpack` 的结果留在寄存器中。
 
 注意事项：
 
 - P-07 向量反序用例（`vpack` 在前、`vlda` 在后写同一个 `w`，即 `p07_vlda_vpack_rev_alt_<d>`）在相隔 4 个包时读回的 8 个 lane 都是非预期值，相隔 6 个包时设备超时、硬件上下文恢复失败，原因未查清，查清前不要运行。
 - `p06_lock_stall.s` 的 observer 直接对本 Tile 执行 `rel #15`、`rel #14`，没有绑定到被测 Tile（row 2）声明的锁，被测核会停在初始 gate `acq`，修正前结果无效。
+
+P-13 存储类型扫距结果：`st.s16 → vst`、`vst.srs.d16.s32`、`vst.pack.s8.s16` 的第一条写回分别在 d=6、4、6 丢失，与预测一致；`vst.conv.bf16.fp32` 在 d=6 丢失，表现与 E5 写回的 `vst` 相同，工具链将它列为 E7 的约束较保守。第二条为 `st.s8` 或 `st.s16` 时，第一条在 d=1..3 丢失、d≥4 正常，原因未明。向量冲突时 8 个目标字均未写入向量数据，word 0 读到 `0x76545678`、其余 7 个字保持旧值；第一目标保持旧值，暂不据此判断写口机制。
+- 有界观察核轮询 shared word 0 的 ready 标记 `0x13579bdf`。被测核的测试体不要改写该 word；曾有探针覆盖此标记后命令不完成并触发 TDR，具体机制尚未确认。
 
 ## 探针组与当前结果
 

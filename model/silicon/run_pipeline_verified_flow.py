@@ -37,6 +37,18 @@ P13_SCAN = (
     ("byte", 0x76543278, 6),
     ("half", 0x76545678, 6),
 )
+P13_SECOND_STORE = {
+    "word": "st r6",
+    "vst": "vst wl0",
+    "srs": "vst.srs.d16.s32 bml0, s0",
+    "conv": "vst.conv.bf16.fp32 bml0",
+    "byte": "st.s8 r6",
+    "half": "st.s16 r6",
+    "pack": "vst.pack.s8.s16 x0",
+}
+P13_ACCUMULATOR_INPUT = {"pair_half_srs": 0x23452345, "pair_half_conv": 0x3F803F80}
+P13_FIRST_RESULT_WORD = 15
+COMPLETION_MARKER = 0xB10B0001
 
 
 @dataclass(frozen=True)
@@ -50,6 +62,7 @@ class Case:
     conflict_slot: int | None = None
     observe_words: int = 0
     timed: bool = True
+    store_pair: tuple[str, str] | None = None
 
     @property
     def name(self):
@@ -66,6 +79,22 @@ class Case:
         bank_stall = self.conflict_slot is not None and self.variant.endswith("_same")
         same_bank_half_boundary = self.variant == "half_other_samebank" and self.distance == 6
         return 9 + self.packets + int(bank_stall or same_bank_half_boundary)
+
+
+def p13_store_pair_cases(variant, first, kind, *, same_bank=False):
+    second = P13_SECOND_STORE[kind]
+    stores = (f"{first} r4, [p0, #0]", f"{second}, [p4, #0]")
+    vector = kind in {"vst", "srs", "conv", "pack"}
+    for d in range(12, -1, -1):
+        # Both subword stores occupy the lda slot. Keep d=0 as a rejection check.
+        rejected = d == 0 and kind in {"byte", "half"}
+        setup = ["mov p4, p3", "padda [p4], #20"] if same_bank else []
+        test = ["; ".join(stores)] if d == 0 else [stores[0], f"gap {d - 1}", stores[1]]
+        body = "\n    ".join([*setup, f"p13_pair_setup {kind}", "test_begin:",
+                              *test, "test_end:", f"p13_pair_snapshot {int(vector)}"])
+        yield Case("P-13", variant, d, body, output_word=P13_FIRST_RESULT_WORD,
+                   observe_words=0 if rejected else (9 if vector else 2),
+                   store_pair=stores)
 
 
 def cases():
@@ -113,6 +142,10 @@ def cases():
             yield Case("P-13", variant, distance,
                        f"p13_other {distance}, {pointer}",
                        output_word=11, observe_words=2, timed=False)
+    yield from p13_store_pair_cases("pair_byte_samebank", "st.s8", "word", same_bank=True)
+    yield from p13_store_pair_cases("pair_byte_otherbank", "st.s8", "word")
+    for kind in ("vst", "srs", "conv", "byte", "half", "pack"):
+        yield from p13_store_pair_cases(f"pair_half_{kind}", "st.s16", kind)
 
 
 def compile_image(directory):
@@ -130,12 +163,17 @@ def compile_image(directory):
         @device(AIEDevice.npu1_1col)
         def design():
             shim, target, observer = tile(0, 0), tile(0, 2), tile(0, 3)
-            p13_other = directory.name.startswith("p13_half_other_")
+            p13_pair = directory.name.startswith("p13_pair_")
+            p13_other = p13_pair or directory.name.startswith("p13_half_other_")
             initial = np.full(WORDS, INITIAL, dtype=np.int32)
             if p13_other:
                 initial.fill(STORE_OLD)
+                shared_initial = initial.copy()
+                variant = directory.name.removeprefix("p13_").rsplit("_", 1)[0]
+                if variant in P13_ACCUMULATOR_INPUT:
+                    shared_initial[16:24] = P13_ACCUMULATOR_INPUT[variant]
                 shared = buffer(target, tensor, name="shared", address=0x8000,
-                                initial_value=initial)
+                                initial_value=shared_initial)
                 other_bank = buffer(target, tensor, name="other_bank", address=0xC000,
                                     initial_value=initial)
             else:
@@ -238,10 +276,27 @@ def packets(disassembly):
     return [match[1] for line in region.splitlines() if (match := PACKET.match(line))]
 
 
+def verify_store_pair(case, linked):
+    region = packets(linked)
+    if len(region) != case.packets:
+        raise RuntimeError(f"expected {case.packets} test packets, got {region}")
+    asm = [[" ".join(op.replace("#0x0", "#0").split()) for op in packet.split(";")]
+           for packet in region]
+    if case.distance == 0:
+        # Objdump orders instructions by encoding slot.
+        valid = sorted(asm[0]) == sorted(case.store_pair)
+    else:
+        valid = (asm[0] == [case.store_pair[0]] and asm[-1] == [case.store_pair[1]]
+                 and all(packet == ["nop"] for packet in asm[1:-1]))
+    if not valid:
+        raise RuntimeError(f"unexpected store pair or gap: {region}")
+
+
 def build_case(case, directory, template, peano, env):
     directory.mkdir()
     source = directory / "probe.s"
     body = (
+        ("    mov p4, p1\n" if case.store_pair else "") +
         "    mov p3, p0\n"
         "    mov p1, p3\n"
         "    padda [p1], #32\n"
@@ -293,6 +348,8 @@ def build_case(case, directory, template, peano, env):
     target = rf"R_AIE_(?:0|1|3|8)\s+{KERNEL}\b"
     if not re.search(target, call):
         raise RuntimeError("target call is missing")
+    if case.store_pair:
+        verify_store_pair(case, linked)
     observer_text = (directory / "observer.dis").read_text()
     if f"<{OBSERVER}>:" not in observer_text:
         raise RuntimeError("missing independent readback function")
@@ -320,11 +377,29 @@ def run_case(case, directory, repeat, env, ready_file, writer):
         raise RuntimeError(f"dispatch exceeded 60 s; see {log}") from exc
     if status:
         raise RuntimeError(f"dispatch failed; see {log}")
+    xrt_match = re.search(r"XRT state (.+)", log.read_text())
+    xrt_state = xrt_match.group(1) if xrt_match else ""
 
     words = BUFFER_LAYOUT.unpack(output.read_bytes())
     start, end, cycles = words[OUTPUT_BASE_WORD:OUTPUT_BASE_WORD + 3]
     timing_ok = (not case.timed or
                  cycles == case.cycles == ((end - start) & 0xFFFFFFFF))
+    if case.store_pair:
+        actual = words[case.output_word:case.output_word + case.observe_words]
+        complete = words[3] == COMPLETION_MARKER
+        timer_consistent = cycles == ((end - start) & 0xFFFFFFFF)
+        verdict = "OBSERVE"
+        if not complete:
+            verdict = "INCOMPLETE"
+        elif not timer_consistent:
+            verdict = "TIMER_MISMATCH"
+        writer.writerow((case.probe, case.variant, case.distance, "", repeat,
+                         "observe only", " ".join(f"0x{value:08x}" for value in actual),
+                         start, end, cycles, verdict, f"0x{words[3]:08x}", xrt_state))
+        if verdict != "OBSERVE":
+            print(f"{case.name} run {repeat}: {verdict}, marker 0x{words[3]:08x}",
+                  file=sys.stderr)
+        return cycles, (actual,), verdict == "OBSERVE"
     observed = []
     passed = True
     offset = case.output_word
@@ -337,7 +412,7 @@ def run_case(case, directory, repeat, env, ready_file, writer):
         writer.writerow((case.probe, case.variant, distance, case.conflict_slot, repeat,
                          " ".join(f"0x{value:08x}" for value in expected),
                          " ".join(f"0x{value:08x}" for value in actual), start, end, cycles,
-                         "PASS" if row_ok else "FAIL"))
+                         "PASS" if row_ok else "FAIL", "", xrt_state))
         if not row_ok:
             print(f"{case.name} run {repeat} at {distance} FAIL: "
                   f"values {actual} vs {expected}, cycles {cycles} vs {case.cycles}",
@@ -348,7 +423,7 @@ def run_case(case, directory, repeat, env, ready_file, writer):
         observed.append(actual)
         writer.writerow((case.probe, case.variant, case.distance, case.conflict_slot, repeat,
                          "observe only", " ".join(f"0x{value:08x}" for value in actual),
-                         start, end, cycles, "OBSERVE" if timing_ok else "FAIL"))
+                         start, end, cycles, "OBSERVE" if timing_ok else "FAIL", "", xrt_state))
         if not timing_ok:
             passed = False
     return cycles, tuple(observed), passed
@@ -380,6 +455,8 @@ def summary(probe, results):
                  if case.distance == 1}
         return (f"first d={distances}, port same={ports.get('port_same', '-')}, "
                 f"different={ports.get('port_different', '-')}")
+    if all(case.store_pair for case in results):
+        return f"{len(results)} store pairs observed"
     distances = "/".join(str(first_seen(variant, new)) for variant, new, _ in P13_SCAN)
     return f"first d={distances}, first full-word RMW d={first_seen('rmw', RMW_WORD)}"
 
@@ -426,11 +503,12 @@ def main():
     with (directory / "results.csv").open("w", newline="") as file:
         writer = csv.writer(file, lineterminator="\n")
         writer.writerow(("probe", "variant", "distance", "conflict_slot", "run_id", "expected",
-                         "observed", "timer_start", "timer_end", "cycles", "verdict"))
+                         "observed", "timer_start", "timer_end", "cycles", "verdict",
+                         "completion_marker", "xrt_state"))
         for case in selected:
             if not case.expected and not case.observe_words:
                 writer.writerow((case.probe, case.variant, case.distance, "", "", "", "",
-                                 "", "", "", "assembler rejected"))
+                                 "", "", "", "assembler rejected", "", ""))
                 continue
             try:
                 for repeat in range(1, args.repeat + 1):

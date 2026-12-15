@@ -208,6 +208,69 @@ test_end:
     st r7, [p1, #16]
 .endm
 
+// P-13 store-pair inputs. The target's second argument is the bank-3 buffer.
+// Both accumulator sources are in the shared buffer at offset 128.
+.macro p13_pair_setup kind
+    timer_setup
+    movxm r4, #0x12345678
+    .ifc \kind,word
+    movxm r6, #0x76aa3210
+    .endif
+    .ifc \kind,byte
+    mov r6, #0x5a
+    .endif
+    .ifc \kind,half
+    movxm r6, #0x00009abc
+    .endif
+    .ifc \kind,vst
+    movxm r6, #0x13572468
+    vbcst.32 x0, r6
+    .endif
+    .ifc \kind,srs
+    mov s0, #0
+    mov crSat, #0
+    mov crRnd, #0
+    mov crSRSSign, #0
+    gap 8
+    vlda.ups.s32.d16 bml0, s0, [p3, #64]
+    .endif
+    .ifc \kind,conv
+    mov crRnd, #0
+    mov crF2FMask, #0
+    gap 8
+    vlda.conv.fp32.bf16 bml0, [p3, #64]
+    .endif
+    .ifc \kind,pack
+    mov crSat, #0
+    mov r6, #0x35
+    vbcst.16 x0, r6
+    .endif
+    gap 8
+    timed_begin
+.endm
+
+// Copy the actual destination data after both stores have drained.
+.macro p13_pair_snapshot vector
+    timed_end
+    gap 12
+    lda r5, [p0, #0]
+    .if \vector
+    vlda wl0, [p4, #0]
+    .else
+    lda r7, [p4, #0]
+    .endif
+    gap 8
+    st r5, [p1, #28]
+    .if \vector
+    vst wl0, [p1, #32]
+    .else
+    st r7, [p1, #32]
+    .endif
+    mov p0, p3
+    movxm r8, #0xb10b0001
+    st r8, [p0, #12]
+.endm
+
 .macro p13 kind, d
     timer_setup
     movxm r4, #0x12345678
