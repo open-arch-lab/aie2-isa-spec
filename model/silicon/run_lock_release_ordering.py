@@ -18,8 +18,20 @@ from run_pipeline_hazards import (
 HERE = Path(__file__).resolve().parent
 OLD = 0x76543210
 MARKER = 0x13579BDF
-NEW = {"word": 0x12345678, "srs": 0x23452345, "byte": 0x76543278}
-STORE = {"word": "st", "srs": "vst.srs.d16.s32", "byte": "st.s8"}
+NEW = {
+    "word": 0x12345678,
+    "srs": 0x23452345,
+    "byte": 0x76543278,
+    "half": 0x76545678,
+    "conv": 0x40003F80,
+}
+STORE = {
+    "word": "st",
+    "srs": "vst.srs.d16.s32",
+    "byte": "st.s8",
+    "half": "st.s16",
+    "conv": "vst.conv.bf16.fp32",
+}
 HOLD_DISTANCE = 21
 ACQ_DISTANCES = range(1, 11)
 STORE_DISTANCES = range(1, 13)
@@ -60,6 +72,7 @@ def emit_design(directory, consumer):
             test = lock(a, lock_id=14, init=0, sym_name="test_lock")
             initial = np.full(WORDS, OLD, dtype=np.int32)
             initial[8:16] = NEW["srs"]
+            initial[16:24] = [0x40003F80] * 8
             shared = buffer(a, tensor, name="shared", initial_value=initial)
             start = object_fifo("start", shim, a, 1, tensor)
             obj = str(directory / "probe.o")
@@ -107,6 +120,8 @@ def emit_design(directory, consumer):
                 npu_dma_memcpy_nd(metadata=start, bd_id=1, mem=host_start,
                                   sizes=[1, 1, 1, WORDS])
                 dma_wait(output)
+                for row in (2, 3) if consumer == "core" else (2,):
+                    npu_maskwrite32(column=0, row=row, address=0x32000, value=2, mask=3)
 
         print(context.module)
 
@@ -192,7 +207,9 @@ def build_case(directory, template, peano, env, consumer, kind, distance, load_d
     return True
 
 
-def check_device():
+def check_device(ready_file):
+    if not ready_file.is_file():
+        raise RuntimeError(f"waiting for NPU handoff file: {ready_file}")
     if not DEVICE.is_char_device():
         raise RuntimeError(f"NPU device unavailable: {DEVICE}")
     status = subprocess.run(["fuser", "-v", str(DEVICE)], capture_output=True,
@@ -201,8 +218,8 @@ def check_device():
         raise RuntimeError(f"NPU occupancy check failed: {status.stdout} {status.stderr}")
 
 
-def run_case(directory, case, load_distance, repeat, env):
-    check_device()
+def run_case(directory, case, load_distance, repeat, env, ready_file):
+    check_device(ready_file)
     output = directory / f"output_{repeat}.bin"
     log = directory / f"run_{repeat}.log"
     if command([sys.executable, __file__, "--dispatch-image", directory, output],
@@ -262,6 +279,8 @@ def main():
     parser.add_argument("--compile-only", action="store_true")
     parser.add_argument("--case", default="*", help="case glob, e.g. acq_word_4 or dma_byte_1")
     parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument("--ready-file", type=Path,
+                        help="require this handoff file before every dispatch")
     parser.add_argument("--load-distance", type=int,
                         help="override k for the core store-to-REL scan")
     args = parser.parse_args()
@@ -269,6 +288,8 @@ def main():
         parser.error("--load-distance must be in 1..10")
     if args.repeat < 1:
         parser.error("--repeat must be positive")
+    if not args.compile_only and args.ready_file is None:
+        parser.error("pass --ready-file before dispatching to the NPU")
     if not os.environ.get("PEANO_INSTALL_DIR"):
         parser.error("set PEANO_INSTALL_DIR to the llvm-aie installation directory")
     peano = Path(os.environ["PEANO_INSTALL_DIR"]).resolve() / "bin"
@@ -276,7 +297,7 @@ def main():
     cases += [Case(f"core_{kind}_{d}", "core", kind, d)
               for kind in STORE for d in STORE_DISTANCES]
     cases += [Case(f"dma_{kind}_{d}", "dma", kind, d)
-              for kind in ("word", "byte") for d in (HOLD_DISTANCE, -HOLD_DISTANCE, *STORE_DISTANCES)]
+              for kind in STORE for d in (HOLD_DISTANCE, -HOLD_DISTANCE, *STORE_DISTANCES)]
     cases = [case for case in cases if fnmatchcase(case.name, args.case)]
     if not cases:
         parser.error("no matching cases")
@@ -289,6 +310,7 @@ def main():
     print(f"{work} ({len(cases)} cases)", flush=True)
     acq_outcomes = {}
     store_outcomes = {}
+    data_mismatch = False
     with (work / "results.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, FIELDS, lineterminator="\n")
         writer.writeheader()
@@ -312,11 +334,12 @@ def main():
                     continue
                 results = []
                 for repeat in range(1, args.repeat + 1):
-                    row = run_case(directory, case, load_distance, repeat, env)
+                    row = run_case(directory, case, load_distance, repeat, env,
+                                   args.ready_file)
                     writer.writerow(row)
                     file.flush()
                     if row["check"]:
-                        raise RuntimeError(f"{row['check']}: {row}")
+                        data_mismatch = True
                     results.append(row)
                 passed = all(row["status"] == "PASS" for row in results)
                 if case.load_distance:
@@ -333,7 +356,7 @@ def main():
     for (consumer, kind), outcomes in store_outcomes.items():
         if all(d in outcomes for d in STORE_DISTANCES):
             print(f"{consumer} {STORE[kind]} minimum stable d: {stable_distance(outcomes, STORE_DISTANCES)}")
-    return 0
+    return int(data_mismatch)
 
 
 if __name__ == "__main__":

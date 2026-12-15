@@ -180,6 +180,52 @@ test_end:
     st r7, [p1, #16]
 .endm
 
+.macro p07_vadd_vst d
+    timer_setup
+    mov r4, #7
+    vbcst.32 x0, r4
+    vbcst.32 x1, r4
+    timed_begin
+test_begin:
+    .if \d == 0
+    vadd.32 x0, x1, x1; vst wl0, [p1, #32]
+    .else
+    vadd.32 x0, x1, x1
+    gap \d-1
+    vst wl0, [p1, #32]
+    .endif
+test_end:
+    timed_end
+.endm
+
+.macro p07_lda_mova d
+    timer_setup
+    movxm r4, #0x11223344
+    timed_begin
+test_begin:
+    lda r4, [p0, #0]
+    gap \d-1
+    mova r4, #0x246
+test_end:
+    timed_end
+    gap 8
+    st r4, [p1, #12]
+.endm
+
+.macro p07_vlda_vpack d
+    timer_setup
+    mov r4, #0x1234
+    vbcst.16 x0, r4
+    timed_begin
+test_begin:
+    vlda wl0, [p0, #0]
+    gap \d-1
+    vpack.d8.d16 wl0, x0
+test_end:
+    timed_end
+    vst wl0, [p1, #32]
+.endm
+
 .macro p13 kind, d
     timer_setup
     movxm r4, #0x12345678
@@ -200,7 +246,11 @@ test_begin:
     .ifc \kind,byte
     lda r5, [p0, #0]; st.s8 r4, [p0, #0]
     .else
+    .ifc \kind,half
+    lda r5, [p0, #0]; st.s16 r4, [p0, #0]
+    .else
     lda r5, [p0, #0]; st r4, [p0, #0]
+    .endif
     .endif
     .endif
     .else
@@ -213,6 +263,9 @@ test_begin:
     .ifc \kind,byte
     st.s8 r4, [p0, #0]
     .endif
+    .ifc \kind,half
+    st.s16 r4, [p0, #0]
+    .endif
     gap \d-1
     lda r5, [p0, #0]
     .endif
@@ -224,16 +277,28 @@ test_end:
     st r6, [p1, #16]
 .endm
 
-.macro p13_rmw d
+.macro p13_rmw d, half=0
     timer_setup
+    .if \half
+    movxm r4, #0x12345678
+    .else
     movxm r4, #0x78
+    .endif
     movxm r6, #0x76aa3210
     timed_begin
 test_begin:
     .if \d == 0
+    .if \half
+    st.s16 r4, [p0, #0]; st r6, [p0, #0]
+    .else
     st.s8 r4, [p0, #0]; st r6, [p0, #0]
+    .endif
+    .else
+    .if \half
+    st.s16 r4, [p0, #0]
     .else
     st.s8 r4, [p0, #0]
+    .endif
     gap \d-1
     st r6, [p0, #0]
     .endif
@@ -242,6 +307,30 @@ test_end:
     lda r5, [p0, #0]
     gap 7
     st r5, [p1, #12]
+.endm
+
+.macro p13_other d, pointer
+    timer_setup
+    movxm r4, #0x12345678
+    movxm r6, #0x76aa3210
+    .ifc \pointer,same
+    movxm p2, #0x78004
+    .else
+    movxm p2, #0x7c000
+    .endif
+    timed_begin
+test_begin:
+    st.s16 r4, [p0, #0]
+    gap \d-1
+    st r6, [p2, #0]
+test_end:
+    timed_end
+    gap 12
+    lda r5, [p0, #0]
+    lda r7, [p2, #0]
+    gap 8
+    st r5, [p1, #12]
+    st r7, [p1, #16]
 .endm
 
 aie2_pipeline_hazards_probe:

@@ -21,6 +21,7 @@ BUFFER_LAYOUT = struct.Struct(f"<{WORDS}I")
 LOAD_OLD, LOAD_NEW = 0x11223344, 0x55667788
 STORE_OLD = 0x76543210
 RMW_BYTE, RMW_WORD = 0x76543278, 0x76AA3210
+RMW_HALF_WORD = 0x76545678
 P07_SCAN = (
     ("vadd", "p07_vadd {d}", 3, 1, 9, 6, 8),
     ("vmac", "p07_mac {d}, 0", 4, 2, 8, 16, 8),
@@ -31,6 +32,7 @@ P13_SCAN = (
     ("word", 0x12345678, 1),
     ("srs", 0x23452345, 2),
     ("byte", 0x76543278, 6),
+    ("half", 0x76545678, 6),
 )
 
 
@@ -43,6 +45,7 @@ class Case:
     expected: tuple[tuple[int, ...], ...] = ()
     output_word: int = 3
     conflict_slot: int | None = None
+    observe_words: int = 0
 
     @property
     def name(self):
@@ -55,7 +58,8 @@ class Case:
     @property
     def cycles(self):
         bank_stall = self.conflict_slot is not None and self.variant.endswith("_same")
-        return 9 + self.packets + int(bank_stall)
+        same_bank_half_boundary = self.variant == "half_other_samebank" and self.distance == 6
+        return 9 + self.packets + int(bank_stall or same_bank_half_boundary)
 
 
 def cases():
@@ -80,16 +84,35 @@ def cases():
         yield Case("P-07", "port_different", d, f"p07_port {d}, 0",
                    ((6 if d == 2 else 7, 12),))
 
+    for d in (2, 1, 0):
+        expected = ((14,) * 8,) if d >= 2 else ((7,) * 8,)
+        yield Case("P-07", "vadd_vst", d, f"p07_vadd_vst {d}", expected,
+                   output_word=8)
+    for d in (7, 6, 5):
+        yield Case("P-07", "lda_mova", d, f"p07_lda_mova {d}",
+                   observe_words=1)
+    for d in (6, 5, 4):
+        yield Case("P-07", "vlda_vpack", d, f"p07_vlda_vpack {d}",
+                   output_word=8, observe_words=8)
+
     for variant, new, first in P13_SCAN:
         for d in range(10, -1, -1):
             expected = ((new if d >= first else STORE_OLD, new),)
-            if variant == "byte" and d == 0:
+            if variant in ("byte", "half") and d == 0:
                 expected = ()  # Both instructions need the LDA slot.
             yield Case("P-13", variant, d, f"p13 {variant}, {d}", expected)
 
     for d in range(10, -1, -1):
         yield Case("P-13", "rmw", d, f"p13_rmw {d}",
                    ((RMW_BYTE if d < 6 else RMW_WORD,),))
+        yield Case("P-13", "rmw_half", d, f"p13_rmw {d}, 1",
+                   ((RMW_HALF_WORD if d < 6 else RMW_WORD,),))
+
+    for variant, pointer in (("half_other_samebank", "same"),
+                             ("half_other_bank", "other")):
+        for d in (10, 7, 6, 5, 3, 1):
+            yield Case("P-13", variant, d, f"p13_other {d}, {pointer}",
+                       ((RMW_HALF_WORD, RMW_WORD),), output_word=3)
 
 
 def compile_image(directory):
@@ -120,6 +143,8 @@ def compile_image(directory):
             npu_maskwrite32(column=0, row=2, address=0x32038, value=1, mask=1)
             in_fifo.fill(host_input)
             out_fifo.drain(host_output, wait=True)
+            # Reset the tested core after host output has been published.
+            npu_maskwrite32(column=0, row=2, address=0x32000, value=2, mask=3)
 
         runtime = Runtime(sequence, [buffer_type, buffer_type, source.prod(), sink.cons()])
         worker = Worker(core, [source.cons(), sink.prod(), kernel], tile=Tile(0, 2),
@@ -189,7 +214,7 @@ def build_case(case, directory, template, peano, env):
     asm_log = directory / "assembler.log"
     status = command([peano / "clang", "--target=aie2", "-c", source,
                       "-o", directory / "probe.o"], asm_log, env)
-    if not case.expected:
+    if not case.expected and not case.observe_words:
         if status == 1 and "error: incorrect bundle" in asm_log.read_text():
             return
         raise RuntimeError(f"expected an incorrect bundle diagnostic; see {asm_log}")
@@ -231,18 +256,19 @@ def build_case(case, directory, template, peano, env):
         raise RuntimeError("unexpected input/output pointers at the assembly call")
 
 
-def check_device():
+def check_device(ready_file):
+    if not ready_file.is_file():
+        raise RuntimeError(f"waiting for NPU handoff file: {ready_file}")
     if not DEVICE.is_char_device():
         raise RuntimeError(f"NPU device unavailable: {DEVICE}")
-    status = subprocess.run(["fuser", str(DEVICE)], capture_output=True, text=True, timeout=5)
-    if status.returncode == 0:
-        raise RuntimeError(f"NPU is occupied by PID(s) {status.stdout.strip()}")
-    if status.returncode != 1 or status.stderr.strip():
-        raise RuntimeError(f"cannot check NPU occupancy: {status.stderr.strip()}")
+    status = subprocess.run(["fuser", "-v", str(DEVICE)], capture_output=True,
+                            text=True, timeout=5)
+    if status.returncode != 1 or status.stdout.strip() or status.stderr.strip():
+        raise RuntimeError(f"NPU occupancy check failed: {status.stdout} {status.stderr}")
 
 
-def run_case(case, directory, repeat, env, writer):
-    check_device()
+def run_case(case, directory, repeat, env, ready_file, writer):
+    check_device(ready_file)
     output = directory / f"output_{repeat}.bin"
     log = directory / f"run_{repeat}.log"
     try:
@@ -274,6 +300,14 @@ def run_case(case, directory, repeat, env, writer):
                   f"values {actual} vs {expected}, cycles {cycles} vs {case.cycles}",
                   file=sys.stderr)
         passed &= row_ok
+    if case.observe_words:
+        actual = words[offset:offset + case.observe_words]
+        observed.append(actual)
+        writer.writerow((case.probe, case.variant, case.distance, case.conflict_slot, repeat,
+                         "observe only", " ".join(f"0x{value:08x}" for value in actual),
+                         start, end, cycles, "OBSERVE" if timing_ok else "FAIL"))
+        if not timing_ok:
+            passed = False
     return cycles, tuple(observed), passed
 
 
@@ -312,9 +346,13 @@ def main():
     parser.add_argument("--compile-only", action="store_true", help="build and check images offline")
     parser.add_argument("--case", default="*", help="select cases by shell glob (e.g. 'p06_*')")
     parser.add_argument("--repeat", type=int, default=3, help="dispatches per case (default: 3)")
+    parser.add_argument("--ready-file", type=Path,
+                        help="require this handoff file before every dispatch")
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be positive")
+    if not args.compile_only and args.ready_file is None:
+        parser.error("pass --ready-file before dispatching to the NPU")
     selected = [case for case in cases() if fnmatchcase(case.name, args.case)]
     if not selected:
         parser.error("no matching cases")
@@ -328,7 +366,7 @@ def main():
                NPU_CACHE_HOME=str(directory / "cache"), TMPDIR=str(directory / "tmp"))
     Path(env["TMPDIR"]).mkdir()
     template = (HERE / "pipeline_hazards.s").read_text()
-    runnable = [case for case in selected if case.expected]
+    runnable = [case for case in selected if case.expected or case.observe_words]
     print(f"{directory} ({len(runnable)} runnable, {len(selected) - len(runnable)} bundle checks)",
           flush=True)
     for case in selected:
@@ -348,13 +386,14 @@ def main():
         writer.writerow(("probe", "variant", "distance", "conflict_slot", "run_id", "expected",
                          "observed", "timer_start", "timer_end", "cycles", "verdict"))
         for case in selected:
-            if not case.expected:
+            if not case.expected and not case.observe_words:
                 writer.writerow((case.probe, case.variant, case.distance, "", "", "", "",
                                  "", "", "", "assembler rejected"))
                 continue
             try:
                 for repeat in range(1, args.repeat + 1):
-                    result = run_case(case, directory / case.name, repeat, env, writer)
+                    result = run_case(case, directory / case.name, repeat, env,
+                                      args.ready_file, writer)
                     results.setdefault(case, result)
                     if not result[2]:
                         failed.add(case.probe)

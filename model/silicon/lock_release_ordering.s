@@ -16,6 +16,12 @@
     .ifc \kind,byte
     st.s8 r4, [p0, #0]
     .endif
+    .ifc \kind,half
+    st.s16 r4, [p0, #0]
+    .endif
+    .ifc \kind,conv
+    vst.conv.bf16.fp32 bml0, [p0, #0]
+    .endif
 .endm
 
 .macro producer kind, d
@@ -34,6 +40,10 @@
     gap 8
     vlda.ups.s32.d16 bml0, s0, [p0, #32]
     .endif
+    .ifc \kind,conv
+    vlda.conv.fp32.bf16 bml0, [p0, #64]
+    gap 8
+    .endif
 
     // B starts measuring after this gate. Leave time for its ACQ to block.
     rel #63, r5
@@ -51,6 +61,12 @@ producer_begin:
     .endif
     .ifc \kind,byte
     st.s8 r4, [p0, #0]; rel #62, r5
+    .endif
+    .ifc \kind,half
+    st.s16 r4, [p0, #0]; rel #62, r5
+    .endif
+    .ifc \kind,conv
+    vst.conv.bf16.fp32 bml0, [p0, #0]; rel #62, r5
     .endif
     .elseif \d > 0
     store \kind
