@@ -49,6 +49,7 @@ class Case:
     output_word: int = 3
     conflict_slot: int | None = None
     observe_words: int = 0
+    timed: bool = True
 
     @property
     def name(self):
@@ -85,16 +86,42 @@ def cases():
     for d in (4, 5, 6):
         yield Case("P-07", "vlda_vpack", d, f"p07_vlda_vpack {d}",
                    output_word=16, observe_words=8)
+    for d in (5, 6, 7):
+        yield Case("P-07", "lda_mova_rev_alt", d, f"p07_lda_mova_rev_alt {d}",
+                   output_word=11, observe_words=1, timed=False)
+        yield Case("P-07", "lda_mova_separate", d, f"p07_lda_mova_separate {d}",
+                   output_word=11, observe_words=2, timed=False)
+    for d in (4, 5, 6):
+        yield Case("P-07", "vlda_vpack_rev_alt", d, f"p07_vlda_vpack_rev_alt {d}",
+                   output_word=16, observe_words=8, timed=False)
+        yield Case("P-07", "vlda_vpack_separate", d, f"p07_vlda_vpack_separate {d}",
+                   output_word=16, observe_words=16, timed=False)
     for d in (0, 1, 2):
         yield Case("P-07", "vadd_vst", d, f"p07_vadd_vst {d}",
                    observe_words=8, output_word=16)
+    # P-17 uses the bounded observer flow. The first case explicitly keeps
+    # the processor bus disabled. The second enables it after the start DMA.
+    initial = INITIAL
+    marker = 0x2468ACE0
+    yield Case("P-17", "st_tm_bus_off", 0, "p17_st_tm",
+               ((initial, initial, initial),), output_word=1, timed=False)
+    yield Case("P-17", "st_tm_bus_late_enable", 0, "p17_st_tm",
+               ((marker, marker, 0xB10B0001),), output_word=1, timed=False)
+    for variant, pointer in (("half_other_samebank", "same"),
+                             ("half_other_bank", "other")):
+        for distance in range(12, -1, -1):
+            yield Case("P-13", variant, distance,
+                       f"p13_other {distance}, {pointer}",
+                       output_word=11, observe_words=2, timed=False)
 
 
 def compile_image(directory):
     from aie.dialects.aie import (
         AIEDevice, ObjectFifoPort, buffer, core, device, external_func, object_fifo, tile,
     )
-    from aie.dialects.aiex import dma_wait, npu_dma_memcpy_nd, npu_maskwrite32, runtime_sequence
+    from aie.dialects.aiex import (
+        dma_wait, npu_dma_memcpy_nd, npu_maskwrite32, npu_write32, runtime_sequence,
+    )
     from aie.extras.context import mlir_mod_ctx
     import numpy as np
 
@@ -103,18 +130,30 @@ def compile_image(directory):
         @device(AIEDevice.npu1_1col)
         def design():
             shim, target, observer = tile(0, 0), tile(0, 2), tile(0, 3)
-            shared = buffer(target, tensor, name="shared",
-                            initial_value=np.full(WORDS, INITIAL, dtype=np.int32))
+            p13_other = directory.name.startswith("p13_half_other_")
+            initial = np.full(WORDS, INITIAL, dtype=np.int32)
+            if p13_other:
+                initial.fill(STORE_OLD)
+                shared = buffer(target, tensor, name="shared", address=0x8000,
+                                initial_value=initial)
+                other_bank = buffer(target, tensor, name="other_bank", address=0xC000,
+                                    initial_value=initial)
+            else:
+                shared = buffer(target, tensor, name="shared", initial_value=initial)
             start = object_fifo("start", shim, target, 1, tensor)
             output = object_fifo("output", observer, shim, 1, tensor)
             obj = str(directory / "probe.o")
-            probe = external_func("control_target", inputs=[tensor], link_with=obj)
+            probe_inputs = [tensor, tensor] if p13_other else [tensor]
+            probe = external_func("control_target", inputs=probe_inputs, link_with=obj)
             observe = external_func("control_observer", inputs=[tensor, tensor], link_with=obj)
 
             @core(target)
             def target_core():
                 start.acquire(ObjectFifoPort.Consume, 1)
-                probe(shared)
+                if p13_other:
+                    probe(shared, other_bank)
+                else:
+                    probe(shared)
                 start.release(ObjectFifoPort.Consume, 1)
 
             @core(observer)
@@ -125,12 +164,19 @@ def compile_image(directory):
 
             @runtime_sequence(tensor, tensor)
             def sequence(host_input, host_output):
-                # lda.tm and st.tm require the target tile's processor bus access.
-                npu_maskwrite32(column=0, row=2, address=0x32038, value=1, mask=1)
+                late_bus_enable = directory.name == "p17_st_tm_bus_late_enable_0"
+                bus_disabled_probe = directory.name == "p17_st_tm_bus_off_0"
+                if late_bus_enable or bus_disabled_probe:
+                    npu_maskwrite32(column=0, row=2, address=0x32038, value=0, mask=1)
+                else:
+                    # lda.tm and st.tm require the target tile's processor bus access.
+                    npu_maskwrite32(column=0, row=2, address=0x32038, value=1, mask=1)
                 npu_dma_memcpy_nd(metadata=output, bd_id=0, mem=host_output,
                                   sizes=[1, 1, 1, WORDS])
                 npu_dma_memcpy_nd(metadata=start, bd_id=1, mem=host_input,
                                   sizes=[1, 1, 1, WORDS])
+                if late_bus_enable:
+                    npu_write32(column=0, row=2, address=0x32038, value=1)
                 dma_wait(output)
                 npu_maskwrite32(column=0, row=2, address=0x32000, value=2, mask=3)
 
@@ -277,7 +323,8 @@ def run_case(case, directory, repeat, env, ready_file, writer):
 
     words = BUFFER_LAYOUT.unpack(output.read_bytes())
     start, end, cycles = words[OUTPUT_BASE_WORD:OUTPUT_BASE_WORD + 3]
-    timing_ok = cycles == case.cycles == ((end - start) & 0xFFFFFFFF)
+    timing_ok = (not case.timed or
+                 cycles == case.cycles == ((end - start) & 0xFFFFFFFF))
     observed = []
     passed = True
     offset = case.output_word

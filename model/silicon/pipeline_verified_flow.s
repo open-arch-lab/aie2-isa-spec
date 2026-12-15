@@ -92,6 +92,122 @@ test_end:
     vst wl0, [p1, #32]
 .endm
 
+// P-07 follow-ups use new values and reverse the instruction order. The
+// separate-destination case records both results as a nonconflicting control.
+.macro p07_lda_mova_rev_alt d
+    timer_setup
+    movxm r5, #0x13579bdf
+    st r5, [p0, #0]
+    movxm r4, #0x357
+    timed_begin
+test_begin:
+    mova r4, #0x357
+    gap \d-1
+    lda r4, [p0, #0]
+test_end:
+    timed_end
+    gap 8
+    st r4, [p1, #12]
+.endm
+
+.macro p07_lda_mova_separate d
+    timer_setup
+    movxm r5, #0x13579bdf
+    st r5, [p0, #0]
+    timed_begin
+test_begin:
+    lda r4, [p0, #0]
+    gap \d-1
+    mova r5, #0x357
+test_end:
+    timed_end
+    gap 8
+    st r4, [p1, #12]
+    st r5, [p1, #16]
+.endm
+
+.macro p07_vlda_vpack_rev_alt d
+    timer_setup
+    mov r4, #0x5a6b
+    vbcst.16 x0, r4
+    movxm r5, #0x24682468
+    vbcst.32 x1, r5
+    vst wl1, [p0, #0]
+    timed_begin
+test_begin:
+    vpack.d8.d16 wl0, x0
+    gap \d-1
+    vlda wl0, [p0, #0]
+test_end:
+    timed_end
+    vst wl0, [p1, #32]
+.endm
+
+.macro p07_vlda_vpack_separate d
+    timer_setup
+    mov r4, #0x5a6b
+    vbcst.16 x0, r4
+    movxm r5, #0x24682468
+    vbcst.32 x1, r5
+    vst wl1, [p0, #0]
+    timed_begin
+test_begin:
+    vlda wl1, [p0, #0]
+    gap \d-1
+    vpack.d8.d16 wl0, x0
+test_end:
+    timed_end
+    vst wl1, [p1, #32]
+    vst wl0, [p1, #64]
+.endm
+
+// P-17: test whether st.tm advances with Core_Processor_Bus disabled.
+// The runtime sequence controls the bus and the observer snapshots the
+// three SRAM markers after its fixed bounded window.
+.macro p17_st_tm
+    movxm p2, #-0x4bf08
+    movxm r4, #0x13572468
+test_begin:
+    st.tm r4, [p2]
+test_end:
+    mov p0, p3
+    movxm r5, #0x2468ace0
+    st r5, [p0, #4]
+    st r5, [p0, #8]
+.endm
+
+// P-13: a halfword store followed by a full-word store to another address.
+// p0 is restored to the base of the bank-2 shared buffer before measurement.
+.macro p13_other d, pointer
+    mov p0, p3
+    padda [p0], #16
+    timer_setup
+    movxm r4, #0x12345678
+    movxm r6, #0x76aa3210
+    .ifc \pointer,same
+    movxm p4, #0x78014
+    .else
+    movxm p4, #0x7c000
+    .endif
+    timed_begin
+test_begin:
+    .if \d == 0
+    st.s16 r4, [p0, #0]; st r6, [p4, #0]
+    .else
+    st.s16 r4, [p0, #0]
+    gap \d-1
+    st r6, [p4, #0]
+    .endif
+test_end:
+    timed_end
+    gap 12
+    lda r5, [p0, #0]
+    lda r7, [p4, #0]
+    gap 8
+    st r5, [p1, #12]
+    st r7, [p1, #16]
+.endm
+
 .macro p13 kind, d
     timer_setup
     movxm r4, #0x12345678
