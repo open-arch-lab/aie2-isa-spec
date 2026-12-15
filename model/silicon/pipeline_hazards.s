@@ -96,6 +96,25 @@ test_end:
     vst wl2, [p1, #32]
 .endm
 
+.macro p07_vadd_vst d
+    timer_setup
+    mov r4, #7
+    mov r5, #2
+    vbcst.32 x0, r4
+    vbcst.32 x1, r5
+    timed_begin
+test_begin:
+    .if \d == 0
+    vadd.32 x0, x1, x1; vst wl0, [p1, #32]
+    .else
+    vadd.32 x0, x1, x1
+    gap \d-1
+    vst wl0, [p1, #32]
+    .endif
+test_end:
+    timed_end
+.endm
+
 .macro p07_mac d, fp
     timer_setup
     .if \fp
@@ -296,20 +315,20 @@ test_end:
     movxm r4, #0x12345678
     movxm r6, #0x76aa3210
     .ifc \pointer,same
-    movxm p2, #0x78004
+    movxm p3, #0x78004
     .else
-    movxm p2, #0x7c000
+    movxm p3, #0x7c000
     .endif
     timed_begin
 test_begin:
     st.s16 r4, [p0, #0]
     gap \d-1
-    st r6, [p2, #0]
+    st r6, [p3, #0]
 test_end:
     timed_end
     gap 12
     lda r5, [p0, #0]
-    lda r7, [p2, #0]
+    lda r7, [p3, #0]
     gap 8
     st r5, [p1, #12]
     st r7, [p1, #16]

@@ -25,6 +25,7 @@ RMW_BYTE, RMW_WORD = 0x76543278, 0x76AA3210
 RMW_HALF_WORD = 0x76545678
 P07_SCAN = (
     ("vadd", "p07_vadd {d}", 3, 1, 9, 6, 8),
+    ("vadd_vst", "p07_vadd_vst {d}", 3, 2, 7, 4, 8),
     ("vmac", "p07_mac {d}, 0", 4, 2, 8, 16, 8),
     ("vmac_f", "p07_mac {d}, 1", 6, 4, 0x41000000, 0x41800000, 8),
     ("mul_add", "p07_mul {d}", 3, 2, 17, 16, 1),
@@ -77,7 +78,10 @@ def cases():
             expected = (new if d >= first else old,) * lanes
             yield Case("P-07", variant, d, body.format(d=d), (expected,),
                        output_word=8 if lanes == 8 else 3)
-        yield Case("P-07", variant, 0, body.format(d=0))
+        if variant != "vadd_vst":
+            yield Case("P-07", variant, 0, body.format(d=0))
+    yield Case("P-07", "vadd_vst", 0, "p07_vadd_vst 0",
+               output_word=8, observe_words=8)
 
     yield Case("P-07", "mul_add_nc", 0, "p07_mul 0, 1", ((17,),))
     for d in (2, 1):
@@ -155,6 +159,7 @@ def compile_image(directory):
 
             @runtime_sequence(tensor, tensor)
             def sequence(host_input, host_output):
+                # Enable processor-bus access before starting either core.
                 for row in (2, 3):
                     npu_maskwrite32(column=0, row=row, address=0x32038, value=1, mask=1)
                 npu_dma_memcpy_nd(metadata=output, bd_id=0, mem=host_output,

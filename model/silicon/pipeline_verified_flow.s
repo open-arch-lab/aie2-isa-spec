@@ -1,0 +1,412 @@
+.text
+.macro gap count
+    .rept \count
+    nop
+    .endr
+.endm
+
+.macro timer_setup
+    movxm p2, #-0x4bf08
+.endm
+
+.macro timed_begin
+    lda.tm r10, [p2]
+    gap 8
+.endm
+
+.macro timed_end
+    lda.tm r11, [p2]
+    gap 8
+    sub r12, r11, r10
+    st r10, [p1, #0]
+    st r11, [p1, #4]
+    st r12, [p1, #8]
+.endm
+
+// p0: input/scratch, p1: output. Old scalar/lanes=0x11223344,
+// new scalar/lanes=0x55667788. Use the same encoded packet size in both arms.
+.macro p07_vadd d
+    timer_setup
+    mov r4, #7
+    mov r5, #2
+    vbcst.32 x0, r4
+    vbcst.32 x1, r5
+    timed_begin
+test_begin:
+    .if \d == 0
+    vadd.32 x0, x1, x1; vadd.32 x2, x0, x1
+    .else
+    vadd.32 x0, x1, x1
+    gap \d-1
+    vadd.32 x2, x0, x1
+    .endif
+test_end:
+    timed_end
+    vst wl2, [p1, #32]
+.endm
+
+.macro p07_vadd_vst d
+    timer_setup
+    mov r4, #7
+    mov r5, #2
+    vbcst.32 x0, r4
+    vbcst.32 x1, r5
+    timed_begin
+test_begin:
+    .if \d == 0
+    vadd.32 x0, x1, x1; vst wl0, [p1, #32]
+    .else
+    vadd.32 x0, x1, x1
+    gap \d-1
+    vst wl0, [p1, #32]
+    .endif
+test_end:
+    timed_end
+.endm
+
+.macro p07_lda_mova d
+    timer_setup
+    movxm r4, #0x11223344
+    timed_begin
+test_begin:
+    lda r4, [p0, #0]
+    gap \d-1
+    mova r4, #0x246
+test_end:
+    timed_end
+    gap 8
+    st r4, [p1, #12]
+.endm
+
+.macro p07_vlda_vpack d
+    timer_setup
+    mov r4, #0x1234
+    vbcst.16 x0, r4
+    timed_begin
+test_begin:
+    vlda wl0, [p0, #0]
+    gap \d-1
+    vpack.d8.d16 wl0, x0
+test_end:
+    timed_end
+    vst wl0, [p1, #32]
+.endm
+
+.macro p13 kind, d
+    timer_setup
+    movxm r4, #0x12345678
+    .ifc \kind,srs
+    mov s0, #0
+    mov crSat, #0
+    mov crRnd, #0
+    mov crSRSSign, #0
+    gap 8
+    vlda.ups.s32.d16 bml0, s0, [p0, #64]
+    .endif
+    timed_begin
+test_begin:
+    .if \d == 0
+    .ifc \kind,srs
+    lda r5, [p0, #0]; vst.srs.d16.s32 bml0, s0, [p0, #0]
+    .else
+    .ifc \kind,byte
+    lda r5, [p0, #0]; st.s8 r4, [p0, #0]
+    .else
+    .ifc \kind,half
+    lda r5, [p0, #0]; st.s16 r4, [p0, #0]
+    .else
+    lda r5, [p0, #0]; st r4, [p0, #0]
+    .endif
+    .endif
+    .endif
+    .else
+    .ifc \kind,word
+    st r4, [p0, #0]
+    .endif
+    .ifc \kind,srs
+    vst.srs.d16.s32 bml0, s0, [p0, #0]
+    .endif
+    .ifc \kind,byte
+    st.s8 r4, [p0, #0]
+    .endif
+    .ifc \kind,half
+    st.s16 r4, [p0, #0]
+    .endif
+    gap \d-1
+    lda r5, [p0, #0]
+    .endif
+test_end:
+    timed_end
+    lda r6, [p0, #0]
+    gap 7
+    st r5, [p1, #12]
+    st r6, [p1, #16]
+.endm
+
+.macro p13_rmw d, half=0
+    timer_setup
+    .if \half
+    movxm r4, #0x12345678
+    .else
+    movxm r4, #0x78
+    .endif
+    movxm r6, #0x76aa3210
+    timed_begin
+test_begin:
+    .if \d == 0
+    .if \half
+    st.s16 r4, [p0, #0]; st r6, [p0, #0]
+    .else
+    st.s8 r4, [p0, #0]; st r6, [p0, #0]
+    .endif
+    .else
+    .if \half
+    st.s16 r4, [p0, #0]
+    .else
+    st.s8 r4, [p0, #0]
+    .endif
+    gap \d-1
+    st r6, [p0, #0]
+    .endif
+test_end:
+    timed_end
+    lda r5, [p0, #0]
+    gap 7
+    st r5, [p1, #12]
+.endm
+
+.p2align 4
+.globl control_target
+.type control_target,@function
+control_target:
+    movxm r4, #0x13579bdf
+    gap 8
+    st r4, [p0, #0]
+TARGET_BODY
+    movxm r4, #0xb10b0001
+    gap 8
+    st r4, [p0, #12]
+    gap 16
+    ret lr
+    gap 5
+.size control_target, .-control_target
+
+.p2align 4
+.globl control_observer
+.type control_observer,@function
+control_observer:
+    // 有界等待就绪标记。测试核未推进时，观察核仍会在有限指令后读回。
+    movxm r10, #0x13579bdf
+    mov r11, #300
+observer_wait:
+    lda r8, [p0, #0]
+    gap 8
+    sub r9, r8, r10
+    jz r9, #observer_snapshot
+    gap 5
+    add r11, r11, #-1
+    jnz r11, #observer_wait
+    gap 5
+observer_snapshot:
+    // 在读回前留出固定观察窗口，不等待被测核的退出标记。
+    gap 1024
+    lda r4, [p0, #0]
+    gap 8
+    st r4, [p1, #0]
+    lda r4, [p0, #4]
+    gap 8
+    st r4, [p1, #4]
+    lda r4, [p0, #8]
+    gap 8
+    st r4, [p1, #8]
+    lda r4, [p0, #12]
+    gap 8
+    st r4, [p1, #12]
+    lda r4, [p0, #16]
+    gap 8
+    st r4, [p1, #16]
+    lda r4, [p0, #20]
+    gap 8
+    st r4, [p1, #20]
+    lda r4, [p0, #24]
+    gap 8
+    st r4, [p1, #24]
+    lda r4, [p0, #28]
+    gap 8
+    st r4, [p1, #28]
+    lda r4, [p0, #32]
+    gap 8
+    st r4, [p1, #32]
+    lda r4, [p0, #36]
+    gap 8
+    st r4, [p1, #36]
+    lda r4, [p0, #40]
+    gap 8
+    st r4, [p1, #40]
+    lda r4, [p0, #44]
+    gap 8
+    st r4, [p1, #44]
+    lda r4, [p0, #48]
+    gap 8
+    st r4, [p1, #48]
+    lda r4, [p0, #52]
+    gap 8
+    st r4, [p1, #52]
+    lda r4, [p0, #56]
+    gap 8
+    st r4, [p1, #56]
+    lda r4, [p0, #60]
+    gap 8
+    st r4, [p1, #60]
+    lda r4, [p0, #64]
+    gap 8
+    st r4, [p1, #64]
+    lda r4, [p0, #68]
+    gap 8
+    st r4, [p1, #68]
+    lda r4, [p0, #72]
+    gap 8
+    st r4, [p1, #72]
+    lda r4, [p0, #76]
+    gap 8
+    st r4, [p1, #76]
+    lda r4, [p0, #80]
+    gap 8
+    st r4, [p1, #80]
+    lda r4, [p0, #84]
+    gap 8
+    st r4, [p1, #84]
+    lda r4, [p0, #88]
+    gap 8
+    st r4, [p1, #88]
+    lda r4, [p0, #92]
+    gap 8
+    st r4, [p1, #92]
+    lda r4, [p0, #96]
+    gap 8
+    st r4, [p1, #96]
+    lda r4, [p0, #100]
+    gap 8
+    st r4, [p1, #100]
+    lda r4, [p0, #104]
+    gap 8
+    st r4, [p1, #104]
+    lda r4, [p0, #108]
+    gap 8
+    st r4, [p1, #108]
+    lda r4, [p0, #112]
+    gap 8
+    st r4, [p1, #112]
+    lda r4, [p0, #116]
+    gap 8
+    st r4, [p1, #116]
+    lda r4, [p0, #120]
+    gap 8
+    st r4, [p1, #120]
+    lda r4, [p0, #124]
+    gap 8
+    st r4, [p1, #124]
+    padda [p0], #64
+    padda [p0], #64
+    padda [p1], #64
+    padda [p1], #64
+    lda r4, [p0, #0]
+    gap 8
+    st r4, [p1, #0]
+    lda r4, [p0, #4]
+    gap 8
+    st r4, [p1, #4]
+    lda r4, [p0, #8]
+    gap 8
+    st r4, [p1, #8]
+    lda r4, [p0, #12]
+    gap 8
+    st r4, [p1, #12]
+    lda r4, [p0, #16]
+    gap 8
+    st r4, [p1, #16]
+    lda r4, [p0, #20]
+    gap 8
+    st r4, [p1, #20]
+    lda r4, [p0, #24]
+    gap 8
+    st r4, [p1, #24]
+    lda r4, [p0, #28]
+    gap 8
+    st r4, [p1, #28]
+    lda r4, [p0, #32]
+    gap 8
+    st r4, [p1, #32]
+    lda r4, [p0, #36]
+    gap 8
+    st r4, [p1, #36]
+    lda r4, [p0, #40]
+    gap 8
+    st r4, [p1, #40]
+    lda r4, [p0, #44]
+    gap 8
+    st r4, [p1, #44]
+    lda r4, [p0, #48]
+    gap 8
+    st r4, [p1, #48]
+    lda r4, [p0, #52]
+    gap 8
+    st r4, [p1, #52]
+    lda r4, [p0, #56]
+    gap 8
+    st r4, [p1, #56]
+    lda r4, [p0, #60]
+    gap 8
+    st r4, [p1, #60]
+    lda r4, [p0, #64]
+    gap 8
+    st r4, [p1, #64]
+    lda r4, [p0, #68]
+    gap 8
+    st r4, [p1, #68]
+    lda r4, [p0, #72]
+    gap 8
+    st r4, [p1, #72]
+    lda r4, [p0, #76]
+    gap 8
+    st r4, [p1, #76]
+    lda r4, [p0, #80]
+    gap 8
+    st r4, [p1, #80]
+    lda r4, [p0, #84]
+    gap 8
+    st r4, [p1, #84]
+    lda r4, [p0, #88]
+    gap 8
+    st r4, [p1, #88]
+    lda r4, [p0, #92]
+    gap 8
+    st r4, [p1, #92]
+    lda r4, [p0, #96]
+    gap 8
+    st r4, [p1, #96]
+    lda r4, [p0, #100]
+    gap 8
+    st r4, [p1, #100]
+    lda r4, [p0, #104]
+    gap 8
+    st r4, [p1, #104]
+    lda r4, [p0, #108]
+    gap 8
+    st r4, [p1, #108]
+    lda r4, [p0, #112]
+    gap 8
+    st r4, [p1, #112]
+    lda r4, [p0, #116]
+    gap 8
+    st r4, [p1, #116]
+    lda r4, [p0, #120]
+    gap 8
+    st r4, [p1, #120]
+    lda r4, [p0, #124]
+    gap 8
+    st r4, [p1, #124]
+    gap 16
+    ret lr
+    gap 5
+.size control_observer, .-control_observer

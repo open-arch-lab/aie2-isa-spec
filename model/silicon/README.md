@@ -2,6 +2,8 @@
 
 各探针对应的待确认问题见 [../../todo.md](../../todo.md)。
 
+> **上板状态说明**：第九轮确认 `lda.tm` 所需的核心处理器总线访问必须由运行序列显式开启。`run_pipeline_verified_flow.py` 已在启动 DMA 前设置目标 Tile 的 `Core_Processor_Bus_Control`，并保留有界就绪轮询、固定观察窗口和独立读回。已知答案对照通过，后续实机测试可在设备空闲且提供交接文件后进行。第八轮的 XRT `unexpected command state` 和 TDR 仍是重要停止案例，任何新的 XRT 异常都应立即终止本轮实机测试。
+
 `run_silicon_verify.py` 在 NPU1 上运行指令探针，可用 `--model` 与 C++ 参考模型对拍，或用 `--capture-events` 检查核心事件序列。
 
 ## 流水线冒险探针
@@ -30,6 +32,8 @@ python run_pipeline_hazards.py --ready-file "$READY_FILE"
 脚本在上板前核对指令包、调用参数和物理 MLIR 的 `keep_pkt_header`，每次上板前都检查 NPU 占用。每档默认独立运行 3 次，单次 XRT 等待上限为 2 秒，进程超时为 60 秒。指定 `--repeat 1` 可让每档只跑一次。
 
 `run_pipeline_hazards.py` 输出各探针的 PASS/FAIL 和关键距离，任何观测不符或执行失败时返回非零。被测核通过启动 FIFO 开始运行，并在探针写回完成后发送完成令牌；观察核收到令牌后才读取结果。主机等待输出 DMA 完成后再复位两个核心。每次运行的日志、镜像和 `results.csv` 保存在 `/tmp/aie2_pipeline_probes_build/run-*/`。4 个 P-07 同槽指令包和 P-13 的 `lda; st.s8` 同槽指令包由汇编器拒绝，脚本检查对应诊断。
+
+`run_pipeline_verified_flow.py` 保留 `control_flow.s` 的有界观察核结构。其运行序列在 DMA 前开启目标 Tile 的核心处理器总线访问，使 `lda.tm`/`st.tm` 可访问 TM 窗口。第九轮已知答案 `p07_vadd_1` 通过，读回 8 lane 均为 6，计时 11 拍。
 
 ## 锁停顿期间的流水线探针
 
