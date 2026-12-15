@@ -586,7 +586,7 @@ AIE2 执行管线从 \isacode{E1}（译码后第一执行拍）延伸到 \isacod
 在线定点降精度存储 & \isacode{vst[.2d/\allowbreak{}.3d].srs.*} & \isacode{E1} & \isacode{srSRS\_\allowbreak{}of}: \isacode{E3} & 写 \isacode{E7} & \isacode{srSRS\_\allowbreak{}of} 在 \isacode{E3} 更新 \\
 在线浮点降精度存储 & \isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{E1} & \isacode{srF2FFlags} & 写 \isacode{E7} & 读 \isacode{crRnd}/\isacode{crF2FMask}，更新 \isacode{srF2FFlags}（不改 \isacode{srSRS\_\allowbreak{}of}） \\
 子字读改写存储 & \isacode{st[.2d/\allowbreak{}.3d].s8}, \isacode{st[.2d/\allowbreak{}.3d].s16}（\isacode{lda} 槽） & \isacode{p}: \isacode{E1}, \isacode{r}: \isacode{E7} & — & 读 \isacode{E5}，写 \isacode{E11} & \isacode{E5} 读整字，\isacode{E7} 读源 \isacode{r} 合并低字节/半字，\isacode{E11} 写回；发射约束见 §3.4.2 第 4 条 \\
-1D 向量运算/重排/广播（带旁路） & \isacode{vadd/\allowbreak{}vsub/\allowbreak{}vsel/\allowbreak{}vaddsub}, \isacode{vlt/\allowbreak{}vge/\allowbreak{}veqz}, \isacode{vmin\_\allowbreak{}ge/\allowbreak{}vmax\_\allowbreak{}lt/\allowbreak{}vmaxdiff\_\allowbreak{}lt/\allowbreak{}vsub\_\allowbreak{}lt/\allowbreak{}vsub\_\allowbreak{}ge}, \isacode{vabs\_\allowbreak{}gtz/\allowbreak{}vneg\_\allowbreak{}gtz/\allowbreak{}vbneg\_\allowbreak{}ltz}, \isacode{vband/\allowbreak{}vbor}, \isacode{vshuffle}, \isacode{vshift[.align]}, \isacode{vbcst[shfl]}, \isacode{vextbcst}, \isacode{vinsert}, \isacode{vextract}, \isacode{vpush} & \isacode{E1} & \isacode{E2} & — & 旁路：\isacode{mv} 槽向量旁路。同类指令之间 $\Delta t_{\min} = 1$（实测：\isacode{vadd.32} 到 \isacode{vadd.32} 相隔 1 个包可见）；到不带旁路的读者（如 \isacode{vst}、\isacode{vpack}）$\Delta t_{\min} = 2$（实测：\isacode{vadd.32}、\isacode{vshuffle} 到 \isacode{vst} 相隔 2 个包可见） \\
+1D 向量运算/重排/广播（带旁路） & \isacode{vadd/\allowbreak{}vsub/\allowbreak{}vsel/\allowbreak{}vaddsub}, \isacode{vlt/\allowbreak{}vge/\allowbreak{}veqz}, \isacode{vmin\_\allowbreak{}ge/\allowbreak{}vmax\_\allowbreak{}lt/\allowbreak{}vmaxdiff\_\allowbreak{}lt/\allowbreak{}vsub\_\allowbreak{}lt/\allowbreak{}vsub\_\allowbreak{}ge}, \isacode{vabs\_\allowbreak{}gtz/\allowbreak{}vneg\_\allowbreak{}gtz/\allowbreak{}vbneg\_\allowbreak{}ltz}, \isacode{vband/\allowbreak{}vbor}, \isacode{vshuffle}, \isacode{vshift[.align]}, \isacode{vbcst[shfl]}, \isacode{vextbcst}, \isacode{vinsert}, \isacode{vextract}, \isacode{vpush} & \isacode{E1} & \isacode{E2} & — & 旁路：\isacode{mv} 槽向量旁路。同类指令之间 $\Delta t_{\min} = 1$（实测：\isacode{vadd.32} 到 \isacode{vadd.32} 相隔 1 个包可见）；到不带旁路的读者（如 \isacode{vst}、\isacode{vpack}）$\Delta t_{\min} = 2$（实测：\isacode{vadd.32} 到 \isacode{vst} 相隔 0、1 个包时存储旧值，相隔 2 个包起存储新结果；\isacode{vshuffle} 到 \isacode{vst} 相隔 2 个包可见） \\
 寄存器搬运 & \isacode{vmov}（\isacode{mv} 槽） & \isacode{E1} & \isacode{E2} & — & 只有 \isacode{x}/\isacode{wl} 操作数（无论作源还是目的）接入 \isacode{mv} 槽向量旁路；\isacode{wh}、\isacode{q}、\isacode{am/\allowbreak{}bm/\allowbreak{}cm} 操作数不接入，$\Delta t_{\min} = 2$ \\
 寄存器级转换（无结果旁路） & \isacode{vpack}, \isacode{vconv.bf16.fp32}, \isacode{vfloor}（\isacode{st} 槽）；\isacode{vconv.fp32.bf16}（\isacode{mv} 槽） & \isacode{E1} & \isacode{E2} & — & 结果不经旁路，对任何 \isacode{E1} 读者 $\Delta t_{\min} = 2$；\isacode{vconv.fp32.bf16} 的 \isacode{wl} 源可接收旁路 \\
 寄存器级解包 & \isacode{vunpack.*}（\isacode{ldb} 槽） & \isacode{w}: \isacode{E7} & \isacode{E7} & — & \isacode{\$w} 在 \isacode{E7} 读取，\isacode{\$x} 在 \isacode{E7} 写回：对 \isacode{E1} 读者 $\Delta t_{\min} = 7$；前序 \isacode{vlda}（\isacode{E7} 写 \isacode{w}）到 \isacode{vunpack} 的 $\Delta t_{\min} = 1$ \\
@@ -609,11 +609,12 @@ Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{ac
 \isacode{st}（32-bit） & \isacode{lda}，同地址 & 0 & 1 \\
 \isacode{vst.srs.d16.s32} & \isacode{lda}，同地址 & 0～1 & 2 \\
 \isacode{st.s8} & \isacode{lda}，同地址 & 1～5 & 6 \\
+\isacode{st.s16} & \isacode{lda}，同地址 & 1～5 & 6 \\
 \bottomrule
 \end{longtable}
 \endgroup
 
-\isacode{st.s8} 与 \isacode{lda} 同占 \isacode{lda} 槽，不能同包。\isacode{st.s16}、\isacode{vst.conv}、\isacode{vst.pack} 与向量宽度的加载未单独测量。在测得之前，可参照同类存储的访存级保守处理：例如 \isacode{vst.conv} 与 \isacode{vst.srs} 同为 \isacode{E7} 写，至少隔 2 个包；\isacode{st.s16} 与 \isacode{st.s8} 同为 \isacode{E11} 写，至少隔 6 个包。
+\isacode{st.s8} 与 \isacode{lda} 同占 \isacode{lda} 槽，不能同包。\isacode{st.s16} 与 \isacode{st.s8} 同为 \isacode{E11} 写，实测可见距离相同（\isacode{st.s8} 重测结果一致）。\isacode{vst.conv}、\isacode{vst.pack} 与向量宽度的加载未单独测量。在测得之前，可参照同类存储的访存级保守处理：例如 \isacode{vst.conv} 与 \isacode{vst.srs} 同为 \isacode{E7} 写，至少隔 2 个包。
 
 \subsection{发射约束（结构冒险）}
 
@@ -661,7 +662,7 @@ Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{ac
 例如同一个包里 \isacode{st} 槽的 \isacode{st r5} 与 \isacode{vec} 槽读 \isacode{r} 中 \isacode{conf} 的 \isacode{vmac}，都在 \isacode{E1} 使用 \isacode{R\_\allowbreak{}RV\_\allowbreak{}PORT}，不得同包；又如 \isacode{st.s8} 在 $t$ 发射、\isacode{vmac} 在 $t+6$ 发射，两者分别在 \isacode{E7} 与 \isacode{E1} 读 \isacode{r}，落在同一拍，同样冲突。违反本条的后果未定义，尚未实测。
 
 \begin{enumerate}
-  \item \textbf{子字存储窗口。} \isacode{st.s8/\allowbreak{}s16} 在 \isacode{E5} 读整字、\isacode{E11} 写回。工具链保证：与它同包或在其后 6 个包内（$t .. t+6$）不发射其他加载或存储，\isacode{vst.srs}/\isacode{vst.conv} 不在 $t-2 .. t+4$ 发射。LLVM 把这条约束建模为“弱资源”，注释说明其目的是在读改写期间与其他访存保持距离，并未说明硬件要求。因此本手册只规定：在此窗口内访问同一 32-bit 字的结果未定义；访问其他地址是否安全未定。实测：\isacode{st.s8} 在 $t$ 发射后，若在 $t .. t+5$ 用普通 \isacode{st} 改写同一个字的其他字节，该写入会被 \isacode{st.s8} 在 \isacode{E11} 回写的整字覆盖而丢失；$t+6$ 及以后发射的 \isacode{st} 不受影响。这与 \isacode{st.s8} 在 \isacode{E5} 读出整字、在 \isacode{E11} 写回合并结果的模型一致。
+  \item \textbf{子字存储窗口。} \isacode{st.s8/\allowbreak{}s16} 在 \isacode{E5} 读整字、\isacode{E11} 写回。工具链保证：与它同包或在其后 6 个包内（$t .. t+6$）不发射其他加载或存储，\isacode{vst.srs}/\isacode{vst.conv} 不在 $t-2 .. t+4$ 发射。LLVM 把这条约束建模为“弱资源”，注释说明其目的是在读改写期间与其他访存保持距离，并未说明硬件要求。因此本手册只规定：在此窗口内访问同一 32-bit 字的结果未定义；访问其他地址是否安全未定。实测：\isacode{st.s8} 在 $t$ 发射后，若在 $t .. t+5$ 用普通 \isacode{st} 改写同一个字的其他字节，该写入会被 \isacode{st.s8} 在 \isacode{E11} 回写的整字覆盖而丢失；$t+6$ 及以后发射的 \isacode{st} 不受影响。\isacode{st.s16} 同样：在其后 $t .. t+5$ 发射的同字全字存储，最终结果是子字合并值；$t+6 .. t+10$ 发射的全字存储生效（全字存储相隔 0～10 个包均已测）。这与 \isacode{st.s8} 在 \isacode{E5} 读出整字、在 \isacode{E11} 写回合并结果的模型一致。
   \item \textbf{锁与流指令的间隔。} 锁指令（\isacode{acq}/\isacode{rel} 及其 \isacode{.cond} 形式）占用 \isacode{E2..E5}。工具链让流指令的下列区间不与之重叠：\isacode{mov \$r,\allowbreak{} SS} 的 \isacode{E1..E7}、\isacode{mov ms} 的 \isacode{E2..E3}、\isacode{mov.ph}/\isacode{mov.cph} 的 \isacode{E2..E6}、Cascade 读写的 \isacode{E2..E7}。这是调度模型中的弱约束，硬件是否要求未公开。
   \item \textbf{锁与访存的间隔。} 硬件不保证锁指令与前后访存的顺序，由编译器按最小间隔调度。llvm-aie 的 \isacode{LockDelays} 调度变换按 \isacode{getLockStallDelay} / \isacode{getLockResumeDelay} 计算：
 \begin{itemize}

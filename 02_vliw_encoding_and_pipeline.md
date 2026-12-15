@@ -217,7 +217,7 @@ $$\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)$
 | 在线定点降精度存储 | `vst[.2d/.3d].srs.*` | `E1` | `srSRS_of`: `E3` | 写 `E7` | `srSRS_of` 在 `E3` 更新 |
 | 在线浮点降精度存储 | `vst[.2d/.3d].conv.bf16.fp32` | `E1` | `srF2FFlags` | 写 `E7` | 读 `crRnd`/`crF2FMask`，更新 `srF2FFlags`（不改 `srSRS_of`） |
 | 子字读改写存储 | `st[.2d/.3d].s8`, `st[.2d/.3d].s16`（`lda` 槽） | `p`: `E1`, `r`: `E7` | — | 读 `E5`，写 `E11` | `E5` 读整字，`E7` 读源 `r` 合并低字节/半字，`E11` 写回；发射约束见 §3.4.2 第 4 条 |
-| 1D 向量运算/重排/广播（带旁路） | `vadd/vsub/vsel/vaddsub`, `vlt/vge/veqz`, `vmin_ge/vmax_lt/vmaxdiff_lt/vsub_lt/vsub_ge`, `vabs_gtz/vneg_gtz/vbneg_ltz`, `vband/vbor`, `vshuffle`, `vshift[.align]`, `vbcst[shfl]`, `vextbcst`, `vinsert`, `vextract`, `vpush` | `E1` | `E2` | — | 旁路：`mv` 槽向量旁路。同类指令之间 $\Delta t_{\min} = 1$（实测：`vadd.32` 到 `vadd.32` 相隔 1 个包可见）；到不带旁路的读者（如 `vst`、`vpack`）$\Delta t_{\min} = 2$（实测：`vadd.32`、`vshuffle` 到 `vst` 相隔 2 个包可见） |
+| 1D 向量运算/重排/广播（带旁路） | `vadd/vsub/vsel/vaddsub`, `vlt/vge/veqz`, `vmin_ge/vmax_lt/vmaxdiff_lt/vsub_lt/vsub_ge`, `vabs_gtz/vneg_gtz/vbneg_ltz`, `vband/vbor`, `vshuffle`, `vshift[.align]`, `vbcst[shfl]`, `vextbcst`, `vinsert`, `vextract`, `vpush` | `E1` | `E2` | — | 旁路：`mv` 槽向量旁路。同类指令之间 $\Delta t_{\min} = 1$（实测：`vadd.32` 到 `vadd.32` 相隔 1 个包可见）；到不带旁路的读者（如 `vst`、`vpack`）$\Delta t_{\min} = 2$（实测：`vadd.32` 到 `vst` 相隔 0、1 个包时存储旧值，相隔 2 个包起存储新结果；`vshuffle` 到 `vst` 相隔 2 个包可见） |
 | 寄存器搬运 | `vmov`（`mv` 槽） | `E1` | `E2` | — | 只有 `x`/`wl` 操作数（无论作源还是目的）接入 `mv` 槽向量旁路；`wh`、`q`、`am/bm/cm` 操作数不接入，$\Delta t_{\min} = 2$ |
 | 寄存器级转换（无结果旁路） | `vpack`, `vconv.bf16.fp32`, `vfloor`（`st` 槽）；`vconv.fp32.bf16`（`mv` 槽） | `E1` | `E2` | — | 结果不经旁路，对任何 `E1` 读者 $\Delta t_{\min} = 2$；`vconv.fp32.bf16` 的 `wl` 源可接收旁路 |
 | 寄存器级解包 | `vunpack.*`（`ldb` 槽） | `w`: `E7` | `E7` | — | `$w` 在 `E7` 读取，`$x` 在 `E7` 写回：对 `E1` 读者 $\Delta t_{\min} = 7$；前序 `vlda`（`E7` 写 `w`）到 `vunpack` 的 $\Delta t_{\min} = 1$ |
@@ -233,8 +233,9 @@ $$\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)$
 | `st`（32-bit） | `lda`，同地址 | 0 | 1 |
 | `vst.srs.d16.s32` | `lda`，同地址 | 0～1 | 2 |
 | `st.s8` | `lda`，同地址 | 1～5 | 6 |
+| `st.s16` | `lda`，同地址 | 1～5 | 6 |
 
-`st.s8` 与 `lda` 同占 `lda` 槽，不能同包。`st.s16`、`vst.conv`、`vst.pack` 与向量宽度的加载未单独测量。在测得之前，可参照同类存储的访存级保守处理：例如 `vst.conv` 与 `vst.srs` 同为 `E7` 写，至少隔 2 个包；`st.s16` 与 `st.s8` 同为 `E11` 写，至少隔 6 个包。
+`st.s8` 与 `lda` 同占 `lda` 槽，不能同包。`st.s16` 与 `st.s8` 同为 `E11` 写，实测可见距离相同（`st.s8` 重测结果一致）。`vst.conv`、`vst.pack` 与向量宽度的加载未单独测量。在测得之前，可参照同类存储的访存级保守处理：例如 `vst.conv` 与 `vst.srs` 同为 `E7` 写，至少隔 2 个包。
 
 ### 3.4.2 发射约束（结构冒险）
 
@@ -266,7 +267,7 @@ $$\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)$
 
    例如同一个包里 `st` 槽的 `st r5` 与 `vec` 槽读 `r` 中 `conf` 的 `vmac`，都在 `E1` 使用 `R_RV_PORT`，不得同包；又如 `st.s8` 在 $t$ 发射、`vmac` 在 $t+6$ 发射，两者分别在 `E7` 与 `E1` 读 `r`，落在同一拍，同样冲突。违反本条的后果未定义，尚未实测。
 
-4. **子字存储窗口。** `st.s8/s16` 在 `E5` 读整字、`E11` 写回。工具链保证：与它同包或在其后 6 个包内（$t .. t+6$）不发射其他加载或存储，`vst.srs`/`vst.conv` 不在 $t-2 .. t+4$ 发射。LLVM 把这条约束建模为“弱资源”，注释说明其目的是在读改写期间与其他访存保持距离，并未说明硬件要求。因此本手册只规定：在此窗口内访问同一 32-bit 字的结果未定义；访问其他地址是否安全未定。实测：`st.s8` 在 $t$ 发射后，若在 $t .. t+5$ 用普通 `st` 改写同一个字的其他字节，该写入会被 `st.s8` 在 `E11` 回写的整字覆盖而丢失；$t+6$ 及以后发射的 `st` 不受影响。这与 `st.s8` 在 `E5` 读出整字、在 `E11` 写回合并结果的模型一致。
+4. **子字存储窗口。** `st.s8/s16` 在 `E5` 读整字、`E11` 写回。工具链保证：与它同包或在其后 6 个包内（$t .. t+6$）不发射其他加载或存储，`vst.srs`/`vst.conv` 不在 $t-2 .. t+4$ 发射。LLVM 把这条约束建模为“弱资源”，注释说明其目的是在读改写期间与其他访存保持距离，并未说明硬件要求。因此本手册只规定：在此窗口内访问同一 32-bit 字的结果未定义；访问其他地址是否安全未定。实测：`st.s8` 在 $t$ 发射后，若在 $t .. t+5$ 用普通 `st` 改写同一个字的其他字节，该写入会被 `st.s8` 在 `E11` 回写的整字覆盖而丢失；$t+6$ 及以后发射的 `st` 不受影响。`st.s16` 同样：在其后 $t .. t+5$ 发射的同字全字存储，最终结果是子字合并值；$t+6 .. t+10$ 发射的全字存储生效（全字存储相隔 0～10 个包均已测）。这与 `st.s8` 在 `E5` 读出整字、在 `E11` 写回合并结果的模型一致。
 5. **锁与流指令的间隔。** 锁指令（`acq`/`rel` 及其 `.cond` 形式）占用 `E2..E5`。工具链让流指令的下列区间不与之重叠：`mov $r, SS` 的 `E1..E7`、`mov ms` 的 `E2..E3`、`mov.ph`/`mov.cph` 的 `E2..E6`、Cascade 读写的 `E2..E7`。这是调度模型中的弱约束，硬件是否要求未公开。
 6. **锁与访存的间隔。** 硬件不保证锁指令与前后访存的顺序，由编译器按最小间隔调度。llvm-aie 的 `LockDelays` 调度变换按 `getLockStallDelay` / `getLockResumeDelay` 计算：
    - 存储到锁指令：存储的最后访存拍 $-2+1$，即 `st` 4 个包、`vst.srs` 6 个包、`st.s8`（子字，`E11` 写）10 个包。

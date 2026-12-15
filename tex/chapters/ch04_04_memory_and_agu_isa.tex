@@ -459,22 +459,24 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \subsection{标量与掩码访存指令变体汇总表}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{32.6mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{25.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{42.5mm}@{}}
 \toprule
 {\sffamily 助记符家族} & {\sffamily 所属槽} & {\sffamily 操作码参数} & {\sffamily 目的/源寄存器} & {\sffamily 寻址集} & {\sffamily 延迟 / 访存级} & {\sffamily 精确行为说明} \\
 \midrule
 \endhead
 \isacode{lda[.2d/\allowbreak{}.3d] \$dst,\allowbreak{} ...} & \isacode{lda} & \isacode{lsb = 1} & \isacode{OP\_\allowbreak{}mLdaScl} (\isacode{r/\allowbreak{}p/\allowbreak{}m/\allowbreak{}dj/\allowbreak{}dn/\allowbreak{}dc/\allowbreak{}lr}) & \isacode{ag\_\allowbreak{}all} (全 7 种) & \isacode{7 拍} / \isacode{E5 读} & 4B 对齐读取 32-bit（写入 20b 寄存器时取低 20 位） \\
 \isacode{lda[.2d/\allowbreak{}.3d].\{\allowbreak{}s8,\allowbreak{}u8,\allowbreak{}s16,\allowbreak{}u16\}} & \isacode{lda} & \isacode{op=00(s8),\allowbreak{}01(u8),\allowbreak{}10(s16),\allowbreak{}11(u16)} & \isacode{\$mRa \ensuremath{\in} eR} (\isacode{r0..31}) & \isacode{ag\_\allowbreak{}nospill} (6 种) & \isacode{7 拍} / \isacode{E5 读} & 字节/半字读取并符号扩展或零扩展至 32-bit \isacode{mRa} \\
-\isacode{lda.tm \$dst,\allowbreak{} [\$ptr]} & \isacode{lda} & \isacode{[11:8]=1110,\allowbreak{} [2:0]=000} & \isacode{\$dst \ensuremath{\in} eR} & 仅 \isacode{[\$ptr]} & \isacode{7 拍} & 读本 Tile 存储映射寄存器（TM 窗口，\isacode{\$ptr} 自 \isacode{0x80000} 起，偏移即寄存器地址，见 §1.2.1） \\
+\isacode{lda.tm \$dst,\allowbreak{} [\$ptr]} & \isacode{lda} & \isacode{[11:8]=1110,\allowbreak{} [2:0]=000} & \isacode{\$dst \ensuremath{\in} eR} & 仅 \isacode{[\$ptr]} & \isacode{7 拍} & 读本 Tile 存储映射寄存器（TM 窗口，\isacode{\$ptr} 自 \isacode{0x80000} 起，偏移即寄存器地址，见 §1.2.1）。访问前须将本 Tile 的 \isacode{Core\_\allowbreak{}Processor\_\allowbreak{}Bus}（\isacode{0x32038}）bit 0 置 1，否则核心停在该指令 \\
 \isacode{lda[.2d/\allowbreak{}.3d] \$q,\allowbreak{} ...} & \isacode{lda} & \isacode{[5:0] = 000011} & \isacode{q0..q3} (128-bit) & \isacode{ag\_\allowbreak{}all} (\isacode{×16B}) & \isacode{7 拍} / \isacode{E5 读} & 16B 对齐加载 128-bit 稀疏掩码至 \isacode{q0..q3} \\
 \isacode{st[.2d/\allowbreak{}.3d] \$src,\allowbreak{} ...} & \isacode{st} & \isacode{lsb = 0} & \isacode{OP\_\allowbreak{}mSclSt} & \isacode{ag\_\allowbreak{}all} (全 7 种) & \isacode{1 拍读} / \isacode{E5 写} & 4B 对齐写出 32-bit 标量或零扩展后的 20-bit 指针/修饰符 \\
 \isacode{st[.2d/\allowbreak{}.3d].\{\allowbreak{}s8,\allowbreak{}s16\}} \isacode{\$mRv,\allowbreak{} ...} & \isacode{lda} & \isacode{op=0/\allowbreak{}1} & \isacode{\$mRv \ensuremath{\in} eR} & \isacode{ag\_\allowbreak{}nospill} & \isacode{E7} 读 \isacode{r} / 访存级 \isacode{E5} 读、\isacode{E11} 写 & 占 \isacode{lda} 槽；读改写同一 32-bit 字中的低 8/16b 所在字节，保留其他字节（实测）。发射窗口约束见 §3.4.2 第 4 条 \\
-\isacode{st.tm \$src,\allowbreak{} [\$ptr]} & \isacode{st} & \isacode{[17:8]=100111\_\allowbreak{}1000} & \isacode{mSclSt} & 仅 \isacode{[\$ptr]} & \isacode{E1} 读源 & 写本 Tile 存储映射寄存器（TM 窗口，同上）；与 \isacode{lda.tm} 不得同包 \\
+\isacode{st.tm \$src,\allowbreak{} [\$ptr]} & \isacode{st} & \isacode{[17:8]=100111\_\allowbreak{}1000} & \isacode{mSclSt} & 仅 \isacode{[\$ptr]} & \isacode{E1} 读源 & 写本 Tile 存储映射寄存器（TM 窗口，同上）；与 \isacode{lda.tm} 不得同包；与 \isacode{lda.tm} 使用同一条处理器总线 \\
 \isacode{st[.2d/\allowbreak{}.3d] \$q,\allowbreak{} ...} & \isacode{st} & \isacode{[5:0] = 101010} & \isacode{q0..q3} (128-bit) & \isacode{ag\_\allowbreak{}all} (\isacode{×16B}) & \isacode{E2 读 q} / \isacode{E5 写} & 16B 对齐写出 128-bit 掩码寄存器 \\
 \bottomrule
 \end{longtable}
 \endgroup
+
+\textbf{TM 窗口的访问前提。} \isacode{lda.tm} 与 \isacode{st.tm} 经核心处理器总线访问 TM 窗口，该总线由本 Tile 的 \isacode{Core\_\allowbreak{}Processor\_\allowbreak{}Bus} 寄存器（\isacode{0x32038}，bit 0 为使能，复位值 0）控制。实测：该位为 0 时，核心停在 \isacode{lda.tm} 处，其后的指令不再执行；仅将目标 Tile 的该位置 1，同一程序即正常完成且读回正确。\isacode{st.tm} 在该位为 0 时的行为未测。
 
 \par\medskip
 

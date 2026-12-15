@@ -123,7 +123,7 @@ AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\all
 核心访存指令使用的 20-bit 字节地址按下表划分。每个窗口 64 KB，方向顺序 S/W/N/E 与锁号分组一致；本核自己的存储模块就是东侧（E）窗口。
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{69.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{59.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{29.2mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{60.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{71.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{25.6mm}@{}}
 \toprule
 {\sffamily 地址范围} & {\sffamily 内容} & {\sffamily 对应锁号} \\
 \midrule
@@ -132,7 +132,7 @@ AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\all
 \isacode{0x50000}～\isacode{0x5FFFF} & 西侧（W）相邻存储模块 & \isacode{16..31} \\
 \isacode{0x60000}～\isacode{0x6FFFF} & 北侧（N）相邻存储模块 & \isacode{32..47} \\
 \isacode{0x70000}～\isacode{0x7FFFF} & 本地（东侧，E）存储模块 & \isacode{48..63} \\
-\isacode{0x80000} 起 & Tile 存储映射寄存器窗口（TM），只能用 \isacode{lda.tm}/\isacode{st.tm} 访问 & — \\
+\isacode{0x80000} 起 & Tile 存储映射寄存器窗口（TM），只能用 \isacode{lda.tm}/\isacode{st.tm} 访问，且须先开启核心处理器总线（见下文第 4 点） & — \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -143,6 +143,7 @@ AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\all
   \item 上表取自工具链实际生成的机器码。mlir-aie \isacode{AIETargetModel} 给出 AIE2 的 S/W/N/E 基址 \isacode{0x40000/\allowbreak{}0x50000/\allowbreak{}0x60000/\allowbreak{}0x70000}，其链接脚本把本核 \isacode{.data} 与栈放在 \isacode{0x70000} 起；Peano \isacode{aiev2intrin.h} 的 \isacode{read\_\allowbreak{}tm}/\isacode{write\_\allowbreak{}tm} 默认 TM 基址为 \isacode{0x80000}。
   \item \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 61 页写 AGU 地址范围为 \isacode{0x00000}～\isacode{0x3FFFF}（256 KB），与工具链使用的窗口不一致。实测表明该区间是上表窗口的别名：\isacode{0x00000}、\isacode{0x10000}、\isacode{0x20000}、\isacode{0x30000} 起的各 64 KB 依次等同 S、W、N、本地窗口，即地址 \isacode{A} 按 \isacode{A \textasciicircum{} 0x40000} 访问。读写都落到对应方向的存储模块，不读零，核心不停顿；每次低窗口访问置位 \isacode{DM\_\allowbreak{}ADDRESS\_\allowbreak{}OUT\_\allowbreak{}OF\_\allowbreak{}RANGE} 事件及错误组事件，高窗口访问不置。指针后增不回绕（\isacode{0x3FFFC} 加 4 得 \isacode{0x40000}，\isacode{0x7FFFC} 加 4 得 \isacode{0x80000}，指针保留 20 位）。该结论只在内部 Tile 上用标量 32-bit 访问测得；向量与多字访问、阵列边缘缺邻居时的行为未测。软件仍应使用上表窗口。
   \item 阵列边缘的 Tile 访问不存在的方向窗口，结果未定义。
+  \item TM 窗口的访问前提。核心经处理器总线访问 TM 窗口，该总线由本 Tile 的 \isacode{Core\_\allowbreak{}Processor\_\allowbreak{}Bus} 寄存器（TM 偏移 \isacode{0x32038}，bit 0 为使能，复位值 0）控制。实测：该位为 0 时，核心停在 \isacode{lda.tm} 处，后续指令不再执行；仅将目标 Tile 的该位置 1 后，同一程序正常完成且结果正确。\isacode{st.tm} 使用同一条处理器总线；该位为 0 时 \isacode{st.tm} 的行为未测。
 \end{enumerate}
 
 每个 64 KB 模块内，程序员视角的 4 个 Bank 各占连续 16 KB（地址位 \isacode{[15:14]}）。同一拍内两个访存请求落在同一 Bank 时可能发生冲突并停顿（见上文第 2 点）。
