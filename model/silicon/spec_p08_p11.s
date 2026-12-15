@@ -159,6 +159,73 @@ spec_probe:
         padda [p1], #32
         gap 8
         vst.srs.d8.s32 cm0, s0, [p1, dj0]
+    .elseif PROBE_KIND == 13 || PROBE_KIND == 14
+        // P-09b: all sources and the accumulator are initialized on every run.
+        movxm r4, #CONF_VALUE
+        mov p2, p0
+        padda [p2], #128
+        mov p4, p0
+        padda [p4], #256
+        // x1 contains A and x0 contains B. q0 is the sparse mask for qx0.
+        vlda wl1, [p4, #0]
+        vlda wh1, [p4, #32]
+        vlda wl0, [p4, #128]
+        vlda wh0, [p4, #160]
+        // y2 is initialized for the sparse-wide source form.
+        vlda wl4, [p4, #0]
+        vlda wh4, [p4, #32]
+        vlda wl5, [p4, #64]
+        vlda wh5, [p4, #96]
+        vlda wl2, [p4, #192]
+        gap 8
+        vmov q0, wl2
+        .if PROBE_KIND == 14
+            vclr bml0
+            vclr bmh0
+        .else
+            vclr cm0
+        .endif
+        gap 8
+        .if P09B_FORM == 1
+            .if PROBE_KIND == 14
+                vmul.f bml0, x1, qx0, r4
+            .else
+                vmul cm0, x1, qx0, r4
+            .endif
+        .elseif P09B_FORM == 2
+            .if PROBE_KIND == 14
+                vmul.f bml0, y2, qx0, r4
+            .else
+                vmul cm0, y2, qx0, r4
+            .endif
+        .else
+            .if PROBE_KIND == 14
+                vmul.f bml0, x1, x0, r4
+            .else
+                vmul cm0, x1, x0, r4
+            .endif
+        .endif
+        gap 8
+        .if PROBE_KIND == 14
+            vmov x2, bml0
+            vmov x3, bmh0
+            gap 8
+            vst wl2, [p2, #0]
+            gap 8
+            vst wh2, [p2, #32]
+            gap 8
+            vst wl3, [p2, #64]
+            gap 8
+            vst wh3, [p2, #96]
+        .else
+            vst amll0, [p2, #0]
+            gap 8
+            vst amlh0, [p2, #32]
+            gap 8
+            vst amhl0, [p2, #64]
+            gap 8
+            vst amhh0, [p2, #96]
+        .endif
     .elseif PROBE_KIND == 8
         .if P08_VARIANT == 0
             // Scalar add control. The toolchain format has no unused SBZ field.
@@ -348,6 +415,21 @@ spec_observe:
     lda r4, [p0, #36]
     gap 8
     st r4, [p1, #36]
+    .if PROBE_KIND == 13 || PROBE_KIND == 14
+        // Copy the raw 1024-bit accumulator snapshot at shared word32..63.
+        vlda wl0, [p0, #128]
+        gap 8
+        vst wl0, [p1, #128]
+        vlda wl0, [p0, #160]
+        gap 8
+        vst wl0, [p1, #160]
+        vlda wl0, [p0, #192]
+        gap 8
+        vst wl0, [p1, #192]
+        vlda wl0, [p0, #224]
+        gap 8
+        vst wl0, [p1, #224]
+    .endif
     lda r4, [p0, #40]
     gap 8
     st r4, [p1, #40]

@@ -25,8 +25,8 @@ TARGET_ROW = 2
 OBSERVER_ROW = 3
 PACKET = re.compile(r"^\s*([0-9a-f]+): ((?:[0-9a-f]{2} )+)(.*?)\s*$")
 FIELDS = ("case", "phase", "run_id", "status", "core_status_pre", "events_pre", "core_status_post",
-          "events_post", "result_words", "test_words32_39", "test_words40_41", "end_marker",
-          "return_marker", "check")
+          "events_post", "result_words", "test_words32_39", "test_words32_63", "test_words40_41",
+          "end_marker", "return_marker", "check")
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,10 @@ class Case:
     p08c: bool = False
     column: int = TARGET_COLUMN
     row: int = TARGET_ROW
+    p09b_mode: tuple = ()
+    p09b_form: int = 0
+    p09b_conf_bit: int = -1
+    p09b_fp: bool = False
 
 
 CASES = (
@@ -95,6 +99,50 @@ CASES = (
 )
 
 
+def p09b_case(name, amode, bmode, variant, conf_bit=-1, fp=False, form=0):
+    conf = (1 << 8) | (1 << 9) | (amode << 1) | (bmode << 3) | (variant << 5)
+    if conf_bit >= 0:
+        conf |= 1 << conf_bit
+    return Case(name, 14 if fp else 13, conf=conf, p09b_mode=(amode, bmode, variant),
+                p09b_form=form, p09b_conf_bit=conf_bit, p09b_fp=fp)
+
+
+P09B_MODES = tuple(
+    p09b_case(f"p09b_mode_a{amode}_b{bmode}_v{variant}", amode, bmode, variant)
+    for amode in range(4)
+    for bmode in range(4)
+    for variant in range(8)
+)
+P09B_FLOAT_MODES = tuple(
+    p09b_case(f"p09b_float_a2_b{bmode}_v{variant}", 2, bmode, variant, fp=True)
+    for bmode in range(4)
+    for variant in range(8)
+)
+P09B_SPARSE = (
+    p09b_case("p09b_sparse_int_a0_b0_v1", 0, 0, 1, form=1),
+    p09b_case("p09b_sparse_int_a0_b1_v5", 0, 1, 5, form=1),
+    p09b_case("p09b_sparse_int_a1_b2_v2", 1, 2, 2, form=1),
+    p09b_case("p09b_sparse_int_a1_b3_v5", 1, 3, 5, form=1),
+    p09b_case("p09b_sparse_float_a2_b3_v2", 2, 3, 2, fp=True, form=2),
+)
+P09B_RESERVED = tuple(
+    p09b_case(f"p09b_conf_b{bit}", 0, 1, 0, conf_bit=bit)
+    for bit in (14, 15, 24, 25, 26, 27, 28, 29, 30, 31)
+)
+ALL_CASES = CASES + P09B_MODES + P09B_FLOAT_MODES + P09B_SPARSE + P09B_RESERVED
+
+
+def p09b_input_words():
+    patterns = (
+        bytes((37 * index + 11) & 0xff for index in range(128)),
+        bytes((53 * index + 7) & 0xff for index in range(64)),
+        bytes((71 * index + 19) & 0xff for index in range(16)),
+    )
+    return [int.from_bytes(pattern[offset:offset + 4], "little")
+            for pattern in patterns
+            for offset in range(0, len(pattern), 4)]
+
+
 def command(args, log, env, timeout=None):
     with log.open("wb") as output:
         return subprocess.run(args, cwd=log.parent, env=env, stdout=output,
@@ -120,6 +168,8 @@ def emit_design(directory, case):
                     [0xBFC04020, 0xC0304050, 0xC0604090, 0xC0883FA0,
                      0xC0B040D8, 0xC0D040B0, 0xC0F040E8, 0xC1044108], dtype=np.uint32
                 ).view(np.int32)
+            if case.kind in (13, 14):
+                shared_initial[64:116] = np.array(p09b_input_words(), dtype=np.uint32).view(np.int32)
             shared = buffer(target, tensor, name="shared", initial_value=shared_initial)
             lock(target, lock_id=15, init=0, sym_name="observer_gate")
             start = object_fifo("start", shim, target, 1, tensor)
@@ -246,7 +296,8 @@ def build_case(directory, case, peano, env):
     prefix = (f".set PROBE_KIND, {case.kind}\n"
               f".set P08_VARIANT, {case.p08_variant}\n"
               f".set P08B_VARIANT, {case.p08b_variant}\n"
-              f".set P08C_VARIANT, {case.p08b_variant if case.p08c else 0}\n")
+              f".set P08C_VARIANT, {case.p08b_variant if case.p08c else 0}\n"
+              f".set P09B_FORM, {case.p09b_form}\n")
     source = directory / "probe.s"
     source.write_text(prefix + template.replace("CONF_VALUE", str(case.conf))
                       .replace("INITIAL_FLAGS", str(case.initial_flags)))
@@ -330,6 +381,7 @@ def decode(case, words):
             "events_post": " ".join(f"{word:08x}" for word in words[17:21]) if marker == END else "",
             "result_words": " ".join(f"{word:08x}" for word in words[8:16]),
             "test_words32_39": " ".join(f"{word:08x}" for word in words[22:30]) if case.kind == 12 else "",
+            "test_words32_63": " ".join(f"{word:08x}" for word in words[32:64]) if case.kind in (13, 14) else "",
             "test_words40_41": " ".join(f"{word:08x}" for word in words[30:32]) if case.p08c else "",
             "end_marker": f"{marker:08x}",
             "return_marker": f"{return_marker:08x}" if case.p08c else "",
@@ -355,7 +407,7 @@ def main():
     parser.add_argument("--csv", type=Path)
     parser.add_argument("--phase", choices=("trial", "measurement"), default="measurement")
     args = parser.parse_args()
-    selected = [case for case in CASES if fnmatchcase(case.name, args.case)]
+    selected = [case for case in ALL_CASES if fnmatchcase(case.name, args.case)]
     if not selected or args.repeat < 1:
         parser.error("select cases and a positive repeat count")
     if args.run_built is None and not os.environ.get("PEANO_INSTALL_DIR"):
@@ -398,7 +450,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--emit-design"]:
         name = sys.argv[3]
-        case = next(case for case in CASES if case.name == name)
+        case = next(case for case in ALL_CASES if case.name == name)
         emit_design(Path(sys.argv[2]), case)
     elif sys.argv[1:2] == ["--dispatch-image"]:
         dispatch_image(Path(sys.argv[2]), Path(sys.argv[3]))
