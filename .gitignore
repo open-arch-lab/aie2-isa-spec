@@ -19,6 +19,8 @@ model/build/
 *.mlir
 *.bin
 *.mlir.prj/
+# 自测回放用的 MLIR 截取片段要入库
+!model/silicon/tests/*.mlir
 .iron_cache/
 
 # 系统文件

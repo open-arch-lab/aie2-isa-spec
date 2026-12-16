@@ -44,6 +44,14 @@ VECTOR_REGISTER_RE = re.compile(
     re.IGNORECASE)
 ALIAS_SELF_TEST_DISASSEMBLY = (
     Path(__file__).parent / "tests" / "p07_vlda_vpack_5.linked_excerpt.dis")
+P06_LOCK_SELF_TEST_DISASSEMBLY = (
+    Path(__file__).parent / "tests" /
+    "p06_unbound_observer_lock.linked_excerpt.dis")
+P06_LOCK_SELF_TEST_MLIR = (
+    Path(__file__).parent / "tests" /
+    "p06_unbound_observer_lock.physical_excerpt.mlir")
+P06_LOCK_ENCODING_FIXTURE = (
+    Path(__file__).parent / "tests" / "p06_lock_binding_encoding.json")
 MOV_IMMEDIATE_RE = re.compile(
     r"^\s*mov\s+(?P<register>[a-z][a-z0-9]*)\s*,\s*#(?P<immediate>-?(?:0x[0-9a-f]+|[0-9]+))\b",
     re.IGNORECASE | re.MULTILINE)
@@ -238,11 +246,12 @@ def _integer(value):
     return int(value, 0)
 
 
-def _pointer_state(disassembly, before_address, *, shared_base, initial_pointer_offsets=()):
+def _pointer_state(disassembly, before_address, *, shared_base, initial_pointer_offsets=(),
+                   function_label="control_target"):
     """Track straight-line pointer aliases from the target function entry."""
-    entry = disassembly.find("<control_target>:")
+    entry = disassembly.find(f"<{function_label}>:")
     if entry < 0:
-        raise ProbeCheckError("linked disassembly is missing control_target")
+        raise ProbeCheckError(f"linked disassembly is missing {function_label}")
     pointer_offsets = {"p0": 0, "p3": 0}
     pointer_offsets.update(initial_pointer_offsets)
     for packet in parse_packets(disassembly[entry:]):
@@ -369,9 +378,10 @@ def _vector_register_operands(instruction):
 
 def verify_register_aliases(disassembly, *, exemptions=(),
                             body_start="probe_body_begin", test_start="test_begin",
-                            test_end="test_end"):
+                            test_end="test_end", function_label="control_target"):
     """Reject test sources whose setup bits were last written by mixed instructions."""
-    body_label = disassembly.find(f"<{body_start}>:")
+    entry = disassembly.find(f"<{function_label}>:")
+    body_label = disassembly.find(f"<{body_start}>:", entry)
     setup_end = disassembly.find(f"<{test_start}>:")
     if body_label < 0 or setup_end < 0 or setup_end <= body_label:
         raise ProbeCheckError(
@@ -446,12 +456,14 @@ def _update_pointer(instruction, pointers, shared_base):
 
 def verify_memory_accesses(disassembly, *, shared_base, protected_words=(0, 3),
                            vector_exemptions=(), initial_pointer_offsets=(),
-                           start_label="probe_body_begin", end_label="probe_body_end"):
+                           start_label="probe_body_begin", end_label="probe_body_end",
+                           function_label="control_target"):
     """Check all target-body addresses using linked straight-line pointer setup."""
     _, region_packets = _region_packets(disassembly, start_label, end_label)
     pointers = _pointer_state(disassembly, region_packets[0].address,
                               shared_base=shared_base,
-                              initial_pointer_offsets=initial_pointer_offsets)
+                              initial_pointer_offsets=initial_pointer_offsets,
+                              function_label=function_label)
     exemptions = set(vector_exemptions)
     for packet_index, packet in enumerate(region_packets):
         packet_instructions = [item.strip() for item in packet.text.split(";") if item.strip()]
@@ -561,6 +573,154 @@ def verify_control_flow(disassembly, *, delay_packets=5):
                 raise ProbeCheckError(f"{register} setup is less than 112 bytes from le target")
 
 
+def verify_all_delay_slots(disassembly, *, delay_packets=5):
+    """Check every linked return and branch has complete, transfer-free slots."""
+    packets = parse_packets(disassembly)
+    for index, packet in enumerate(packets):
+        transfers = [instruction.strip() for instruction in packet.text.split(";")
+                     if CONTROL_RE.search(instruction)]
+        if not transfers:
+            continue
+        delay = packets[index + 1:index + delay_packets + 1]
+        if len(delay) != delay_packets:
+            raise ProbeCheckError(
+                f"control transfer at 0x{packet.address:x} lacks {delay_packets} delay packets")
+        if any(CONTROL_RE.search(item.text) for item in delay):
+            raise ProbeCheckError(
+                f"control transfer appears inside delay slots after 0x{packet.address:x}")
+
+
+LOCK_DECL_RE = re.compile(
+    r"%(?P<symbol>[\w.$-]+)\s*=\s*aie\.lock\(%tile_(?P<column>\d+)_(?P<row>\d+),\s*"
+    r"(?P<lock_id>\d+)\)\s*\{init\s*=\s*(?P<initial>\d+)\s*: i32,\s*"
+    r"sym_name\s*=\s*\"(?P<name>[^\"]+)\""
+)
+USE_LOCK_RE = re.compile(r"aie\.use_lock\(%(?P<symbol>[\w.$-]+),\s*(?P<action>\w+)")
+LOCK_INSTRUCTION_RE = re.compile(
+    r"\b(?P<operation>acq|rel)(?:\.cond)?\s+#(?:0x)?(?P<lock_id>[0-9a-f]+)\b",
+    re.IGNORECASE,
+)
+
+
+def verify_lock_bindings(physical_mlir, target_disassembly, observer_disassembly, *,
+                         target_coordinate=(0, 2), observer_coordinate=(0, 3),
+                         expected_locks=None):
+    """Check each lock opcode using the issuer-to-lock-tile direction encoding."""
+    expected_locks = expected_locks or {"observer_gate": 15, "stall_lock": 14}
+    declarations = {}
+    for match in LOCK_DECL_RE.finditer(physical_mlir):
+        name = match.group("name")
+        declarations[name] = {
+            "symbol": match.group("symbol"),
+            "coordinate": (int(match.group("column")), int(match.group("row"))),
+            "id": int(match.group("lock_id")),
+            "initial": int(match.group("initial")),
+        }
+
+    def encoding(lock_coordinate, lock_id, issuer_coordinate):
+        column_delta = lock_coordinate[0] - issuer_coordinate[0]
+        row_delta = lock_coordinate[1] - issuer_coordinate[1]
+        bases = {(0, 0): 48, (0, -1): 0, (-1, 0): 16, (0, 1): 32}
+        direction = (column_delta, row_delta)
+        if direction not in bases:
+            raise ProbeCheckError(
+                f"lock tile {lock_coordinate} is not local or adjacent to issuer "
+                f"{issuer_coordinate}")
+        return bases[direction] + lock_id
+
+    target_resources = {}
+    for name, logical_id in expected_locks.items():
+        declaration = declarations.get(name)
+        if declaration is None:
+            raise ProbeCheckError(f"target tile lock declaration {name} is missing")
+        if declaration["coordinate"] != target_coordinate or declaration["id"] != logical_id:
+            raise ProbeCheckError(
+                f"target lock {name} declaration is {declaration['coordinate']} id "
+                f"{declaration['id']}, expected {target_coordinate} id {logical_id}")
+        if declaration["initial"] != 0:
+            raise ProbeCheckError(
+                f"target lock {name} initial value is {declaration['initial']}, expected zero")
+        target_resources[name] = declaration
+
+    uses = {(match.group("symbol"), match.group("action"))
+            for match in USE_LOCK_RE.finditer(physical_mlir)}
+    for name, declaration in target_resources.items():
+        if (declaration["symbol"], "Release") not in uses:
+            raise ProbeCheckError(
+                f"observer must bind target lock {name} through MLIR use_lock Release")
+
+    observer_core = physical_mlir.split(f"aie.core(%tile_{observer_coordinate[0]}_"
+                                         f"{observer_coordinate[1]})", 1)
+    if len(observer_core) != 2:
+        raise ProbeCheckError("physical MLIR is missing the observer core")
+    observer_core = observer_core[1].split("aie.end loc(", 1)[0]
+    order = [observer_core.find(
+        f"aie.use_lock(%{target_resources['observer_gate']['symbol']}, Release"),
+        observer_core.find("func.call @p06_observer_delay"),
+        observer_core.find("func.call @p06_observer_mutate")]
+    if "stall_lock" in target_resources:
+        order.append(observer_core.find(
+            f"aie.use_lock(%{target_resources['stall_lock']['symbol']}, Release"))
+    order.append(observer_core.find("func.call @p06_observe("))
+    if any(position < 0 for position in order) or order != sorted(order):
+        raise ProbeCheckError(
+            "observer must release the target gate, delay, mutate source, release the "
+            "target stall lock when used, then take its bounded snapshot")
+
+    def linked_ops(disassembly, start_label, end_label):
+        start = disassembly.find(f"<{start_label}>:")
+        end = disassembly.find(f"<{end_label}>:")
+        if start < 0 or end < 0 or end <= start:
+            raise ProbeCheckError(
+                f"linked disassembly is missing lock-check bounds {start_label}/{end_label}")
+        return [int(match.group("lock_id"), 16)
+                for match in LOCK_INSTRUCTION_RE.finditer(disassembly[start:end])]
+
+    target_expected = {
+        encoding(item["coordinate"], item["id"], target_coordinate)
+        for item in target_resources.values()
+    }
+    target_actual = linked_ops(target_disassembly, "p06_probe", "probe_body_end")
+    if set(target_actual) != target_expected:
+        actual = sorted(set(target_actual))
+        expected = sorted(target_expected)
+        raise ProbeCheckError(
+            f"target lock opcode IDs {actual}, expected {expected} for issuer "
+            f"{target_coordinate}; own-tile locks use 48+id")
+
+    target_neighbor_expected = {
+        encoding(item["coordinate"], item["id"], observer_coordinate)
+        for item in target_resources.values()
+    }
+    observer_local_expected = {
+        encoding(item["coordinate"], item["id"], observer_coordinate)
+        for item in declarations.values()
+        if item["coordinate"] == observer_coordinate
+    }
+    observer_expected = target_neighbor_expected | observer_local_expected
+    observer_main_start = observer_disassembly.find("<main>:")
+    observer_target_start = observer_disassembly.find("<p06_probe>:")
+    observer_helper_start = observer_disassembly.find("<p06_observer_delay>:")
+    if min(observer_main_start, observer_target_start, observer_helper_start) < 0:
+        raise ProbeCheckError(
+            "observer linked disassembly is missing main, target, or observer bounds")
+    observer_relevant = (observer_disassembly[observer_main_start:observer_target_start] +
+                         observer_disassembly[observer_helper_start:])
+    observer_actual = [int(match.group("lock_id"), 16)
+                       for match in LOCK_INSTRUCTION_RE.finditer(observer_relevant)]
+    if not set(observer_actual).issubset(observer_expected):
+        actual = sorted(set(observer_actual))
+        raise ProbeCheckError(
+            f"observer lock opcode IDs {actual} include IDs not valid for issuer "
+            f"{observer_coordinate}; target-neighbor expected "
+            f"{sorted(target_neighbor_expected)}, local FIFO expected "
+            f"{sorted(observer_local_expected)}")
+    if not target_neighbor_expected.issubset(set(observer_actual)):
+        raise ProbeCheckError(
+            f"observer must release every target lock using IDs "
+            f"{sorted(target_neighbor_expected)} from issuer {observer_coordinate}")
+
+
 def verify_sentinel_words(words, *, initial_image, allowed_words):
     allowed = set(allowed_words)
     bad = [(index, value) for index, value in enumerate(words)
@@ -626,6 +786,8 @@ def self_test(real_disassembly_path=None, *, shared_base=None):
     expect_error("incomplete delay slots", lambda: verify_control_flow(
         "00000000 <test_begin>:\n00000000: 00 00 00 00 j #0x20\n"
         "00000004: 00 00 00 00 nop\n00000008 <test_end>:\n"))
+    expect_error("linked return with incomplete delay slots", lambda: verify_all_delay_slots(
+        "00000000: 00 00 00 00 ret lr\n00000004: 00 00 00 00 nop\n"))
     expect_error("unaligned le setup", lambda: verify_control_flow(
         "00000000 <control_target>:\n"
         "00000000: 00 00 00 00 movxm ls, #0x10\n"
@@ -691,6 +853,47 @@ def self_test(real_disassembly_path=None, *, shared_base=None):
         "00000008 <test_begin>:\n"
         "00000008: 00 00 00 00 vpack.d8.d16 wl1, x0\n"
         "0000000c <test_end>:\n00000010 <probe_body_end>:\n"))
+
+    def replay_unbound_observer_lock():
+        try:
+            verify_lock_bindings(
+                P06_LOCK_SELF_TEST_MLIR.read_text(), "",
+                P06_LOCK_SELF_TEST_DISASSEMBLY.read_text(),
+                expected_locks={"observer_gate": 15, "tested_lock": 14})
+        except ProbeCheckError as exc:
+            if "use_lock Release" not in str(exc):
+                raise AssertionError(
+                    f"historical lock replay produced an unexpected error: {exc}") from exc
+            raise
+        raise AssertionError("historical unbound observer lock was not rejected")
+
+    expect_error("unbound observer lock use is rejected normatively", replay_unbound_observer_lock)
+
+    lock_fixture = json.loads(P06_LOCK_ENCODING_FIXTURE.read_text())
+
+    def replay_bad_target_lock_encoding():
+        try:
+            verify_lock_bindings(
+                lock_fixture["physical_mlir"],
+                lock_fixture["bad_target_disassembly"],
+                lock_fixture["observer_disassembly"],
+                expected_locks={"observer_gate": 15, "stall_lock": 14})
+        except ProbeCheckError as exc:
+            diagnostic = str(exc)
+            if "expected [62, 63]" not in diagnostic:
+                raise AssertionError(
+                    f"old target-lock replay omitted expected #0x3e/#0x3f: {exc}") from exc
+            raise
+        raise AssertionError("historical target lock IDs #0xf/#0xe were not rejected")
+
+    expect_error("historical target lock IDs use south-neighbor encoding",
+                 replay_bad_target_lock_encoding)
+    verify_lock_bindings(
+        lock_fixture["physical_mlir"],
+        lock_fixture["good_target_disassembly"],
+        lock_fixture["observer_disassembly"],
+        expected_locks={"observer_gate": 15, "stall_lock": 14})
+    checks += 1
 
     if real_disassembly_path is None:
         real_disassembly_path = SELF_TEST_DISASSEMBLY
