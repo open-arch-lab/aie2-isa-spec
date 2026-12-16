@@ -1,0 +1,26 @@
+00000388 <p06_mutate_body_begin>:
+     388: 01 00        	nop
+
+0000038a <p06_mutate_test_begin>:
+     38a: 59 90 42 00  	lda	r8, [p0, #64]
+     38e: 01 00        	nop
+     390: 01 00        	nop
+     392: 01 00        	nop
+     394: 01 00        	nop
+     396: 01 00        	nop
+     398: 01 00        	nop
+     39a: 01 00        	nop
+     39c: 01 00        	nop
+     39e: 55 88 9d 54 00 00    	movxm	r9, #0x5ec4
+     3a4: 19 12 1e 08  	mov	ms, r9
+     3a8: 19 90 22 08  	st	r8, [p0, #32]
+     3ac: 01 00        	nop
+     3ae: 01 00        	nop
+     3b0: 01 00        	nop
+     3b2: 01 00        	nop
+     3b4: 01 00        	nop
+     3b6: 01 00        	nop
+     3b8: 01 00        	nop
+     3ba: 01 00        	nop
+
+000003bc <p06_mutate_body_end>:

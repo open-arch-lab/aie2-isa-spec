@@ -19,7 +19,7 @@ probe_body_begin:
     padda [p7], #160
     mov r4, #-1
     .if P06_VECTOR
-    // Load a lane-distinct register sentinel before the lock stall.
+    // Load a lane-distinct register sentinel before the stall.
     vlda wl0, [p5, #96]
     gap 12
     .else
@@ -33,6 +33,15 @@ probe_body_begin:
     st r13, [p7, #16]
     // Commit the gate breadcrumb before a potentially stalled timer access.
     gap 8
+    .if P06_STREAM
+    // An empty nonblocking read consumes nothing. Only its E8 status is valid.
+    mov.nb r9, SS
+    gap 8
+    mov r5, srSS0
+    gap 8
+    st r5, [p7, #28]
+    gap 8
+    .endif
     movxm p2, #-0x4bf08
     lda.tm r10, [p2]
     gap 7
@@ -44,7 +53,11 @@ test_begin:
     lda r6, [p5, #32]
     .endif
     .if P06_STALL
+    .if P06_STREAM
+    mov r7, SS
+    .else
     acq #P06_STALL_LOCK, r4
+    .endif
     .else
     nop
     .endif
@@ -62,6 +75,14 @@ test_end:
     st r10, [p7, #4]
     st r11, [p7, #8]
     st r12, [p7, #12]
+    .if P06_STREAM
+    .if !P06_STALL
+    // Drain the same payload outside the timed control window.
+    mov r7, SS
+    gap 8
+    .endif
+    st r7, [p7, #32]
+    .endif
     movxm r8, #0x5a172e0f
     st r8, [p7, #0]
 probe_body_end:
@@ -114,6 +135,10 @@ p06_observer_mutate:
     st r8, [p0, #32]
     .endif
     gap 8
+    .if P06_STREAM
+    movxm r9, #P06_PAYLOAD
+    mov ms, r9
+    .endif
     p06_mutate_body_end:
     ret lr
     gap 5

@@ -627,6 +627,85 @@ def verify_observer_start(physical_mlir):
         raise ProbeCheckError("both processor buses must be enabled before the start DMA")
 
 
+def verify_p06_stream_route(physical_mlir):
+    """Trace the three independent circuits at the two compute tiles."""
+    def routes(row):
+        body = physical_mlir.partition(f"aie.switchbox(%tile_0_{row}) {{")[2].partition("}")[0]
+        edges = re.findall(r"aie\.connect<(\w+) : (\d+), (\w+) : (\d+)>", body)
+        sources = {(a, i): (b, j) for a, i, b, j in edges}
+        if len(edges) != 3 or len(sources) != 3 or len(set(sources.values())) != 3:
+            raise ProbeCheckError(f"missing or conflicting circuits on tile (0,{row})")
+        return sources
+
+    observer, target = routes(3), routes(2)
+    for port, dest in (("Core", "Core"), ("DMA", "South")):
+        direction, channel = observer.get((port, "0"), (None, None))
+        endpoint = target.get(("North", channel))
+        if (direction != "South" or not endpoint or endpoint[0] != dest
+                or (port == "Core" and endpoint[1] != "0")):
+            raise ProbeCheckError(f"broken observer {port} circuit to target {dest}")
+    if not any(a == "South" and b == "North" and observer.get(("South", j)) == ("DMA", "0")
+               for (a, _), (b, j) in target.items()):
+        raise ProbeCheckError("missing independent start circuit to observer DMA")
+
+
+def _stream_packets(disassembly):
+    return [" ".join(packet.text.lower().split()) for packet in parse_packets(disassembly)]
+
+
+def _single_packet(packets, text):
+    if packets.count(text) != 1:
+        raise ProbeCheckError(f"expected exactly one packet '{text}'")
+    return packets.index(text)
+
+
+def _verify_p06_sender(observer, vector, payload):
+    # Both ELFs contain the complete assembly object. Exclude the unused target.
+    body = observer.partition("<p06_mutate_body_begin>:")[2].partition("<p06_mutate_body_end>:")[0]
+    packets = _stream_packets(body)
+    store = _single_packet(packets, "vst wl1, [p5, #0x20]" if vector else
+                           "st r8, [p0, #32]")
+    send = _single_packet(packets, "mov ms, r9")
+    if send <= store:
+        raise ProbeCheckError("observer must send after the source rewrite")
+    if packets[store + 1:send] != ["nop"] * 8 + [f"movxm r9, #{payload:#x}"]:
+        raise ProbeCheckError("expected eight drain packets and the case tag before MS")
+
+
+def verify_p06_stream(physical_mlir, target, observer, *, vector, control, payload):
+    verify_p06_stream_route(physical_mlir)
+    _verify_p06_sender(observer, vector, payload)
+    # Count operations on the executed side of each ELF, including the wrappers.
+    for dis, symbol, expected in (
+        (target, "p06_probe", ["mov.nb r9, ss", "mov r7, ss"]),
+        (observer, "p06_observer_mutate", ["mov ms, r9"]),
+    ):
+        main, _, functions = dis.partition("<p06_probe>:")
+        if len(re.findall(rf"R_AIE_\d+\s+{symbol}\b", main)) != 1:
+            raise ProbeCheckError(f"expected one call to {symbol}")
+        probe, _, helpers = functions.partition("<p06_observer_delay>:")
+        executed = main + (probe if symbol == "p06_probe" else helpers)
+        ops = [op for op in _stream_packets(executed) if re.search(r"\b(ss|ms)\b", op)]
+        if ops != expected:
+            raise ProbeCheckError(f"unexpected stream operations for {symbol}: {ops}")
+
+    packets = _stream_packets(target.partition("<p06_probe>:")[2].partition("<probe_body_end>:")[0])
+    gate = _single_packet(packets, "acq #0x3f, r4")
+    empty = _single_packet(packets, "mov.nb r9, ss")
+    status = _single_packet(packets, "mov r5, srss0")
+    save = _single_packet(packets, "st r5, [p7, #28]")
+    start = _single_packet(packets, "lda.tm r10, [p2]")
+    stop = _single_packet(packets, "st r12, [p7, #12]")
+    read = _single_packet(packets, "mov r7, ss")
+    tag = _single_packet(packets, "st r7, [p7, #32]")
+    done = _single_packet(packets, "st r8, [p7, #0]")
+    if not (gate + 5 <= empty and empty + 8 <= status and status + 8 <= save < start):
+        raise ProbeCheckError("unsafe gate, nonblocking SS or srSS0 spacing")
+    if not (start < stop < tag < done and read + 7 <= tag and
+            (stop < read if control else start < read < stop)):
+        raise ProbeCheckError("SS read or payload store outside its intended window")
+
+
 def verify_lock_bindings(physical_mlir, target_disassembly, observer_disassembly, *,
                          target_coordinate=(0, 2), observer_coordinate=(0, 3),
                          expected_locks=None):
@@ -924,6 +1003,16 @@ def self_test(real_disassembly_path=None, *, shared_base=None):
     early_start = Path(__file__).parent / "tests" / "p06_early_start.physical_excerpt.mlir"
     expect_error("observer releases gate before acquiring start",
                  lambda: verify_observer_start(early_start.read_text()))
+
+    early_ms = Path(__file__).parent / "tests" / "p06_early_ms.linked_excerpt.dis"
+    try:
+        _verify_p06_sender(early_ms.read_text(), False, 0x5EC4)
+    except ProbeCheckError as exc:
+        if "send after the source rewrite" not in str(exc):
+            raise AssertionError(f"unexpected early MS diagnostic: {exc}") from exc
+        checks += 1
+    else:
+        raise AssertionError("linked MS before the source rewrite was accepted")
 
     if real_disassembly_path is None:
         real_disassembly_path = SELF_TEST_DISASSEMBLY

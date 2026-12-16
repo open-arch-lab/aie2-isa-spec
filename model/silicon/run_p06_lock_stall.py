@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure in-flight load behavior across a lock stall on AIE2 NPU1."""
+"""Measure in-flight load behavior across a lock or empty-stream stall on AIE2 NPU1."""
 import argparse
 import csv
 from fnmatch import fnmatchcase
@@ -24,6 +24,7 @@ from probe_checks import (
     verify_memory_accesses,
     verify_mov_immediate_ranges,
     verify_observer_start,
+    verify_p06_stream,
     verify_register_aliases,
     verify_sentinel_words,
 )
@@ -35,10 +36,13 @@ HERE = Path(__file__).resolve().parent
 BUILD = Path("/tmp/aie2_p06_lock_stall_build")
 CASES = {
     f"p06_{stall}_{load}_{distance}": (vector, stall, distance)
-    for stall in ("control", "lock")
+    for stall in ("control", "lock", "ss_control", "ss")
     for load, vector in (("lda", 0), ("vlda", 1))
     for distance in (6, 7)
 }
+SS_TAGS = {case: 0x5EC0 + index for index, case in enumerate(
+    case for case in CASES if case.startswith("p06_ss_"))}
+SS_STATUS_WORD, SS_PAYLOAD_WORD = 47, 48
 OLD, NEW, DEST_OLD = 0x11223344, 0x55667788, 0xA5A55A5A
 OLD_LANES = tuple(0x10203040 + index * 0x01010101 for index in range(8))
 NEW_LANES = tuple(0x55667788 + index * 0x01010101 for index in range(8))
@@ -51,8 +55,8 @@ MARKER_WORD = 40
 BREADCRUMB_WORDS = slice(44, 47)
 BREADCRUMBS = (0x5A170001, 0x5A170002, 0x5A170003)
 COMPLETION = 0x5A172E0F
-FIELDS = ("case", "run_id", "status", "expected", "observed", "source", "completion",
-          "breadcrumbs", "check", "expected_ok")
+FIELDS = ("case", "stall_type", "run_id", "status", "expected", "observed", "source",
+          "ss_status", "ss_payload", "completion", "breadcrumbs", "check", "expected_ok")
 
 
 def shared_image(vector):
@@ -67,7 +71,7 @@ def shared_image(vector):
 def emit_design(directory, case, *, diag_early_start=False):
     from aie.dialects.aie import (
         AIEDevice, LockAction, ObjectFifoPort, buffer, core, device,
-        external_func, lock, object_fifo, tile, use_lock,
+        external_func, flow, lock, object_fifo, tile, use_lock, WireBundle,
     )
     from aie.dialects.aiex import (
         dma_wait, npu_dma_memcpy_nd, npu_maskwrite32, runtime_sequence,
@@ -89,6 +93,8 @@ def emit_design(directory, case, *, diag_early_start=False):
             output = object_fifo("p06_output", observer, shim, 1, tensor)
             if not diag_early_start:
                 start = object_fifo("start", shim, observer, 1, tensor)
+            if case in SS_TAGS:
+                flow(observer, WireBundle.Core, 0, tested, WireBundle.Core, 0)
             obj = str(directory / "probe.o")
             probe = external_func("p06_probe", inputs=[tensor], link_with=obj)
             delay = external_func("p06_observer_delay", inputs=[], link_with=obj)
@@ -186,15 +192,17 @@ def verify_image(directory, case, *, diag_early_start=False):
     lock_ids = lock_ids_from_physical_mlir(physical, case)
     if stall == "lock":
         wait = rf"acq\s+#(?:0x)?{lock_ids['stall_lock']:x},\s*r4"
+    elif stall == "ss":
+        wait = r"mov\s+r7,\s*ss"
     else:
         wait = "nop"
     consumer = r"vst\s+wl0,\s*\[p6, #0x?0?\]" if vector else r"st\s+r6,\s*\[p6, #0x?0?\]"
     expected = [load, wait]
     expected += ["nop"] * (distance - 2) + [consumer]
     if len(packets) != len(expected) or any(
-        not re.fullmatch(pattern, packet) for pattern, packet in zip(expected, packets)
+        not re.fullmatch(pattern, packet, re.I) for pattern, packet in zip(expected, packets)
     ):
-        raise RuntimeError(f"unexpected lock-stall instruction packets: {packets}")
+        raise RuntimeError(f"unexpected stall-probe instruction packets: {packets}")
 
     bases = physical_buffer_bases(physical)
     if "shared" not in bases:
@@ -226,12 +234,16 @@ def verify_image(directory, case, *, diag_early_start=False):
                                 initial_pointer_offsets=(("p1", output_base - observer_base),),
                                 function_label="p06_observe")
         verify_all_delay_slots(observer)
-        expected_locks = ({"observer_gate": 15} if stall == "control" else
-                          {"observer_gate": 15, "stall_lock": 14})
+        expected_locks = {"observer_gate": 15}
+        if stall == "lock":
+            expected_locks["stall_lock"] = 14
         verify_lock_bindings(physical, disassembly, observer,
                              expected_locks=expected_locks)
         if not diag_early_start:
             verify_observer_start(physical)
+        if case in SS_TAGS:
+            verify_p06_stream(physical, disassembly, observer, vector=vector,
+                              control=stall == "ss_control", payload=SS_TAGS[case])
     except ProbeCheckError as exc:
         raise RuntimeError(f"probe static check failed: {exc}") from exc
     for label, length in (("p06_delay", 128), ("p06_read_delay", 256)):
@@ -285,12 +297,14 @@ def build_case(case, directory, peano, env, *, diag_early_start=False):
     directory.mkdir()
     vector, stall, distance = CASES[case]
     source = directory / "probe.s"
-    stall_value = {"control": 0, "lock": 1}[stall]
+    stall_value = int(stall in ("lock", "ss"))
     state_init = "\n".join(f"    {instruction}" for _, instruction in STATE_INITIALIZERS)
     template = (f".set P06_VECTOR, {vector}\n.set P06_STALL, {stall_value}\n"
+                        f".set P06_STREAM, {int(case in SS_TAGS)}\n"
                         f".set P06_DISTANCE, {distance}\n" +
                         (HERE / "p06_lock_stall.s").read_text().replace(
-                            "P06_STATE_INIT", state_init))
+                            "P06_STATE_INIT", state_init).replace(
+                            "P06_PAYLOAD", str(SS_TAGS.get(case, 0))))
 
     def assemble(gate_lock, stall_lock):
         generated = (template.replace("P06_GATE_LOCK", str(gate_lock))
@@ -403,6 +417,8 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
     count = 8 if vector else 1
     allowed = {*range(8, 8 + count), *range(32, 32 + count),
                *range(MARKER_WORD, BREADCRUMB_WORDS.stop)}
+    if case in SS_TAGS:
+        allowed.update((SS_STATUS_WORD, SS_PAYLOAD_WORD))
     try:
         if not diag_early_start:
             require_completion_marker(words, COMPLETION, word=MARKER_WORD)
@@ -413,10 +429,20 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
             f"{exc}; stop the batch and run acq_control health check before another dispatch") from exc
     observed = words[32:32 + count]
     source = words[8:8 + count]
+    ss_status = words[SS_STATUS_WORD] if case in SS_TAGS else None
+    ss_payload = words[SS_PAYLOAD_WORD] if case in SS_TAGS else None
+    if case in SS_TAGS and ss_status != 0:
+        raise RuntimeError(
+            f"nonblocking empty-SS check found residual data (srSS0={ss_status}); "
+            "stop the batch and run acq_control health check before another dispatch")
+    if case in SS_TAGS and ss_payload != SS_TAGS[case]:
+        raise RuntimeError(
+            f"SS payload marker mismatch: got 0x{ss_payload:08x}, "
+            f"expected 0x{SS_TAGS[case]:08x}; stop the batch")
     old_sram = OLD_LANES if vector else (OLD,)
     destination_sentinel = DEST_LANES if vector else (DEST_OLD,)
     expected = destination_sentinel if distance == 6 else old_sram
-    is_control = stall == "control" and not diag_early_start
+    is_control = stall in ("control", "ss_control") and not diag_early_start
     expected_ok = observed == expected
     vector_fallback = is_control and vector and distance == 6 and observed == old_sram
     checks = []
@@ -432,10 +458,12 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
         status = "OBSERVED"
     else:
         status = "PASS" if expected_ok else "FAIL"
-    row = (case, run_id, status,
+    row = (case, "ss" if case in SS_TAGS else "lock", run_id, status,
            " ".join(f"0x{value:08x}" for value in expected) if is_control else "",
            " ".join(f"0x{value:08x}" for value in observed),
            " ".join(f"0x{value:08x}" for value in source),
+           "" if ss_status is None else f"0x{ss_status:08x}",
+           "" if ss_payload is None else f"0x{ss_payload:08x}",
            f"0x{complete:08x};cycles={cycles};start={start};end={end}",
            " ".join(f"0x{value:08x}" for value in breadcrumbs),
            "; ".join(checks), ("yes" if expected_ok else "no") if is_control else "")
@@ -497,13 +525,14 @@ def main():
                     row = run_case(case, work / case, run_id, env, args.ready_file, writer,
                                    diag_early_start=args.diag_early_start)
                     file.flush()
-                    print(f"{case} #{run_id}: {row[2]} {row[4]}", flush=True)
-                    if row[2] == "FAIL":
+                    print(f"{case} #{run_id}: {row[3]} {row[5]}", flush=True)
+                    if row[3] == "FAIL":
                         print("stopping the batch after a readback mismatch", file=sys.stderr)
                         return 1
                 except (OSError, RuntimeError, ValueError, IndexError,
                         subprocess.TimeoutExpired) as exc:
-                    writer.writerow((case, run_id, "ERROR", "", "", "", "", "", str(exc), ""))
+                    writer.writerow((case, "ss" if case in SS_TAGS else "lock", run_id,
+                                     "ERROR", "", "", "", "", "", "", "", str(exc), ""))
                     file.flush()
                     print(f"{case} #{run_id}: ERROR {exc}", file=sys.stderr)
                     return 1
