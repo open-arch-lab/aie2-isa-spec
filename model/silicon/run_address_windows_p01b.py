@@ -73,13 +73,13 @@ def make_cases():
     for name, kind, width in load_families:
         for block in range(4):
             address = (block << 16) | DATA_OFFSET
-            result.append(Case(f"p01b_load_{name}_b{block}", "B1", name, kind, width, address))
+            result.append(Case(f"p01b_load_{name}_b{block}", "interior", name, kind, width, address))
     for name, kind, width in store_families:
         for block in range(4):
             address = (block << 16) | DATA_OFFSET
-            result.append(Case(f"p01b_store_{name}_b{block}", "B1", name, kind, width, address))
+            result.append(Case(f"p01b_store_{name}_b{block}", "interior", name, kind, width, address))
     for name, kind in (("a_v256", 13), ("b_v256", 22)):
-        result.append(Case(f"p01b_tail_{name}", "B1", name, kind, 256,
+        result.append(Case(f"p01b_tail_{name}", "interior", name, kind, 256,
                            0x30000 | BOUNDARY_OFFSET))
 
     edge_specs = (
@@ -88,14 +88,14 @@ def make_cases():
         ("west", (0, 3), (1, 3), 31, 0x50000, 0x10000, "outside"),
     )
     for edge, target, observer, lock_id, high, low, _ in edge_specs:
-        result.append(Case(f"p01b_edge_{edge}_high_s32", "B2", "edge_high_s32", 18, 32,
+        result.append(Case(f"p01b_edge_{edge}_high_s32", "edge", "edge_high_s32", 18, 32,
                            high | DATA_OFFSET, target, observer, lock_id, edge))
-        result.append(Case(f"p01b_edge_{edge}_low_s32", "B2", "edge_low_s32", 18, 32,
+        result.append(Case(f"p01b_edge_{edge}_low_s32", "edge", "edge_low_s32", 18, 32,
                            low | DATA_OFFSET, target, observer, lock_id, edge))
-        result.append(Case(f"p01b_edge_{edge}_high_v256", "B2", "edge_high_v256", 19, 256,
+        result.append(Case(f"p01b_edge_{edge}_high_v256", "edge", "edge_high_v256", 19, 256,
                            high | DATA_OFFSET, target, observer, lock_id, edge))
         if edge == "north":
-            result.append(Case("p01b_edge_north_high_s32_write", "B2", "edge_high_s32_write",
+            result.append(Case("p01b_edge_north_high_s32_write", "edge", "edge_high_s32_write",
                                20, 32, high | DATA_OFFSET, target, observer, lock_id, edge))
     return tuple(result)
 
@@ -187,7 +187,7 @@ def emit_design(directory, case):
             def sequence(host_input, host_output):
                 for column, row in (case.target, case.observer):
                     npu_maskwrite32(column=column, row=row, address=0x32038, value=1, mask=1)
-                if case.phase == "B1":
+                if case.phase == "interior":
                     for direction, (column, row) in enumerate(PHYSICAL):
                         for word_index in range(16):
                             npu_write32(column=column, row=row, address=DATA_OFFSET + word_index * 4,
