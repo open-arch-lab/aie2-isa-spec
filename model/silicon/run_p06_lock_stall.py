@@ -52,7 +52,7 @@ BREADCRUMB_WORDS = slice(44, 47)
 BREADCRUMBS = (0x5A170001, 0x5A170002, 0x5A170003)
 COMPLETION = 0x5A172E0F
 FIELDS = ("case", "run_id", "status", "expected", "observed", "source", "completion",
-          "breadcrumbs", "check")
+          "breadcrumbs", "check", "expected_ok")
 
 
 def shared_image(vector):
@@ -387,7 +387,7 @@ def dispatch_image(directory, output):
 
 def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_start=False):
     check_device(ready_file)
-    vector, stall, _ = CASES[case]
+    vector, stall, distance = CASES[case]
     output = directory / f"output_{run_id}.bin"
     log = directory / f"run_{run_id}.log"
     if command([sys.executable, __file__, "--dispatch-image", directory, output],
@@ -413,24 +413,32 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
             f"{exc}; stop the batch and run acq_control health check before another dispatch") from exc
     observed = words[32:32 + count]
     source = words[8:8 + count]
-    expected = OLD_LANES if vector else (OLD,)
+    old_sram = OLD_LANES if vector else (OLD,)
+    destination_sentinel = DEST_LANES if vector else (DEST_OLD,)
+    expected = destination_sentinel if distance == 6 else old_sram
     is_control = stall == "control" and not diag_early_start
+    expected_ok = observed == expected
+    vector_fallback = is_control and vector and distance == 6 and observed == old_sram
     checks = []
-    if is_control and observed != expected:
-        checks.append("control consumer value does not match the old SRAM value")
+    if vector_fallback:
+        checks.append("vector consumer sees old SRAM without a stall; d=6 cannot distinguish")
+    elif is_control and not expected_ok:
+        checks.append("control consumer value does not match the expected d=6/d=7 value")
     if source != (NEW_LANES if vector else (NEW,)):
         checks.append("snapshot does not show the new source value")
     if not diag_early_start and breadcrumbs != BREADCRUMBS:
         checks.append("missing or unexpected progress breadcrumbs")
-    status = ("FAIL" if is_control and observed != expected else
-              "OBSERVED" if diag_early_start or stall == "lock" else "PASS")
+    if not is_control or vector_fallback:
+        status = "OBSERVED"
+    else:
+        status = "PASS" if expected_ok else "FAIL"
     row = (case, run_id, status,
            " ".join(f"0x{value:08x}" for value in expected) if is_control else "",
            " ".join(f"0x{value:08x}" for value in observed),
            " ".join(f"0x{value:08x}" for value in source),
            f"0x{complete:08x};cycles={cycles};start={start};end={end}",
            " ".join(f"0x{value:08x}" for value in breadcrumbs),
-           "; ".join(checks))
+           "; ".join(checks), ("yes" if expected_ok else "no") if is_control else "")
     writer.writerow(row)
     return row
 
@@ -495,7 +503,7 @@ def main():
                         return 1
                 except (OSError, RuntimeError, ValueError, IndexError,
                         subprocess.TimeoutExpired) as exc:
-                    writer.writerow((case, run_id, "ERROR", "", "", str(exc)))
+                    writer.writerow((case, run_id, "ERROR", "", "", "", "", "", str(exc), ""))
                     file.flush()
                     print(f"{case} #{run_id}: ERROR {exc}", file=sys.stderr)
                     return 1
