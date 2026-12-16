@@ -78,7 +78,29 @@ probe_body_begin:
     gap 7
     st r14, [p7, #20]
 test_begin:
-    .if P06_STAGE
+    .if P06_STRADDLE
+    .if P06_STAGE_CONTROL
+    nop
+    .elseif P06_STAGE_LOCK
+    acq #P06_STALL_LOCK, r4
+    .else
+    mov r7, SS
+    .endif
+    .if P06_J > 1
+    gap P06_J-1
+    .endif
+    .if P06_VECTOR
+    vlda wl0, [p5, #32]
+    .else
+    lda r6, [p5, #32]
+    .endif
+    gap P06_DISTANCE-1
+    .if P06_VECTOR
+    vst wl0, [p6, #0]
+    .else
+    st r6, [p6, #0]
+    .endif
+    .elseif P06_STAGE
     .if P06_STAGE_LOCK && !P06_STAGE_CONTROL
     .if P06_STAGE_J0
     // I48_LDA_ALU: lda r6,[p5,#32] and acq #0x3e,r4 in one legal VLIW packet.
@@ -139,7 +161,7 @@ test_end:
     st r10, [p7, #4]
     st r11, [p7, #8]
     st r12, [p7, #12]
-    .if P06_STAGE
+    .if P06_STAGE || P06_STRADDLE
     .if P06_STAGE_CONTROL
     .if P06_STAGE_LOCK
     acq #P06_STALL_LOCK, r4

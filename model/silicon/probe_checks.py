@@ -777,6 +777,21 @@ def verify_p06_stage(target, *, vector, stall, control, j):
         raise ProbeCheckError("post-stall load distance is outside the supported range")
 
 
+def verify_p06_straddle(target, *, vector, stall, control, j, d):
+    packets = _stream_packets(target.partition("<test_begin>:")[2].partition("<test_end>:")[0])
+    load = "vlda wl0, [p5, #0x20]" if vector else "lda r6, [p5, #32]"
+    store = "vst wl0, [p6, #0x0]" if vector else "st r6, [p6, #0]"
+    wait = "nop" if control else ("acq #0x3e, r4" if stall == "lock" else "mov r7, ss")
+    expected = [wait] + ["nop"] * (j - 1) + [load] + ["nop"] * (d - 1) + [store]
+    if packets != expected:
+        raise ProbeCheckError(f"unexpected (j,d) straddle window: {packets}")
+    # For SS, mov r7,SS writes at t/E7 while lda r6 writes at (t+j)/E7.
+    # Since j>=1, their scalar-A writeback cycles differ. The consumer reads r6
+    # at (t+j+d), and the distinct r7 destination cannot alias that value.
+    if j < 1 or j > 8 or d < 1 or d > 12:
+        raise ProbeCheckError("straddle j or d is outside supported range")
+
+
 def verify_p06_stage_stream(physical_mlir, target, observer, *, vector, payload):
     verify_p06_stream_route(physical_mlir)
     _verify_p06_sender(observer, vector, payload)

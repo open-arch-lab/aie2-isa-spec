@@ -28,6 +28,7 @@ from probe_checks import (
     verify_p06_stream,
     verify_p06_stage,
     verify_p06_stage_stream,
+    verify_p06_straddle,
     verify_p06_tlast,
     verify_register_aliases,
     verify_sentinel_words,
@@ -57,11 +58,27 @@ for stall, short in (("lock", "lock"), ("ss", "ss")):
 TLAST_CASES = {"p06_tlast_1": 1, "p06_tlast_0": 0}
 CASES.update(STAGE_CASES)
 CASES.update({case: (0, "tlast", 1, 0) for case in TLAST_CASES})
+STRADDLE_CASES = {}
+for stall, j in (("lock", 3), ("ss", 5)):
+    for distance in (6, 7):
+        STRADDLE_CASES[f"p06_straddle_{stall}_lda_j{j}_d{distance}"] = (
+            0, stall, j, distance, False)
+    STRADDLE_CASES[f"p06_straddle_{stall}_lda_j{j-1}_d6"] = (
+        0, stall, j - 1, 6, False)
+    for distance in (6, 7):
+        STRADDLE_CASES[f"p06_straddle_control_{stall}_lda_j{j}_d{distance}"] = (
+            0, stall, j, distance, True)
+    for distance in (6, 7):
+        STRADDLE_CASES[f"p06_straddle_{stall}_vlda_j{j}_d{distance}"] = (
+            1, stall, j, distance, False)
+CASES.update(STRADDLE_CASES)
 SS_TAGS = {case: 0x5EC0 + index for index, case in enumerate(
     case for case in CASES if case.startswith("p06_ss_"))}
 STREAM_TAGS = dict(SS_TAGS)
 STREAM_TAGS.update({case: 0x5F00 + i for i, case in enumerate(STAGE_CASES)
                     if STAGE_CASES[case][1].endswith("ss")})
+STREAM_TAGS.update({case: 0x5F40 + i for i, (case, (vector, stall, j, distance, control))
+                    in enumerate(STRADDLE_CASES.items()) if stall == "ss"})
 SS_STATUS_WORD, SS_PAYLOAD_WORD, SS_STATUS_ENTRY_WORD = 47, 48, 49
 OLD, NEW, DEST_OLD = 0x11223344, 0x55667788, 0xA5A55A5A
 OLD_LANES = tuple(0x10203040 + index * 0x01010101 for index in range(8))
@@ -82,6 +99,10 @@ STAGE_FIELDS = ("case", "dispatch_order", "timestamp_utc", "xrt_state", "marker"
                 "timer_delta_raw", "consumer_words", "source_words", "srSS0_entry",
                 "srSS0_snapshot", "ss_payload", "classification", "expected_ok",
                 "sentinel_check", "build_directory")
+STRADDLE_FIELDS = ("case", "dispatch_order", "timestamp_utc", "xrt_state", "marker", "j", "d",
+                   "timer_start", "timer_end", "timer_delta_raw", "consumer_words",
+                   "source_words", "srSS0_entry", "srSS0_snapshot", "ss_payload",
+                   "classification", "expected_ok", "sentinel_check", "build_directory")
 TLAST_FIELDS = ("case", "dispatch_order", "timestamp_utc", "xrt_state", "marker", "srSS0_entry",
                 "blocking_payload", "blocking_status", "empty1_status", "empty2_status",
                 "completion", "breadcrumbs", "check", "build_directory")
@@ -94,6 +115,9 @@ def case_shape(case):
         return vector, stall, distance
     if case in TLAST_CASES:
         return 0, "tlast", 1
+    if case in STRADDLE_CASES:
+        vector, stall, _, distance, _ = STRADDLE_CASES[case]
+        return vector, stall, distance
     return CASES[case]
 
 
@@ -148,6 +172,55 @@ def self_test_stage_readback():
     return len(cases)
 
 
+def evaluate_straddle_readback(*, observed, old, new, sentinel, distance, control,
+                               source_ok, breadcrumbs_ok, cycles, residual):
+    expected = sentinel if distance == 6 else old
+    if control:
+        value_ok = observed == expected
+    elif distance == 6:
+        value_ok = observed in (sentinel, old)
+    else:
+        value_ok = observed == old
+    status, checks = evaluate_stage_readback(
+        source_ok=source_ok, breadcrumbs_ok=breadcrumbs_ok, value_ok=value_ok,
+        is_control=control, cycles=cycles, residual=residual)
+    if status == "OBSERVED":
+        if control:
+            classification = "control sentinel" if observed == sentinel else "control old SRAM"
+        elif distance == 6 and observed == sentinel:
+            classification = "sentinel: pipeline freeze preserved relative distance"
+        elif distance == 6:
+            classification = "old SRAM: in-flight load wrote back during stall"
+        else:
+            classification = "old SRAM: d=7 expectation"
+        return status, checks, classification
+    return status, checks, "; ".join(checks)
+
+
+def self_test_straddle_readback():
+    old, new, sentinel = 0x11223344, 0x55667788, 0xA5A55A5A
+    cases = [
+        (sentinel, 6, True, True, True, 20, False, "OBSERVED"),
+        (old, 7, True, True, True, 20, False, "OBSERVED"),
+        (sentinel, 6, False, True, True, 180, False, "OBSERVED"),
+        (old, 6, False, True, True, 180, False, "OBSERVED"),
+        (new, 6, False, True, True, 180, False, "ERROR"),
+        (new, 7, False, True, True, 180, False, "ERROR"),
+        (old, 7, False, True, True, 59, False, "ERROR"),
+        (old, 7, False, False, True, 180, False, "ERROR"),
+        (old, 7, False, True, False, 180, False, "ERROR"),
+        (old, 7, False, True, True, 180, True, "ERROR"),
+    ]
+    for observed, distance, control, source_ok, crumbs_ok, cycles, residual, expected in cases:
+        status, _, _ = evaluate_straddle_readback(
+            observed=observed, old=old, new=new, sentinel=sentinel, distance=distance,
+            control=control, source_ok=source_ok, breadcrumbs_ok=crumbs_ok,
+            cycles=cycles, residual=residual)
+        if status != expected:
+            raise AssertionError(f"straddle readback expected {expected}, got {status}")
+    return len(cases)
+
+
 def self_test_ss_status_bits():
     expected = {0: False, 1: False, 2: True, 3: True}
     for status, has_data in expected.items():
@@ -183,6 +256,24 @@ def self_test_stage_windows():
     return checks
 
 
+def self_test_straddle_windows():
+    checks = 0
+    for case, (vector, stall, j, d, control) in STRADDLE_CASES.items():
+        wait = "nop" if control else ("acq #0x3e, r4" if stall == "lock"
+                                       else "mov r7, ss")
+        load = "vlda wl0, [p5, #0x20]" if vector else "lda r6, [p5, #32]"
+        store = "vst wl0, [p6, #0x0]" if vector else "st r6, [p6, #0]"
+        packets = [wait] + ["nop"] * (j - 1) + [load] + ["nop"] * (d - 1) + [store]
+        text = "00000000 <test_begin>:\n"
+        for index, packet in enumerate(packets):
+            text += f"{index * 2:08x}: 01 00         {packet}\n"
+        text += f"{len(packets) * 2:08x} <test_end>:\n"
+        verify_p06_straddle(text, vector=bool(vector), stall=stall, control=control,
+                            j=j, d=d)
+        checks += 1
+    return checks
+
+
 def emit_design(directory, case, *, diag_early_start=False):
     from aie.dialects.aie import (
         AIEDevice, LockAction, ObjectFifoPort, buffer, core, device,
@@ -211,6 +302,8 @@ def emit_design(directory, case, *, diag_early_start=False):
             if (case in SS_TAGS or case in TLAST_CASES or
                     (case in STAGE_CASES and STAGE_CASES[case][1].endswith("ss"))):
                 flow(observer, WireBundle.Core, 0, tested, WireBundle.Core, 0)
+            if case in STRADDLE_CASES and STRADDLE_CASES[case][1] == "ss":
+                flow(observer, WireBundle.Core, 0, tested, WireBundle.Core, 0)
             obj = str(directory / "probe.o")
             probe = external_func("p06_probe", inputs=[tensor], link_with=obj)
             delay = external_func("p06_observer_delay", inputs=[], link_with=obj)
@@ -231,7 +324,7 @@ def emit_design(directory, case, *, diag_early_start=False):
                 syncpoint()
                 delay()
                 mutate(shared)
-                if stall == "lock" or (case in STAGE_CASES and stall == "lock"):
+                if stall == "lock":
                     use_lock(stall_lock, LockAction.Release, value=1)
                     syncpoint()
                 observe(shared, result)
@@ -313,7 +406,12 @@ def verify_image(directory, case, *, diag_early_start=False):
     else:
         wait = "nop"
     consumer = r"vst\s+wl0,\s*\[p6, #0x?0?\]" if vector else r"st\s+r6,\s*\[p6, #0x?0?\]"
-    if case in STAGE_CASES:
+    if case in STRADDLE_CASES:
+        vector_case, stall_case, j, d, control = STRADDLE_CASES[case]
+        verify_p06_straddle(disassembly, vector=bool(vector_case), stall=stall_case,
+                            control=control, j=j, d=d)
+        expected = None
+    elif case in STAGE_CASES:
         _, mode, j, _ = STAGE_CASES[case]
         control = mode.startswith("stage_control_")
         stage_stall = "lock" if "lock" in mode else "ss"
@@ -373,7 +471,8 @@ def verify_image(directory, case, *, diag_early_start=False):
         if case in SS_TAGS:
             verify_p06_stream(physical, disassembly, observer, vector=vector,
                               control=stall == "ss_control", payload=SS_TAGS[case])
-        if case in STAGE_CASES and STAGE_CASES[case][1].endswith("ss"):
+        if ((case in STAGE_CASES and STAGE_CASES[case][1].endswith("ss")) or
+                (case in STRADDLE_CASES and STRADDLE_CASES[case][1] == "ss")):
             verify_p06_stage_stream(physical, disassembly, observer, vector=vector,
                                     payload=STREAM_TAGS[case])
         if case in TLAST_CASES:
@@ -433,20 +532,24 @@ def build_case(case, directory, peano, env, *, diag_early_start=False):
     vector, stall, distance = case_shape(case)
     stage = STAGE_CASES.get(case)
     stage_mode = stage[1] if stage else ""
+    straddle = STRADDLE_CASES.get(case)
+    straddle_stall = straddle[1] if straddle else ""
+    straddle_control = bool(straddle and straddle[4])
     source = directory / "probe.s"
     stall_value = int(stall in ("lock", "ss"))
     state_init = "\n".join(f"    {instruction}" for _, instruction in STATE_INITIALIZERS)
     template = (f".set P06_VECTOR, {vector}\n.set P06_STALL, {stall_value}\n"
-        f".set P06_STREAM, {int(case in SS_TAGS or bool(stage and stage_mode.endswith('ss')))}\n"
+        f".set P06_STREAM, {int(case in SS_TAGS or bool(stage and stage_mode.endswith('ss')) or straddle_stall == 'ss')}\n"
                         f".set P06_STAGE, {int(case in STAGE_CASES)}\n"
-                        f".set P06_STAGE_LOCK, {int(stage_mode.endswith('lock'))}\n"
-                        f".set P06_STAGE_SS, {int(stage_mode.endswith('ss'))}\n"
-                        f".set P06_STAGE_CONTROL, {int(stage_mode.startswith('stage_control_'))}\n"
-                        f".set P06_J, {stage[2] if stage else 1}\n"
+                        f".set P06_STRADDLE, {int(case in STRADDLE_CASES)}\n"
+                        f".set P06_STAGE_LOCK, {int(stage_mode.endswith('lock') or straddle_stall == 'lock')}\n"
+                        f".set P06_STAGE_SS, {int(stage_mode.endswith('ss') or straddle_stall == 'ss')}\n"
+                        f".set P06_STAGE_CONTROL, {int(stage_mode.startswith('stage_control_') or straddle_control)}\n"
+                        f".set P06_J, {stage[2] if stage else straddle[2] if straddle else 1}\n"
                         f".set P06_STAGE_J0, {int(bool(stage and stage[2] == 0))}\n"
                         f".set P06_TLAST, {int(case in TLAST_CASES)}\n"
                         f".set P06_TLAST_VALUE, {TLAST_CASES.get(case, 0)}\n"
-                        f".set P06_DISTANCE, {distance}\n" +
+                        f".set P06_DISTANCE, {straddle[3] if straddle else distance}\n" +
                         (HERE / "p06_lock_stall.s").read_text().replace(
                             "P06_STATE_INIT", state_init).replace(
                             "P06_PAYLOAD", str(STREAM_TAGS.get(
@@ -616,7 +719,8 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
     allowed = {*range(8, 8 + count), *range(32, 32 + count),
                *range(MARKER_WORD, BREADCRUMB_WORDS.stop)}
     stage_ss = case in STAGE_CASES and STAGE_CASES[case][1].endswith("ss")
-    ss_case = case in SS_TAGS or stage_ss
+    straddle_ss = case in STRADDLE_CASES and STRADDLE_CASES[case][1] == "ss"
+    ss_case = case in SS_TAGS or stage_ss or straddle_ss
     if ss_case:
         allowed.update((SS_STATUS_WORD, SS_PAYLOAD_WORD, SS_STATUS_ENTRY_WORD))
     try:
@@ -643,13 +747,20 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
     expected = destination_sentinel if distance == 6 else old_sram
     is_control = stall in ("control", "ss_control") and not diag_early_start
     is_stage = case in STAGE_CASES
-    is_stage_row = is_stage or (tlast_control and ss_case)
+    is_straddle = case in STRADDLE_CASES
+    is_stage_row = is_stage or is_straddle or (tlast_control and ss_case)
+    if is_straddle:
+        _, _, _, distance, is_control = STRADDLE_CASES[case]
     if is_stage:
         stage_mode = STAGE_CASES[case][1]
         is_control = stage_mode.startswith("stage_control_")
         expected = old_sram
         if observed not in (old_sram, NEW_LANES if vector else (NEW,)):
             raise RuntimeError(f"unexpected post-stall load value: {observed}")
+    if is_straddle and not is_control:
+        allowed_values = ((destination_sentinel, old_sram) if distance == 6 else (old_sram,))
+        if observed not in allowed_values:
+            raise RuntimeError(f"unexpected straddle consumer value: {observed}")
     expected_ok = observed == expected
     vector_fallback = is_control and vector and distance == 6 and observed == old_sram
     checks = []
@@ -690,21 +801,44 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
     if is_stage_row:
         source_ok = source == (NEW_LANES if vector else (NEW,))
         crumbs_ok = breadcrumbs == BREADCRUMBS
-        value_ok = observed == expected if is_control else observed in (
-            old_sram, NEW_LANES if vector else (NEW,))
-        result_status, stage_checks = evaluate_stage_readback(
-            source_ok=source_ok, breadcrumbs_ok=crumbs_ok, value_ok=value_ok,
-            is_control=is_control, cycles=cycles, residual=ss_residual)
+        if is_straddle:
+            _, _, j, d, _ = STRADDLE_CASES[case]
+            result_status, stage_checks, stage_classification = evaluate_straddle_readback(
+                observed=observed, old=old_sram, new=NEW_LANES if vector else (NEW,),
+                sentinel=destination_sentinel, distance=d, control=is_control,
+                source_ok=source_ok, breadcrumbs_ok=crumbs_ok,
+                cycles=cycles, residual=ss_residual)
+            value_ok = observed == expected if is_control else result_status == "OBSERVED"
+        else:
+            value_ok = observed == expected if is_control else observed in (
+                old_sram, NEW_LANES if vector else (NEW,))
+            result_status, stage_checks = evaluate_stage_readback(
+                source_ok=source_ok, breadcrumbs_ok=crumbs_ok, value_ok=value_ok,
+                is_control=is_control, cycles=cycles, residual=ss_residual)
+            stage_classification = ("control old SRAM" if is_control and value_ok else
+                                    "control mismatch" if is_control else
+                                    "old SRAM: load passed the stall" if observed == old_sram else
+                                    "new SRAM: load blocked by the stall")
         checks.extend(stage_checks)
         error = result_status in ("FAIL", "ERROR")
-        classification = ("control old SRAM" if is_control and value_ok else
-                          "control mismatch" if is_control else
-                          "old SRAM: load passed the stall" if observed == old_sram else
-                          "new SRAM: load blocked by the stall")
+        classification = stage_classification
         if ss_case:
             classification += (f"; srSS0 entry=0x{ss_entry:08x}, empty-read=0x{ss_status:08x}, "
                                f"payload=0x{ss_payload:08x}")
-        if csv_mode == "tlast":
+        if csv_mode == "straddle":
+            _, _, j, d, _ = STRADDLE_CASES[case]
+            writer.writerow((case, dispatch_order, dispatched_at, "ERT_CMD_STATE_COMPLETED",
+                             f"0x{complete:08x}", j, d, start, end, cycles,
+                             " ".join(f"0x{x:08x}" for x in observed),
+                             " ".join(f"0x{x:08x}" for x in source),
+                             "" if ss_entry is None else f"0x{ss_entry:08x}",
+                             "" if ss_status is None else f"0x{ss_status:08x}",
+                             "" if ss_payload is None else f"0x{ss_payload:08x}",
+                             classification,
+                             "yes" if is_control and value_ok else "no" if is_control else "",
+                             "PASS" if not error else "ERROR: " + "; ".join(checks),
+                             str(directory)))
+        elif csv_mode == "tlast":
             writer.writerow((case, dispatch_order, dispatched_at, "ERT_CMD_STATE_COMPLETED",
                              f"0x{complete:08x}", f"0x{ss_entry:08x}",
                              f"0x{ss_payload:08x}", "",
@@ -744,16 +878,19 @@ def main():
     parser.add_argument("--dispatch-order-start", type=int, default=1)
     parser.add_argument("--csv-output", type=Path,
                         help="append runtime rows to the selected parent CSV")
-    parser.add_argument("--csv-kind", choices=("stage", "tlast"))
+    parser.add_argument("--csv-kind", choices=("stage", "tlast", "straddle"))
     args = parser.parse_args()
     if args.self_test:
         checks = run_probe_check_self_test()
         status_checks = self_test_ss_status_bits()
         stage_checks = self_test_stage_windows()
         readback_checks = self_test_stage_readback()
+        straddle_checks = self_test_straddle_windows()
+        straddle_readback_checks = self_test_straddle_readback()
         print(f"probe checks self-test passed ({checks} cases + "
               f"{status_checks} srSS0 bit checks + {stage_checks} stage windows + "
-              f"{readback_checks} stage readback cases)")
+              f"{readback_checks} stage readback cases + {straddle_checks} straddle windows + "
+              f"{straddle_readback_checks} straddle readback cases)")
         return 0
     patterns = args.case.split(",")
     selected = []
@@ -769,11 +906,16 @@ def main():
     tlast_group = args.csv_kind == "tlast" or (any(case in TLAST_CASES for case in selected)
                    and all(case in TLAST_CASES or case == "p06_ss_control_lda_6"
                            for case in selected))
-    if selected and tlast_group:
+    straddle_group = args.csv_kind == "straddle" or (
+        selected and all(case in STRADDLE_CASES for case in selected))
+    if straddle_group:
+        output_fields = STRADDLE_FIELDS
+    elif selected and tlast_group:
         output_fields = TLAST_FIELDS
     elif args.csv_kind == "stage" or (selected and all(case in STAGE_CASES for case in selected)):
         output_fields = STAGE_FIELDS
-    elif any(case in TLAST_CASES or case in STAGE_CASES for case in selected) and not args.compile_only:
+    elif any(case in TLAST_CASES or case in STAGE_CASES or case in STRADDLE_CASES
+             for case in selected) and not args.compile_only:
         parser.error("run legacy, stage-distance, and TLAST cases in separate invocations")
     else:
         output_fields = FIELDS
@@ -810,13 +952,14 @@ def main():
         dispatch_order = args.dispatch_order_start
         for case in selected:
             for run_id in range(1, args.repeat + 1):
-                stage_row = (case in STAGE_CASES or
+                stage_row = (case in STAGE_CASES or case in STRADDLE_CASES or
                              (tlast_group and case == "p06_ss_control_lda_6"))
                 try:
                     row = run_case(case, work / case, run_id, env, args.ready_file, writer,
                                    diag_early_start=args.diag_early_start,
                                    dispatch_order=dispatch_order,
-                                   csv_mode="tlast" if tlast_group else
+                                   csv_mode="straddle" if straddle_group else
+                                   "tlast" if tlast_group else
                                    "stage" if case in STAGE_CASES else "legacy")
                     dispatch_order += 1
                     file.flush()
@@ -830,8 +973,14 @@ def main():
                 except (OSError, RuntimeError, ValueError, IndexError,
                         subprocess.TimeoutExpired) as exc:
                     if stage_row:
-                        writer.writerow((case, dispatch_order, utc_timestamp(), "ERROR", "", "", "", "", "",
-                                         "", "", "", "dispatch error", "", str(exc), str(work / case)))
+                        if straddle_group:
+                            _, _, j, d, _ = STRADDLE_CASES[case]
+                            writer.writerow((case, dispatch_order, utc_timestamp(), "ERROR", "", j, d,
+                                             "", "", "", "", "", "", "", "", "dispatch error",
+                                             "", str(exc), str(work / case)))
+                        else:
+                            writer.writerow((case, dispatch_order, utc_timestamp(), "ERROR", "", "", "", "", "",
+                                             "", "", "", "dispatch error", "", str(exc), str(work / case)))
                     elif case in TLAST_CASES:
                         writer.writerow((case, dispatch_order, utc_timestamp(), "ERROR", "", "", "", "", "",
                                          "", "", str(exc), str(work / case)))
