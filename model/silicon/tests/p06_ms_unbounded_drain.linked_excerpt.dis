@@ -1,0 +1,3 @@
+p06_drain_begin:
+00000200: 00 00 00 00 mov r7, SS
+00000204: 00 00 00 00 j #p06_drain_begin

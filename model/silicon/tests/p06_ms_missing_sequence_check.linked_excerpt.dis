@@ -1,0 +1,3 @@
+mov r11, #1
+mov r13, r7
+mov r14, r7

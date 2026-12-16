@@ -1,0 +1,5 @@
+<p06_delay_begin>:
+movxm r12, #0x80
+add r12, r12, #-1
+jnz r12, #0x20
+<p06_delay_end>:

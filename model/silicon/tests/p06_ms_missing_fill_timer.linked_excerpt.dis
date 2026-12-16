@@ -1,0 +1,6 @@
+lda.tm r20, [p2]
+st r20, [p7, #84]
+lda.tm r21, [p2]
+st r21, [p7, #88]
+movxm r23, #0x5a170004
+st r23, [p7, #32]

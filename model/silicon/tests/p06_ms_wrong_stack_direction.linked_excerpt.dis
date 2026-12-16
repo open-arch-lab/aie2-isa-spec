@@ -1,0 +1,364 @@
+00000040 <p06_probe>:
+      40: 99 b2 ff 07  	padda	[sp], #-0x40
+      44: 01 00        	nop	
+      46: 01 00        	nop	
+      48: 01 00        	nop	
+      4a: 01 00        	nop	
+      4c: 01 00        	nop	
+      4e: 01 00        	nop	
+      50: 01 00        	nop	
+      52: 01 00        	nop	
+      54: 19 60 00 08  	st	r16, [sp, #0]
+      58: 19 e2 00 08  	st	r17, [sp, #4]
+      5c: 19 64 01 08  	st	r18, [sp, #8]
+      60: 19 e6 01 08  	st	r19, [sp, #12]
+      64: 19 68 02 08  	st	r20, [sp, #16]
+      68: 19 ea 02 08  	st	r21, [sp, #20]
+      6c: 19 6c 03 08  	st	r22, [sp, #24]
+      70: 19 ee 03 08  	st	r23, [sp, #28]
+      74: 99 76 04 08  	st	p6, [sp, #32]
+      78: 99 fe 04 08  	st	p7, [sp, #36]
+      7c: 99 06 b0 18  	mov	s0, #0x0
+      80: 99 06 b0 1a  	mov	s1, #0x0
+      84: 99 06 b0 1c  	mov	s2, #0x0
+      88: 99 06 b0 1e  	mov	s3, #0x0
+      8c: 99 06 10 18  	mov	crVaddSign, #0x0
+      90: 99 06 90 18  	mov	crF2FMask, #0x0
+      94: 99 06 10 19  	mov	crF2IMask, #0x0
+      98: 99 06 90 19  	mov	crFPMask, #0x0
+      9c: 99 07 10 1a  	mov	crMCDEn, #0x1
+      a0: 99 06 90 1a  	mov	crPackSign, #0x0
+      a4: 99 06 10 1b  	mov	crRnd, #0x0
+      a8: 99 07 90 1b  	mov	crSCDEn, #0x1
+      ac: 99 06 10 1c  	mov	crSRSSign, #0x0
+      b0: 99 06 90 1c  	mov	crSat, #0x0
+      b4: 99 06 10 1d  	mov	crUPSSign, #0x0
+      b8: 99 06 90 1d  	mov	crUnpackSign, #0x0
+      bc: 19 01 01 10  	movx	lc, #0x0
+      c0: 59 76 30 1d  	mov	p5, p0
+      c4: 59 76 30 1e  	mov	p6, p0
+      c8: 99 33 08 06  	padda	[p6], #128
+      cc: 59 76 30 1f  	mov	p7, p0
+      d0: 99 33 0a 07  	padda	[p7], #160
+      d4: 99 ff 0f 19  	mov	r4, #-0x1
+      d8: 99 06 00 1a  	mov	r8, #0x0
+      dc: 99 06 00 18  	mov	r0, #0x0
+      e0: 99 06 40 18  	mov	r1, #0x0
+      e4: 99 07 c0 18  	mov	r3, #0x1
+      e8: 99 06 40 1c  	mov	r17, #0x0
+
+000000ec <probe_body_begin>:
+      ec: 55 00 80 04 00 f1    	movxm	r9, #-0xf000000
+      f2: 55 b4 14 53 a5 a5    	movxm	r6, #-0x5a5aa5a6
+      f8: 55 02 80 06 17 5a    	movxm	r13, #0x5a170001
+      fe: 55 04 00 07 17 5a    	movxm	r14, #0x5a170002
+     104: 55 06 80 07 17 5a    	movxm	r15, #0x5a170003
+     10a: 55 e2 1d 51 00 00    	movxm	r2, #0x5ef1
+     110: 19 42 e2 17  	acq	#0x3f, r4
+     114: 01 00        	nop	
+     116: 19 9a 12 0f  	st	r13, [p7, #16]
+     11a: 01 00        	nop	
+     11c: 01 00        	nop	
+     11e: 01 00        	nop	
+     120: 01 00        	nop	
+     122: 01 00        	nop	
+     124: 01 00        	nop	
+     126: 01 00        	nop	
+     128: 01 00        	nop	
+     12a: 59 b6 45 19  	mov	r5, srMS0
+     12e: 01 00        	nop	
+     130: 01 00        	nop	
+     132: 01 00        	nop	
+     134: 01 00        	nop	
+     136: 01 00        	nop	
+     138: 01 00        	nop	
+     13a: 01 00        	nop	
+     13c: 01 00        	nop	
+     13e: 19 8a 26 0f  	st	r5, [p7, #36]
+     142: 99 e6 33 1a  	mov	p2, #0xf8
+     146: 19 a8 03 02  	lda.tm	r20, [p2]
+     14a: 01 00        	nop	
+     14c: 01 00        	nop	
+     14e: 01 00        	nop	
+     150: 01 00        	nop	
+     152: 01 00        	nop	
+     154: 01 00        	nop	
+     156: 01 00        	nop	
+     158: 01 00        	nop	
+     15a: 19 a8 56 0f  	st	r20, [p7, #84]
+     15e: 99 06 80 1a  	mov	r10, #0x0
+     162: 99 06 c1 1a  	mov	r11, #0x40
+     166: 99 06 00 1c  	mov	r16, #0x0
+     16a: 15 00 00 00 00 00    	nopxm	
+
+00000170 <.Lfill>:
+     170: 19 12 1e 0c  	mov.nb	ms, r9
+     174: 19 ff d7 12  	add	r11, r11, #-0x1
+     178: 01 00        	nop	
+     17a: 01 00        	nop	
+     17c: 01 00        	nop	
+     17e: 01 00        	nop	
+     180: 01 00        	nop	
+     182: 01 00        	nop	
+     184: 01 00        	nop	
+     186: 01 00        	nop	
+     188: 59 b6 05 1b  	mov	r12, srMS0
+     18c: 01 00        	nop	
+     18e: 01 00        	nop	
+     190: 01 00        	nop	
+     192: 01 00        	nop	
+     194: 01 00        	nop	
+     196: 01 00        	nop	
+     198: 01 00        	nop	
+     19a: 01 00        	nop	
+     19c: 99 07 64 14  	eq	r18, r17, r0
+     1a0: 95 01 00 dc 00 90    	jz	r18, #0x1b8
+			000001a0:  R_AIE_1	.Lfirst_status_saved
+     1a6: 01 00        	nop	
+     1a8: 01 00        	nop	
+     1aa: 01 00        	nop	
+     1ac: 01 00        	nop	
+     1ae: 01 00        	nop	
+     1b0: 19 98 42 0f  	st	r12, [p7, #64]
+     1b4: 99 07 40 1c  	mov	r17, #0x1
+
+000001b8 <.Lfirst_status_saved>:
+     1b8: 99 34 24 13  	and	r18, r12, r3
+     1bc: 95 01 00 00 01 90    	jz	r18, #0x200
+			000001bc:  R_AIE_1	.Lfailed_first
+     1c2: 01 00        	nop	
+     1c4: 01 00        	nop	
+     1c6: 01 00        	nop	
+     1c8: 01 00        	nop	
+     1ca: 01 00        	nop	
+     1cc: 19 07 94 12  	add	r10, r10, #0x1
+     1d0: 19 07 52 12  	add	r9, r9, #0x1
+     1d4: 95 01 00 70 01 58    	jz	r11, #0x2e0
+			000001d4:  R_AIE_1	.Lfill_done
+     1da: 01 00        	nop	
+     1dc: 01 00        	nop	
+     1de: 01 00        	nop	
+     1e0: 01 00        	nop	
+     1e2: 01 00        	nop	
+     1e4: 95 00 00 b8 00 00    	j	#0x170
+			000001e4:  R_AIE_1	.Lfill
+     1ea: 01 00        	nop	
+     1ec: 01 00        	nop	
+     1ee: 01 00        	nop	
+     1f0: 01 00        	nop	
+     1f2: 01 00        	nop	
+     1f4: 37 88 03 00 00 00 00 00 00 00 00 00  	nops	;		nopb	;		nopx	;		nopm	
+
+00000200 <.Lfailed_first>:
+     200: 99 07 64 10  	eq	r18, r1, r0
+     204: 95 01 00 0e 01 90    	jz	r18, #0x21c
+			00000204:  R_AIE_1	.Lfirst_failure_saved
+     20a: 01 00        	nop	
+     20c: 01 00        	nop	
+     20e: 01 00        	nop	
+     210: 01 00        	nop	
+     212: 01 00        	nop	
+     214: 19 98 46 0f  	st	r12, [p7, #68]
+     218: 99 07 40 18  	mov	r1, #0x1
+
+0000021c <.Lfirst_failure_saved>:
+     21c: 95 01 00 70 01 58    	jz	r11, #0x2e0
+			0000021c:  R_AIE_1	.Lfill_done
+     222: 01 00        	nop	
+     224: 01 00        	nop	
+     226: 01 00        	nop	
+     228: 01 00        	nop	
+     22a: 01 00        	nop	
+     22c: 01 00        	nop	
+     22e: 01 00        	nop	
+     230: 01 00        	nop	
+     232: 01 00        	nop	
+     234: 01 00        	nop	
+     236: 01 00        	nop	
+     238: 01 00        	nop	
+     23a: 01 00        	nop	
+     23c: 01 00        	nop	
+     23e: 01 00        	nop	
+     240: 01 00        	nop	
+     242: 01 00        	nop	
+     244: 01 00        	nop	
+     246: 01 00        	nop	
+     248: 01 00        	nop	
+     24a: 01 00        	nop	
+     24c: 01 00        	nop	
+     24e: 01 00        	nop	
+     250: 01 00        	nop	
+     252: 01 00        	nop	
+     254: 01 00        	nop	
+     256: 01 00        	nop	
+     258: 01 00        	nop	
+     25a: 01 00        	nop	
+     25c: 01 00        	nop	
+     25e: 01 00        	nop	
+     260: 01 00        	nop	
+     262: 01 00        	nop	
+     264: 01 00        	nop	
+     266: 01 00        	nop	
+     268: 01 00        	nop	
+     26a: 01 00        	nop	
+     26c: 19 12 1e 0c  	mov.nb	ms, r9
+     270: 19 ff d7 12  	add	r11, r11, #-0x1
+     274: 01 00        	nop	
+     276: 01 00        	nop	
+     278: 01 00        	nop	
+     27a: 01 00        	nop	
+     27c: 01 00        	nop	
+     27e: 01 00        	nop	
+     280: 01 00        	nop	
+     282: 01 00        	nop	
+     284: 59 b6 05 1b  	mov	r12, srMS0
+     288: 01 00        	nop	
+     28a: 01 00        	nop	
+     28c: 01 00        	nop	
+     28e: 01 00        	nop	
+     290: 01 00        	nop	
+     292: 01 00        	nop	
+     294: 01 00        	nop	
+     296: 01 00        	nop	
+     298: 99 34 24 13  	and	r18, r12, r3
+     29c: 95 01 00 7c 01 90    	jz	r18, #0x2f8
+			0000029c:  R_AIE_1	.Lconfirmed_full
+     2a2: 01 00        	nop	
+     2a4: 01 00        	nop	
+     2a6: 01 00        	nop	
+     2a8: 01 00        	nop	
+     2aa: 01 00        	nop	
+     2ac: 19 07 94 12  	add	r10, r10, #0x1
+     2b0: 19 07 52 12  	add	r9, r9, #0x1
+     2b4: 95 01 00 70 01 58    	jz	r11, #0x2e0
+			000002b4:  R_AIE_1	.Lfill_done
+     2ba: 01 00        	nop	
+     2bc: 01 00        	nop	
+     2be: 01 00        	nop	
+     2c0: 01 00        	nop	
+     2c2: 01 00        	nop	
+     2c4: 95 00 00 b8 00 00    	j	#0x170
+			000002c4:  R_AIE_1	.Lfill
+     2ca: 01 00        	nop	
+     2cc: 01 00        	nop	
+     2ce: 01 00        	nop	
+     2d0: 01 00        	nop	
+     2d2: 01 00        	nop	
+     2d4: 37 88 03 00 00 00 00 00 00 00 00 00  	nops	;		nopb	;		nopx	;		nopm	
+
+000002e0 <.Lfill_done>:
+     2e0: 19 94 2a 0f  	st	r10, [p7, #40]
+     2e4: 19 a0 3e 0f  	st	r16, [p7, #60]
+     2e8: 95 00 00 84 01 00    	j	#0x308
+			000002e8:  R_AIE_1	.Lfill_release
+     2ee: 01 00        	nop	
+     2f0: 01 00        	nop	
+     2f2: 01 00        	nop	
+     2f4: 01 00        	nop	
+     2f6: 01 00        	nop	
+
+000002f8 <.Lconfirmed_full>:
+     2f8: 19 98 4a 0f  	st	r12, [p7, #72]
+     2fc: 99 07 00 1c  	mov	r16, #0x1
+     300: 19 94 2a 0f  	st	r10, [p7, #40]
+     304: 19 a0 3e 0f  	st	r16, [p7, #60]
+
+00000308 <.Lfill_release>:
+     308: 19 aa 03 02  	lda.tm	r21, [p2]
+     30c: 01 00        	nop	
+     30e: 01 00        	nop	
+     310: 01 00        	nop	
+     312: 01 00        	nop	
+     314: 01 00        	nop	
+     316: 01 00        	nop	
+     318: 01 00        	nop	
+     31a: 01 00        	nop	
+     31c: 99 41 6d 15  	sub	r22, r21, r20
+     320: 19 aa 5a 0f  	st	r21, [p7, #88]
+     324: 19 ac 5e 0f  	st	r22, [p7, #92]
+     328: 55 08 80 0b 17 5a    	movxm	r23, #0x5a170004
+     32e: 19 ae 22 0f  	st	r23, [p7, #32]
+     332: 99 e6 33 1a  	mov	p2, #0xf8
+     336: 19 94 03 02  	lda.tm	r10, [p2]
+     33a: 01 00        	nop	
+     33c: 01 00        	nop	
+     33e: 01 00        	nop	
+     340: 01 00        	nop	
+     342: 01 00        	nop	
+     344: 01 00        	nop	
+     346: 01 00        	nop	
+     348: 01 00        	nop	
+
+0000034a <test_begin>:
+     34a: 59 8c 22 05  	lda	r6, [p5, #32]
+     34e: 01 00        	nop	
+     350: 01 00        	nop	
+     352: 01 00        	nop	
+     354: 01 00        	nop	
+     356: 01 00        	nop	
+     358: 19 8c 02 0e  	st	r6, [p6, #0]
+
+0000035c <test_end>:
+     35c: 19 9e 1a 0f  	st	r15, [p7, #24]
+     360: 19 96 03 02  	lda.tm	r11, [p2]
+     364: 01 00        	nop	
+     366: 01 00        	nop	
+     368: 01 00        	nop	
+     36a: 01 00        	nop	
+     36c: 01 00        	nop	
+     36e: 01 00        	nop	
+     370: 01 00        	nop	
+     372: 01 00        	nop	
+     374: 99 a1 d8 12  	sub	r12, r11, r10
+     378: 19 94 06 0f  	st	r10, [p7, #4]
+     37c: 19 96 0a 0f  	st	r11, [p7, #8]
+     380: 19 98 0e 0f  	st	r12, [p7, #12]
+     384: 19 04 1e 08  	mov	ms, r2
+     388: 01 00        	nop	
+     38a: 01 00        	nop	
+     38c: 01 00        	nop	
+     38e: 01 00        	nop	
+     390: 01 00        	nop	
+     392: 01 00        	nop	
+     394: 01 00        	nop	
+     396: 01 00        	nop	
+     398: 55 1e 1c 24 17 5a    	movxm	r8, #0x5a172e0f
+     39e: 19 90 02 0f  	st	r8, [p7, #0]
+
+000003a2 <probe_body_end>:
+     3a2: 59 60 00 00  	lda	r16, [sp, #0]
+     3a6: 59 e2 00 00  	lda	r17, [sp, #4]
+     3aa: 59 64 01 00  	lda	r18, [sp, #8]
+     3ae: 59 e6 01 00  	lda	r19, [sp, #12]
+     3b2: 59 68 02 00  	lda	r20, [sp, #16]
+     3b6: 59 ea 02 00  	lda	r21, [sp, #20]
+     3ba: 59 6c 03 00  	lda	r22, [sp, #24]
+     3be: 59 ee 03 00  	lda	r23, [sp, #28]
+     3c2: d9 76 04 00  	lda	p6, [sp, #32]
+     3c6: d9 fe 04 00  	lda	p7, [sp, #36]
+     3ca: 01 00        	nop	
+     3cc: 01 00        	nop	
+     3ce: 01 00        	nop	
+     3d0: 01 00        	nop	
+     3d2: 01 00        	nop	
+     3d4: 01 00        	nop	
+     3d6: 01 00        	nop	
+     3d8: 01 00        	nop	
+     3da: 99 b2 00 00  	padda	[sp], #0x40
+     3de: 01 00        	nop	
+     3e0: 01 00        	nop	
+     3e2: 01 00        	nop	
+     3e4: 01 00        	nop	
+     3e6: 01 00        	nop	
+     3e8: 01 00        	nop	
+     3ea: 01 00        	nop	
+     3ec: 01 00        	nop	
+     3ee: 01 00        	nop	
+     3f0: 01 00        	nop	
+     3f2: 01 00        	nop	
+     3f4: 01 00        	nop	
+     3f6: 01 00        	nop	
+     3f8: 01 00        	nop	
+     3fa: 01 00        	nop	
+     3fc: 01 00        	nop	
+     3fe: 19 18 00 10  	ret lr	
