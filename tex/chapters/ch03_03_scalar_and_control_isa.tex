@@ -335,6 +335,8 @@ R[31] = ((uint32_t)R[31] << 1) | (ge ? 1u : 0u);    // 移入本步商位更新�
 {\small\itshape Slot: mv (22-bit) | Format: AIE2\_\allowbreak{}mv\_\allowbreak{}cg\_\allowbreak{}inst\_\allowbreak{}mv (MOV \$dst, simm10)}\par
 \end{minipage}\par\vspace{0.4em}
 
+实测汇编器（llvm-aie）对超出 \isacode{simm10} 的立即数不报错，而是取低 10 位并符号扩展，例如 \isacode{mov r4,\allowbreak{} \#0x5a5a} 实际得到 \isacode{0xfffffe5a}。更大的常量应使用 \isacode{movxm}。
+
 \par\vspace{0.4em}\noindent\begin{minipage}{\textwidth}\centering
 \begin{tikzpicture}[x=1mm,y=1mm,font=\footnotesize]
   \draw[line width=0.4pt] (0.00,0) rectangle (50.91,6.0);

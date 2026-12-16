@@ -621,7 +621,26 @@ Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{ac
 下列组合即使能装进同一个包、或分处不同的包，也不得按所述拍距发射。规则以“指令 A 在第 $t$ 拍发射”表述。来源均为 llvm-aie \isacode{AIE2Schedule.td}（其注释称这些资源对应 AMD 内部 ISA 文档 “Hazards and Conflicts” 一章中的表），除注明外均未实测，违反后果未定义。
 
 \begin{enumerate}
-  \item \textbf{结果写回冲突。} 下表同一组内的两条指令，若写回拍 $t + E_{\text{wb}} - 1$ 相同，则不得这样发射，即使两者的目的寄存器不同。例如：\isacode{mul} 在 $t$ 发射（\isacode{E2} 写回），则 $t+1$ 不得发射单拍 \isacode{alu} 写 \isacode{r} 指令；\isacode{vlda \$w} 在 $t$ 发射（\isacode{E7}），则 $t+5$ 不得在 \isacode{st} 槽发射 \isacode{vpack}（\isacode{E2}）。\isacode{lda r0} 与单拍 \isacode{add} 分属不同的组，互不冲突。实测：\isacode{mul} 在 $t$、单拍 \isacode{add} 在 $t+1$ 发射，两者同拍写回时，无论目的寄存器是否相同，都只有 \isacode{add} 的结果被写入，\isacode{mul} 的写回被丢弃，核心照常发射、不报错。\isacode{lda} 在 $t$、\isacode{mova} 在 $t+6$ 写同一个 \isacode{r} 时（两者同拍写回），只有 \isacode{mova} 的结果留在寄存器中；\isacode{vlda \$w} 在 $t$、\isacode{vpack} 在 $t+5$ 写同一个 \isacode{w} 时，只有 \isacode{vpack} 的结果留下。相隔其他距离时按各自写回拍的先后正常覆盖（例如 \isacode{lda}\ensuremath{\rightarrow}\isacode{mova} 相隔 5 个包时，读到 \isacode{mova} 先写、\isacode{lda} 后写的 load 值；相隔 7 个包时读到 \isacode{mova} 的值）。这与 \isacode{mul}/\isacode{add} 一组相同：后发射、短延迟指令的写入保留，先发射指令的写回被丢弃。目的寄存器不同时 load 写回是否同样被丢弃，以及 \isacode{vsrs}（\isacode{E4}）等其他组合，尚未测量。即使是已测的这几组，本手册仍将违反此规则视为未定义行为。
+  \item \textbf{结果写回冲突。} 下表同一组内的两条指令，若写回拍 $t + E_{\text{wb}} - 1$ 相同，则不得这样发射，即使两者的目的寄存器不同。例如：\isacode{mul} 在 $t$ 发射（\isacode{E2} 写回），则 $t+1$ 不得发射单拍 \isacode{alu} 写 \isacode{r} 指令；\isacode{vlda \$w} 在 $t$ 发射（\isacode{E7}），则 $t+5$ 不得在 \isacode{st} 槽发射 \isacode{vpack}（\isacode{E2}）。\isacode{lda r0} 与单拍 \isacode{add} 分属不同的组，互不冲突。实测：\isacode{mul} 在 $t$、单拍 \isacode{add} 在 $t+1$ 发射，两者同拍写回时，无论目的寄存器是否相同，都只有 \isacode{add} 的结果被写入，\isacode{mul} 的写回被丢弃，核心照常发射、不报错。\isacode{lda} 在 $t$、\isacode{mova} 在 $t+6$ 写同一个 \isacode{r} 时（两者同拍写回），只有 \isacode{mova} 的结果留在寄存器中；\isacode{vlda \$w} 在 $t$、\isacode{vpack} 在 $t+5$ 写同一个 \isacode{w} 时，只有 \isacode{vpack} 的结果留下。相隔其他距离时按各自写回拍的先后正常覆盖（例如 \isacode{lda}\ensuremath{\rightarrow}\isacode{mova} 相隔 5 个包时，读到 \isacode{mova} 先写、\isacode{lda} 后写的 load 值；相隔 7 个包时读到 \isacode{mova} 的值）。同目的时，这与 \isacode{mul}/\isacode{add} 一组相同：后发射、短延迟指令的写入保留，先发射指令的写回被丢弃。目的寄存器不同或部分重叠时，后果随指令组合而不同，实测如下：
+\begin{enumerate}
+  \item 目的寄存器不同，同拍写回：
+\begin{itemize}
+  \item \isacode{lda r4} 在 $t$、\isacode{mova r5} 在 $t+6$ 发射：\isacode{r5} 得到 \isacode{mova} 的值，\isacode{r4} 保持原值，即 load 的写回被丢弃。
+  \item \isacode{vlda wl1} 在 $t$、\isacode{vpack wl0} 在 $t+5$ 发射：\isacode{wl0} 得到 \isacode{vpack} 的结果，\isacode{wl1} 也被写成同一个 \isacode{vpack} 结果，既不是 load 数据，也不是原值。
+  \item \isacode{vlda wl0} 在 $t$、\isacode{vsrs x2} 在 $t+3$ 发射：\isacode{x2} 得到完整的 \isacode{vsrs} 结果，\isacode{wl0} 保持原值。
+  \item \isacode{vsrs x2} 在 $t$、\isacode{vpack wl0} 在 $t+2$ 发射：\isacode{wl0} 得到 \isacode{vpack} 结果；\isacode{x2} 的高 256 位（\isacode{wh2}）得到 \isacode{vsrs} 结果，低 256 位（\isacode{wl2}）保持原值。
+\end{itemize}
+  \item 目的部分重叠（\isacode{x2 = \{\allowbreak{}wh2,\allowbreak{} wl2\}}），同拍写回：
+\begin{itemize}
+  \item \isacode{vlda wl2} 在 $t$、\isacode{vsrs x2} 在 $t+3$ 发射：\isacode{x2} 的两半都是 \isacode{vsrs} 结果。
+  \item \isacode{vsrs x2} 在 $t$、\isacode{vpack wl2} 在 $t+2$ 发射：\isacode{wl2} 是 \isacode{vpack} 结果，\isacode{wh2} 是 \isacode{vsrs} 结果。
+\end{itemize}
+  \item 以上各组在同拍距离前后各差 1 个包时，以及先发射短延迟指令、后发射长延迟指令的反序排列中，都按各自写回拍的先后正常覆盖。
+  \item 所有情形核心照常发射，不停顿、不报错，每次运行的结果相同。
+  \item \isacode{vsrs} 只在与 \isacode{vlda}（\isacode{E7}）相隔 3 个包、与 \isacode{vpack}（\isacode{E2}）相隔 2 个包时出现冲突，这与它在 \isacode{E4} 写回一致。
+\end{enumerate}
+
+  这些观察不能推广到其他组合。\isacode{vconv.bf16.fp32}、\isacode{vfloor}、\isacode{vmov \$dst,\allowbreak{} SCD} 与同组指令的冲突尚未测量。即使是已测的这几组，本手册仍将违反此规则视为未定义行为。
 \end{enumerate}
 
 \begingroup\setlength{\tabcolsep}{5pt}

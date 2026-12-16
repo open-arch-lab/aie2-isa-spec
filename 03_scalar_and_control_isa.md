@@ -129,6 +129,8 @@ Slot: mv (22-bit) | Format: AIE2_mv_cg_inst_mv (MOV $dst, simm10)
         7b                9b          2b   1b     3b
 ```
 
+实测汇编器（llvm-aie）对超出 `simm10` 的立即数不报错，而是取低 10 位并符号扩展，例如 `mov r4, #0x5a5a` 实际得到 `0xfffffe5a`。更大的常量应使用 `movxm`。
+
 ```text
 Slot: mv (22-bit) | Format: AIE2_mv_add_inst_mv (ADD.NC $dst, $s0, simm6)
  21            15 14        10 9       6 5   4 3      2 1   0
