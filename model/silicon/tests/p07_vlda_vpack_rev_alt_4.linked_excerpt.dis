@@ -1,0 +1,77 @@
+00000080 <control_target>:
+      80: 99 06 b0 18  	mov	s0, #0x0
+      84: 99 06 b0 1a  	mov	s1, #0x0
+      88: 99 06 b0 1c  	mov	s2, #0x0
+      8c: 99 06 b0 1e  	mov	s3, #0x0
+      90: 99 06 10 18  	mov	crVaddSign, #0x0
+      94: 99 06 90 18  	mov	crF2FMask, #0x0
+      98: 99 06 10 19  	mov	crF2IMask, #0x0
+      9c: 99 06 90 19  	mov	crFPMask, #0x0
+      a0: 99 07 10 1a  	mov	crMCDEn, #0x1
+      a4: 99 06 90 1a  	mov	crPackSign, #0x0
+      a8: 99 06 10 1b  	mov	crRnd, #0x0
+      ac: 99 07 90 1b  	mov	crSCDEn, #0x1
+      b0: 99 06 10 1c  	mov	crSRSSign, #0x0
+      b4: 99 06 90 1c  	mov	crSat, #0x0
+      b8: 99 06 10 1d  	mov	crUPSSign, #0x0
+      bc: 99 06 90 1d  	mov	crUnpackSign, #0x0
+      c0: 19 01 01 10  	movx	lc, #0x0
+      c4: 55 be 17 92 57 13    	movxm	r4, #0x13579bdf
+      ca: 01 00        	nop	
+      cc: 01 00        	nop	
+      ce: 01 00        	nop	
+      d0: 01 00        	nop	
+      d2: 01 00        	nop	
+      d4: 01 00        	nop	
+      d6: 01 00        	nop	
+      d8: 01 00        	nop	
+      da: 19 88 02 08  	st	r4, [p0, #0]
+
+000000de <probe_body_begin>:
+      de: 59 76 30 1b  	mov	p3, p0
+      e2: 59 76 36 19  	mov	p1, p3
+      e6: 99 33 02 01  	padda	[p1], #32
+      ea: 55 20 84 32 54 76    	movxm	r5, #0x76543210
+      f0: 19 8a 12 08  	st	r5, [p0, #16]
+      f4: 99 33 01 00  	padda	[p0], #16
+      f8: 55 f0 61 44 fb ff    	movxm	p2, #-0x4bf08
+      fe: 99 af 09 19  	mov	r4, #-0x195
+     102: b9 07 22 18  	vbcst.16	x0, r4
+     106: 55 d0 88 22 68 24    	movxm	r5, #0x24682468
+     10c: b9 87 c2 18  	vbcst.32	x1, r5
+     110: d9 85 02 08  	vst	wl1, [p0, #0x0]
+     114: 19 94 03 02  	lda.tm	r10, [p2]
+     118: 01 00        	nop	
+     11a: 01 00        	nop	
+     11c: 01 00        	nop	
+     11e: 01 00        	nop	
+     120: 01 00        	nop	
+     122: 01 00        	nop	
+     124: 01 00        	nop	
+     126: 01 00        	nop	
+
+00000128 <test_begin>:
+     128: 99 02 3d 08  	vpack.d8.d16	wl0, x0
+     12c: 01 00        	nop	
+     12e: 01 00        	nop	
+     130: 01 00        	nop	
+     132: d9 81 02 00  	vlda	wl0, [p0, #0x0]
+
+00000136 <test_end>:
+     136: 19 96 03 02  	lda.tm	r11, [p2]
+     13a: 01 00        	nop	
+     13c: 01 00        	nop	
+     13e: 01 00        	nop	
+     140: 01 00        	nop	
+     142: 01 00        	nop	
+     144: 01 00        	nop	
+     146: 01 00        	nop	
+     148: 01 00        	nop	
+     14a: 99 a1 d8 12  	sub	r12, r11, r10
+     14e: 19 94 02 09  	st	r10, [p1, #0]
+     152: 19 96 06 09  	st	r11, [p1, #4]
+     156: 19 98 0a 09  	st	r12, [p1, #8]
+     15a: d9 81 06 09  	vst	wl0, [p1, #0x20]
+     15e: 59 76 36 18  	mov	p0, p3
+
+00000162 <probe_body_end>:

@@ -12,6 +12,18 @@ import subprocess
 import sys
 import tempfile
 
+from probe_checks import (
+    ProbeCheckError,
+    require_environment,
+    require_completion_marker,
+    require_zero_fixture,
+    self_test as run_probe_check_self_test,
+    physical_buffer_bases,
+    verify_control_flow,
+    verify_memory_accesses,
+    verify_sentinel_words,
+)
+
 HERE = Path(__file__).resolve().parent
 BUILD = Path(tempfile.mkdtemp(prefix="aie2_verified_flow-", dir="/tmp"))
 DEVICE = Path("/dev/accel/accel0")
@@ -49,6 +61,47 @@ P13_SECOND_STORE = {
 P13_ACCUMULATOR_INPUT = {"pair_half_srs": 0x23452345, "pair_half_conv": 0x3F803F80}
 P13_FIRST_RESULT_WORD = 15
 COMPLETION_MARKER = 0xB10B0001
+STATE_INITIALIZERS = (
+    ("s0", "mov s0, #0"), ("s1", "mov s1, #0"),
+    ("s2", "mov s2, #0"), ("s3", "mov s3, #0"),
+    ("crVaddSign", "mov crVaddSign, #0"),
+    ("crF2FMask", "mov crF2FMask, #0"),
+    ("crF2IMask", "mov crF2IMask, #0"),
+    ("crFPMask", "mov crFPMask, #0"),
+    ("crMCDEn", "mov crMCDEn, #1"),
+    ("crPackSign", "mov crPackSign, #0"),
+    ("crRnd", "mov crRnd, #0"),
+    ("crSCDEn", "mov crSCDEn, #1"),
+    ("crSRSSign", "mov crSRSSign, #0"),
+    ("crSat", "mov crSat, #0"),
+    ("crUPSSign", "mov crUPSSign, #0"),
+    ("crUnpackSign", "mov crUnpackSign, #0"),
+    ("lc", "movx lc, #0"),
+)
+
+
+def shared_initial_image(case_name):
+    """Return the exact per-case shared-buffer image used by MLIR and sentinels."""
+    initial = [INITIAL] * WORDS
+    p13_pair = case_name.startswith("p13_pair_")
+    p13_half_other = case_name.startswith("p13_half_other_")
+    p16_wrs = case_name.startswith("p16_wrs_vunpack_vst_")
+    p16_prm = case_name.startswith(("p16_prm_bundle_", "p16_prm_nonshared_bundle_"))
+    p16_cm = case_name.startswith("p16_cm_")
+
+    if p13_pair or p13_half_other:
+        initial = [STORE_OLD] * WORDS
+        variant = case_name.removeprefix("p13_").rsplit("_", 1)[0]
+        if variant in P13_ACCUMULATOR_INPUT:
+            initial[16:24] = [P13_ACCUMULATOR_INPUT[variant]] * 8
+    if p16_wrs:
+        initial[16:24] = [0x10203040] * 8
+        initial[24:32] = [0x55667788] * 8
+    if p16_prm:
+        initial[40] = 0x13572468
+    if p16_cm:
+        initial[16:24] = [0x00001234] * 8
+    return tuple(initial)
 
 
 @dataclass(frozen=True)
@@ -63,6 +116,10 @@ class Case:
     observe_words: int = 0
     timed: bool = True
     store_pair: tuple[str, str] | None = None
+    vector_exemptions: tuple[str, ...] = ()
+    preserve_state: tuple[str, ...] = ()
+    boardable: bool = True
+    pointer_buffers: tuple[tuple[str, str], ...] = ()
 
     @property
     def name(self):
@@ -80,6 +137,20 @@ class Case:
         same_bank_half_boundary = self.variant == "half_other_samebank" and self.distance == 6
         return 9 + self.packets + int(bank_stall or same_bank_half_boundary)
 
+    @property
+    def written_words(self):
+        # Shared-buffer words produced by the common observer-flow envelope.
+        written = {0, 3, 4, 8, 9, 10}
+        offset = self.output_word
+        for values in self.expected:
+            written.update(range(offset, offset + len(values)))
+            offset += len(values)
+        written.update(range(offset, offset + self.observe_words))
+        if self.variant == "pair_byte_samebank":
+            # The second test store intentionally targets shared word 5.
+            written.add(5)
+        return frozenset(written)
+
 
 def p13_store_pair_cases(variant, first, kind, *, same_bank=False):
     second = P13_SECOND_STORE[kind]
@@ -94,7 +165,9 @@ def p13_store_pair_cases(variant, first, kind, *, same_bank=False):
                               *test, "test_end:", f"p13_pair_snapshot {int(vector)}"])
         yield Case("P-13", variant, d, body, output_word=P13_FIRST_RESULT_WORD,
                    observe_words=0 if rejected else (9 if vector else 2),
-                   store_pair=stores)
+                   store_pair=stores,
+                   pointer_buffers=(("p1", "other_bank"),)
+                   if variant != "pair_byte_samebank" else ())
 
 
 def cases():
@@ -133,7 +206,8 @@ def cases():
     initial = INITIAL
     marker = 0x2468ACE0
     yield Case("P-17", "st_tm_bus_off", 0, "p17_st_tm",
-               ((initial, initial, initial),), output_word=1, timed=False)
+               ((initial, initial, initial),), output_word=1, timed=False,
+               boardable=False)
     yield Case("P-17", "st_tm_bus_late_enable", 0, "p17_st_tm",
                ((marker, marker, 0xB10B0001),), output_word=1, timed=False)
     for variant, pointer in (("half_other_samebank", "same"),
@@ -193,34 +267,20 @@ def compile_image(directory):
         def design():
             shim, target, observer = tile(0, 0), tile(0, 2), tile(0, 3)
             p13_pair = directory.name.startswith("p13_pair_")
-            p13_other = p13_pair or directory.name.startswith("p13_half_other_")
+            p13_half_other = directory.name.startswith("p13_half_other_")
+            p13_other = p13_pair or p13_half_other
             p16_wrs = directory.name.startswith("p16_wrs_vunpack_vst_")
             p16_prm = directory.name.startswith(("p16_prm_bundle_", "p16_prm_nonshared_bundle_"))
             p16_cm = directory.name.startswith("p16_cm_")
-            initial = np.full(WORDS, INITIAL, dtype=np.int32)
+            shared_initial = np.asarray(shared_initial_image(directory.name), dtype=np.int32)
             if p13_other:
-                initial.fill(STORE_OLD)
-                shared_initial = initial.copy()
-                variant = directory.name.removeprefix("p13_").rsplit("_", 1)[0]
-                if variant in P13_ACCUMULATOR_INPUT:
-                    shared_initial[16:24] = P13_ACCUMULATOR_INPUT[variant]
+                other_initial = np.full(WORDS, STORE_OLD, dtype=np.int32)
                 shared = buffer(target, tensor, name="shared", address=0x8000,
                                 initial_value=shared_initial)
                 other_bank = buffer(target, tensor, name="other_bank", address=0xC000,
-                                    initial_value=initial)
-            elif p16_wrs or p16_prm or p16_cm:
-                shared_initial = initial.copy()
-                if p16_wrs:
-                    shared_initial[16:24] = [0x10203040] * 8
-                    shared_initial[24:32] = [0x55667788] * 8
-                if p16_prm:
-                    shared_initial[40] = 0x13572468
-                if p16_cm:
-                    shared_initial[16:24] = [0x00001234] * 8
-                shared = buffer(target, tensor, name="shared",
-                                initial_value=shared_initial)
+                                    initial_value=other_initial)
             else:
-                shared = buffer(target, tensor, name="shared", initial_value=initial)
+                shared = buffer(target, tensor, name="shared", initial_value=shared_initial)
             start = object_fifo("start", shim, target, 1, tensor)
             output = object_fifo("output", observer, shim, 1, tensor)
             obj = str(directory / "probe.o")
@@ -349,10 +409,13 @@ def build_case(case, directory, template, peano, env):
         f"    {case.body}\n"
         "    mov p0, p3\n"
     )
-    source.write_text(template.replace("TARGET_BODY", body))
+    preserve_state = set(case.preserve_state)
+    state_init = "".join(f"    {instruction}\n" for register, instruction in STATE_INITIALIZERS
+                          if register not in preserve_state)
+    prepared_template = template.replace("STATE_INIT", state_init.rstrip())
+    source.write_text(prepared_template.replace("TARGET_BODY", body))
     fixture = [0] * WORDS
-    if case.variant == "srs":
-        fixture[16:24] = [0x23452345] * 8
+    require_zero_fixture(fixture)
     (directory / "input.bin").write_bytes(BUFFER_LAYOUT.pack(*fixture))
 
     asm_log = directory / "assembler.log"
@@ -377,8 +440,20 @@ def build_case(case, directory, template, peano, env):
         if command([peano / "llvm-objdump", "-dr", binary], log, env, timeout=20):
             raise RuntimeError(f"disassembly failed; see {log}")
 
-    linked = (directory / "linked.dis").read_text()
     physical = (directory / "input_with_addresses.mlir").read_text()
+    buffer_bases = physical_buffer_bases(physical)
+    shared_base = buffer_bases["shared"]
+    pointer_offsets = []
+    for register, buffer_name in case.pointer_buffers:
+        if buffer_name not in buffer_bases:
+            raise RuntimeError(f"physical MLIR has no buffer named {buffer_name}")
+        pointer_offsets.append((register, buffer_bases[buffer_name] - shared_base))
+
+    linked = (directory / "linked.dis").read_text()
+    verify_memory_accesses(linked, shared_base=shared_base,
+                           vector_exemptions=case.vector_exemptions,
+                           initial_pointer_offsets=pointer_offsets)
+    verify_control_flow(linked)
     exits = [line for line in physical.splitlines() if "aie.masterset" in line]
     if not exits or any("keep_pkt_header = true" not in line for line in exits):
         raise RuntimeError("missing keep_pkt_header = true on a packet route")
@@ -424,17 +499,28 @@ def run_case(case, directory, repeat, env, ready_file, writer):
     xrt_state = xrt_match.group(1) if xrt_match else ""
 
     words = BUFFER_LAYOUT.unpack(output.read_bytes())
+    try:
+        require_completion_marker(words, COMPLETION_MARKER)
+    except ProbeCheckError:
+        writer.writerow((case.probe, case.variant, case.distance, case.conflict_slot, repeat,
+                         "completion marker", f"0x{words[3]:08x}", "", "", "",
+                         "INCOMPLETE", f"0x{words[3]:08x}", xrt_state))
+        raise RuntimeError(
+            f"completion marker missing for {case.name}; stop the batch and run "
+            "acq_control health check before any further dispatch")
+    try:
+        verify_sentinel_words(words, initial_image=shared_initial_image(case.name),
+                              allowed_words=case.written_words)
+    except ProbeCheckError as exc:
+        raise RuntimeError(f"{exc}; stop and run acq_control health check before any further dispatch") from exc
     start, end, cycles = words[OUTPUT_BASE_WORD:OUTPUT_BASE_WORD + 3]
     timing_ok = (not case.timed or
                  cycles == case.cycles == ((end - start) & 0xFFFFFFFF))
     if case.store_pair:
         actual = words[case.output_word:case.output_word + case.observe_words]
-        complete = words[3] == COMPLETION_MARKER
         timer_consistent = cycles == ((end - start) & 0xFFFFFFFF)
         verdict = "OBSERVE"
-        if not complete:
-            verdict = "INCOMPLETE"
-        elif not timer_consistent:
+        if not timer_consistent:
             verdict = "TIMER_MISMATCH"
         elif case.probe == "P-16" and case.timed and cycles != case.cycles:
             verdict = "TIMER_MISMATCH"
@@ -466,16 +552,12 @@ def run_case(case, directory, repeat, env, ready_file, writer):
     if case.observe_words:
         actual = words[offset:offset + case.observe_words]
         observed.append(actual)
-        complete = case.probe != "P-16" or words[3] == COMPLETION_MARKER
-        verdict = ("INCOMPLETE" if not complete else
-                   "OBSERVE" if timing_ok else "FAIL")
+        verdict = "OBSERVE" if timing_ok else "FAIL"
         writer.writerow((case.probe, case.variant, case.distance, case.conflict_slot, repeat,
                          "observe only", " ".join(f"0x{value:08x}" for value in actual),
                          start, end, cycles, verdict,
                          f"0x{words[3]:08x}" if case.probe == "P-16" else "", xrt_state))
         if not timing_ok:
-            passed = False
-        if not complete:
             passed = False
     return cycles, tuple(observed), passed
 
@@ -519,7 +601,21 @@ def main():
     parser.add_argument("--repeat", type=int, default=3, help="dispatches per case (default: 3)")
     parser.add_argument("--ready-file", type=Path,
                         help="require this handoff file before every dispatch")
+    parser.add_argument("--self-test", action="store_true",
+                        help="exercise static probe checks with known unsafe patterns")
+    parser.add_argument("--self-test-disassembly", type=Path,
+                        help="linked.dis for replaying a real unsafe vector-store setup")
     args = parser.parse_args()
+    if args.self_test:
+        shared_base = None
+        if args.self_test_disassembly is not None:
+            physical_path = args.self_test_disassembly.with_name("input_with_addresses.mlir")
+            if not physical_path.is_file():
+                parser.error(f"missing physical MLIR next to {args.self_test_disassembly}")
+            bases = physical_buffer_bases(physical_path.read_text())
+            shared_base = bases["shared"]
+        print(f"probe checks self-test passed ({run_probe_check_self_test(args.self_test_disassembly, shared_base=shared_base)} negative cases)")
+        return 0
     if args.repeat < 1:
         parser.error("--repeat must be positive")
     if not args.compile_only and args.ready_file is None:
@@ -527,8 +623,15 @@ def main():
     selected = [case for case in cases() if fnmatchcase(case.name, args.case)]
     if not selected:
         parser.error("no matching cases")
-    if "PEANO_INSTALL_DIR" not in os.environ:
-        parser.error("set PEANO_INSTALL_DIR to the llvm-aie installation directory")
+    if not args.compile_only:
+        unboardable = [case.name for case in selected if not case.boardable]
+        if unboardable:
+            parser.error("selected case(s) intentionally do not complete and are compile-only: " +
+                         ", ".join(unboardable))
+    try:
+        require_environment()
+    except ProbeCheckError as exc:
+        parser.error(str(exc))
     peano = Path(os.environ["PEANO_INSTALL_DIR"]).resolve() / "bin"
 
     directory = Path(tempfile.mkdtemp(prefix="run-", dir=BUILD))
@@ -539,12 +642,19 @@ def main():
     runnable = [case for case in selected if case.expected or case.observe_words]
     print(f"{directory} ({len(runnable)} runnable, {len(selected) - len(runnable)} bundle checks)",
           flush=True)
+    build_failures = []
     for case in selected:
         try:
             build_case(case, directory / case.name, template, peano, env)
         except (OSError, RuntimeError, ValueError, IndexError) as exc:
             print(f"{case.probe} FAIL ({case.name}): {exc}", file=sys.stderr)
-            return 1
+            build_failures.append((case.name, str(exc)))
+    if build_failures:
+        print(f"Offline build/static checks failed for {len(build_failures)} case(s):",
+              file=sys.stderr)
+        for name, reason in build_failures:
+            print(f"  {name}: {reason}", file=sys.stderr)
+        return 1
     if args.compile_only:
         print("Offline build and packet checks passed")
         return 0
@@ -588,6 +698,12 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] != ["--self-test"]:
+        try:
+            require_environment()
+        except ProbeCheckError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(2)
     if sys.argv[1:2] == ["--compile-image"]:
         compile_image(Path(sys.argv[2]))
     elif sys.argv[1:2] == ["--dispatch-image"]:

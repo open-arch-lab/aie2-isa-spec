@@ -267,8 +267,6 @@ test_end:
     st r7, [p1, #32]
     .endif
     mov p0, p3
-    movxm r8, #0xb10b0001
-    st r8, [p0, #12]
 .endm
 
 .macro p13 kind, d
@@ -535,10 +533,13 @@ test_end:
 .globl control_target
 .type control_target,@function
 control_target:
+STATE_INIT
     movxm r4, #0x13579bdf
     gap 8
     st r4, [p0, #0]
+probe_body_begin:
 TARGET_BODY
+probe_body_end:
     movxm r4, #0xb10b0001
     gap 8
     st r4, [p0, #12]
