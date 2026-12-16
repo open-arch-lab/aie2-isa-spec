@@ -691,19 +691,30 @@ def verify_p06_stream(physical_mlir, target, observer, *, vector, control, paylo
 
     packets = _stream_packets(target.partition("<p06_probe>:")[2].partition("<probe_body_end>:")[0])
     gate = _single_packet(packets, "acq #0x3f, r4")
+    entry_reads = [i for i, packet in enumerate(packets) if packet == "mov r5, srss0"]
+    if len(entry_reads) != 2:
+        raise ProbeCheckError("expected entry and post-read srSS0 snapshots")
+    entry_status, status = entry_reads
+    entry_save = _single_packet(packets, "st r5, [p7, #36]")
     empty = _single_packet(packets, "mov.nb r9, ss")
-    status = _single_packet(packets, "mov r5, srss0")
     save = _single_packet(packets, "st r5, [p7, #28]")
     start = _single_packet(packets, "lda.tm r10, [p2]")
     stop = _single_packet(packets, "st r12, [p7, #12]")
     read = _single_packet(packets, "mov r7, ss")
     tag = _single_packet(packets, "st r7, [p7, #32]")
     done = _single_packet(packets, "st r8, [p7, #0]")
-    if not (gate + 5 <= empty and empty + 8 <= status and status + 8 <= save < start):
+    if not (entry_status + 8 <= entry_save < empty and gate + 5 <= empty
+            and empty + 8 <= status and status + 8 <= save < start):
         raise ProbeCheckError("unsafe gate, nonblocking SS or srSS0 spacing")
     if not (start < stop < tag < done and read + 7 <= tag and
             (stop < read if control else start < read < stop)):
         raise ProbeCheckError("SS read or payload store outside its intended window")
+
+    snapshot = observer.partition("<p06_observer_memory_begin>:")[2].partition(
+        "<p06_observer_memory_end>:")[0]
+    if not re.search(r"\bvlda\s+wl1,\s*\[p5,\s*#(?:0xc0|192)\]", snapshot,
+                     re.IGNORECASE):
+        raise ProbeCheckError("observer snapshot does not cover shared words 48–55")
 
 
 def verify_lock_bindings(physical_mlir, target_disassembly, observer_disassembly, *,

@@ -31,8 +31,15 @@ probe_body_begin:
     // The start gate and test lock are both declared on the tested tile.
     acq #P06_GATE_LOCK, r4
     st r13, [p7, #16]
+    .if P06_STREAM
+    // Preserve the incoming status before the empty nonblocking read updates it.
+    mov r5, srSS0
+    gap 8
+    st r5, [p7, #36]
+    .else
     // Commit the gate breadcrumb before a potentially stalled timer access.
     gap 8
+    .endif
     .if P06_STREAM
     // An empty nonblocking read consumes nothing. Only its E8 status is valid.
     mov.nb r9, SS

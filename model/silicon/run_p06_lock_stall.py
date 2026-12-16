@@ -42,7 +42,7 @@ CASES = {
 }
 SS_TAGS = {case: 0x5EC0 + index for index, case in enumerate(
     case for case in CASES if case.startswith("p06_ss_"))}
-SS_STATUS_WORD, SS_PAYLOAD_WORD = 47, 48
+SS_STATUS_WORD, SS_PAYLOAD_WORD, SS_STATUS_ENTRY_WORD = 47, 48, 49
 OLD, NEW, DEST_OLD = 0x11223344, 0x55667788, 0xA5A55A5A
 OLD_LANES = tuple(0x10203040 + index * 0x01010101 for index in range(8))
 NEW_LANES = tuple(0x55667788 + index * 0x01010101 for index in range(8))
@@ -56,7 +56,8 @@ BREADCRUMB_WORDS = slice(44, 47)
 BREADCRUMBS = (0x5A170001, 0x5A170002, 0x5A170003)
 COMPLETION = 0x5A172E0F
 FIELDS = ("case", "stall_type", "run_id", "status", "expected", "observed", "source",
-          "ss_status", "ss_payload", "completion", "breadcrumbs", "check", "expected_ok")
+          "srSS0_entry", "srSS0_snapshot", "ss_payload", "completion", "breadcrumbs",
+          "check", "expected_ok", "classification")
 
 
 def shared_image(vector):
@@ -66,6 +67,18 @@ def shared_image(vector):
     if vector:
         image[24:32] = DEST_LANES
     return tuple(image)
+
+
+def _ss_read_succeeded(status):
+    return bool(status & 0x2)
+
+
+def self_test_ss_status_bits():
+    expected = {0: False, 1: False, 2: True, 3: True}
+    for status, has_data in expected.items():
+        if _ss_read_succeeded(status) != has_data:
+            raise AssertionError(f"incorrect srSS0 bit1 classification for 0x{status:x}")
+    return len(expected)
 
 
 def emit_design(directory, case, *, diag_early_start=False):
@@ -418,7 +431,7 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
     allowed = {*range(8, 8 + count), *range(32, 32 + count),
                *range(MARKER_WORD, BREADCRUMB_WORDS.stop)}
     if case in SS_TAGS:
-        allowed.update((SS_STATUS_WORD, SS_PAYLOAD_WORD))
+        allowed.update((SS_STATUS_WORD, SS_PAYLOAD_WORD, SS_STATUS_ENTRY_WORD))
     try:
         if not diag_early_start:
             require_completion_marker(words, COMPLETION, word=MARKER_WORD)
@@ -429,12 +442,10 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
             f"{exc}; stop the batch and run acq_control health check before another dispatch") from exc
     observed = words[32:32 + count]
     source = words[8:8 + count]
+    ss_entry = words[SS_STATUS_ENTRY_WORD] if case in SS_TAGS else None
     ss_status = words[SS_STATUS_WORD] if case in SS_TAGS else None
     ss_payload = words[SS_PAYLOAD_WORD] if case in SS_TAGS else None
-    if case in SS_TAGS and ss_status != 0:
-        raise RuntimeError(
-            f"nonblocking empty-SS check found residual data (srSS0={ss_status}); "
-            "stop the batch and run acq_control health check before another dispatch")
+    ss_residual = case in SS_TAGS and _ss_read_succeeded(ss_status)
     if case in SS_TAGS and ss_payload != SS_TAGS[case]:
         raise RuntimeError(
             f"SS payload marker mismatch: got 0x{ss_payload:08x}, "
@@ -452,21 +463,34 @@ def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_sta
         checks.append("control consumer value does not match the expected d=6/d=7 value")
     if source != (NEW_LANES if vector else (NEW,)):
         checks.append("snapshot does not show the new source value")
+    if ss_residual:
+        checks.append(f"nonblocking empty-SS read succeeded (srSS0=0x{ss_status:08x})")
     if not diag_early_start and breadcrumbs != BREADCRUMBS:
         checks.append("missing or unexpected progress breadcrumbs")
     if not is_control or vector_fallback:
         status = "OBSERVED"
     else:
         status = "PASS" if expected_ok else "FAIL"
+    if ss_residual:
+        status = "ERROR"
+    classification = ("control expected" if is_control and expected_ok else
+                      "control mismatch" if is_control else "observation only")
+    if case in SS_TAGS:
+        classification += (f"; srSS0 entry=0x{ss_entry:08x}, "
+                           f"empty-read=0x{ss_status:08x}")
+        if ss_entry & 1 or ss_status & 1:
+            classification += "; srSS0 bit0=1 (TLAST status; unexplained)"
     row = (case, "ss" if case in SS_TAGS else "lock", run_id, status,
            " ".join(f"0x{value:08x}" for value in expected) if is_control else "",
            " ".join(f"0x{value:08x}" for value in observed),
            " ".join(f"0x{value:08x}" for value in source),
+           "" if ss_entry is None else f"0x{ss_entry:08x}",
            "" if ss_status is None else f"0x{ss_status:08x}",
            "" if ss_payload is None else f"0x{ss_payload:08x}",
            f"0x{complete:08x};cycles={cycles};start={start};end={end}",
            " ".join(f"0x{value:08x}" for value in breadcrumbs),
-           "; ".join(checks), ("yes" if expected_ok else "no") if is_control else "")
+           "; ".join(checks), ("yes" if expected_ok else "no") if is_control else "",
+           classification)
     writer.writerow(row)
     return row
 
@@ -484,7 +508,10 @@ def main():
                         help="require this handoff file before every dispatch")
     args = parser.parse_args()
     if args.self_test:
-        print(f"probe checks self-test passed ({run_probe_check_self_test()} cases)")
+        checks = run_probe_check_self_test()
+        status_checks = self_test_ss_status_bits()
+        print(f"probe checks self-test passed ({checks} cases + "
+              f"{status_checks} srSS0 bit checks)")
         return 0
     selected = [case for case in CASES if fnmatchcase(case, args.case)]
     if not selected or args.repeat < 1:
@@ -526,13 +553,15 @@ def main():
                                    diag_early_start=args.diag_early_start)
                     file.flush()
                     print(f"{case} #{run_id}: {row[3]} {row[5]}", flush=True)
-                    if row[3] == "FAIL":
-                        print("stopping the batch after a readback mismatch", file=sys.stderr)
+                    if row[3] in ("FAIL", "ERROR"):
+                        print("stopping the batch after a readback or residual-status failure",
+                              file=sys.stderr)
                         return 1
                 except (OSError, RuntimeError, ValueError, IndexError,
                         subprocess.TimeoutExpired) as exc:
                     writer.writerow((case, "ss" if case in SS_TAGS else "lock", run_id,
-                                     "ERROR", "", "", "", "", "", "", "", str(exc), ""))
+                                     "ERROR", "", "", "", "", "", "", "", "",
+                                     str(exc), "", "dispatch error"))
                     file.flush()
                     print(f"{case} #{run_id}: ERROR {exc}", file=sys.stderr)
                     return 1
