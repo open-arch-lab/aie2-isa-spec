@@ -457,13 +457,15 @@ void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) 
 \midrule
 \endhead
 \isacode{mov \$mRa,\allowbreak{} SS} & \isacode{lda} & \isacode{nb=0}, \isacode{\$mRa \ensuremath{\in} r0..31} & 写 \isacode{srSS0} (\isacode{E8}) & 7 拍 & 阻塞读 32-bit，\isacode{E7} 写回 \isacode{mRa}（\isacode{srSS0 = 2 |\allowbreak{} tlast}） \\
-\isacode{mov.nb \$mRa,\allowbreak{} SS} & \isacode{lda} & \isacode{nb=1}, \isacode{\$mRa \ensuremath{\in} r0..31} & 写 \isacode{srSS0} (\isacode{E8}) & 7 拍 & 非阻塞读：流空时 \isacode{srSS0 = 0}，成功时 \isacode{srSS0 = 2 |\allowbreak{} tlast} \\
+\isacode{mov.nb \$mRa,\allowbreak{} SS} & \isacode{lda} & \isacode{nb=1}, \isacode{\$mRa \ensuremath{\in} r0..31} & 写 \isacode{srSS0} (\isacode{E8}) & 7 拍 & 非阻塞读：流空时 \isacode{srSS0[1] = 0}，成功时 \isacode{srSS0 = 2 |\allowbreak{} tlast} \\
 \isacode{mov[.nb][.tlast] ms,\allowbreak{} \$src[,\allowbreak{} r28]} & \isacode{st} & \isacode{\$src \ensuremath{\in} OP\_\allowbreak{}mSclMS} (\isacode{r/\allowbreak{}p/\allowbreak{}m/\allowbreak{}dj/\allowbreak{}dn/\allowbreak{}dc}) & \isacode{.nb} 写 \isacode{srMS0} (\isacode{E3}) & \isacode{E1 读} & 32-bit 字写入 \isacode{MS} \\
 \isacode{mov.ph[.nb][.tlast] ms,\allowbreak{} \$id,\allowbreak{} \$pcktType[,\allowbreak{} r28]} & \isacode{st} & \isacode{\$id \ensuremath{\in} r0..31} (\isacode{[4:0]} 为 5b 流 ID), \isacode{\$pcktType \ensuremath{\in} imm3} & \isacode{.nb} 写 \isacode{srMS0} (\isacode{E3}) & \isacode{E1 读} & 组装数据包头，\isacode{[31]} 为奇校验：\isacode{\{\allowbreak{}odd\_\allowbreak{}parity[31],\allowbreak{} 3'b0,\allowbreak{} src\_\allowbreak{}col[6:0],\allowbreak{} src\_\allowbreak{}row[4:0],\allowbreak{} 1'b0,\allowbreak{} pcktType[2:0],\allowbreak{} 7'b0,\allowbreak{} id[4:0]\}} \\
 \isacode{mov.cph[.nb][.tlast] ms,\allowbreak{} \$addr,\allowbreak{} \$nw,\allowbreak{} \$op,\allowbreak{} \$id[,\allowbreak{} r28]} & \isacode{st} & \isacode{\$addr \ensuremath{\in} m0..7}, \isacode{\$nw \ensuremath{\in} imm2}, \isacode{\$op \ensuremath{\in} imm2}, \isacode{\$id \ensuremath{\in} eR} & \isacode{.nb} 写 \isacode{srMS0} (\isacode{E3}) & \isacode{E1 读} & 组装控制包头，\isacode{[31]} 为奇校验：\isacode{\{\allowbreak{}odd\_\allowbreak{}parity[31],\allowbreak{} 2'b0,\allowbreak{} id[4:0],\allowbreak{} op[1:0],\allowbreak{} nw[1:0],\allowbreak{} addr[19:0]\}}（\isacode{nw} = 字数 - 1） \\
 \bottomrule
 \end{longtable}
 \endgroup
+
+\isacode{mov.nb \$mRa,\allowbreak{} SS} 流空时只保证 \isacode{srSS0} 的 \isacode{bit 1} 为 \isacode{0}，\isacode{bit 0} 不保证为 \isacode{0}（8845HS 实测空读后偶尔为 \isacode{1}）。判断是否读到数据只看 \isacode{bit 1}。
 
 \begin{isanote}{说明}
 分组交换模式下，每跳仲裁器匹配包头后把输出端口锁给当前包，直到收到 \isacode{TLAST = 1} 才释放。包的最后一拍须用 \isacode{mov.tlast ms,\allowbreak{} ...}（或置 \isacode{r28[0] = 1}）。漏发 \isacode{TLAST} 会使沿途端口和仲裁器一直被占用，共享它们的后续分组流被阻塞，反压逐跳传播。

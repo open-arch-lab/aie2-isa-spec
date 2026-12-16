@@ -157,10 +157,12 @@ Slot: st (21-bit) | Format: MOV.PH (Row 1, lsb=100) & MOV.CPH (Row 2, lsb=000) P
 | 助记符 | 槽 | 操作数 | 状态更新 | 延迟 | 行为 |
 |---|---|---|---|---:|---|
 | `mov $mRa, SS` | `lda` | `nb=0`, `$mRa ∈ r0..31` | 写 `srSS0` (`E8`) | 7 拍 | 阻塞读 32-bit，`E7` 写回 `mRa`（`srSS0 = 2 \| tlast`） |
-| `mov.nb $mRa, SS` | `lda` | `nb=1`, `$mRa ∈ r0..31` | 写 `srSS0` (`E8`) | 7 拍 | 非阻塞读：流空时 `srSS0 = 0`，成功时 `srSS0 = 2 \| tlast` |
+| `mov.nb $mRa, SS` | `lda` | `nb=1`, `$mRa ∈ r0..31` | 写 `srSS0` (`E8`) | 7 拍 | 非阻塞读：流空时 `srSS0[1] = 0`，成功时 `srSS0 = 2 \| tlast` |
 | `mov[.nb][.tlast] ms, $src[, r28]` | `st` | `$src ∈ OP_mSclMS` (`r/p/m/dj/dn/dc`) | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 32-bit 字写入 `MS` |
 | `mov.ph[.nb][.tlast] ms, $id, $pcktType[, r28]` | `st` | `$id ∈ r0..31` (`[4:0]` 为 5b 流 ID), `$pcktType ∈ imm3` | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 组装数据包头，`[31]` 为奇校验：`{odd_parity[31], 3'b0, src_col[6:0], src_row[4:0], 1'b0, pcktType[2:0], 7'b0, id[4:0]}` |
 | `mov.cph[.nb][.tlast] ms, $addr, $nw, $op, $id[, r28]` | `st` | `$addr ∈ m0..7`, `$nw ∈ imm2`, `$op ∈ imm2`, `$id ∈ eR` | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 组装控制包头，`[31]` 为奇校验：`{odd_parity[31], 2'b0, id[4:0], op[1:0], nw[1:0], addr[19:0]}`（`nw` = 字数 - 1） |
+
+`mov.nb $mRa, SS` 流空时只保证 `srSS0` 的 `bit 1` 为 `0`，`bit 0` 不保证为 `0`（8845HS 实测空读后偶尔为 `1`）。判断是否读到数据只看 `bit 1`。
 
 > [!NOTE]
 > 分组交换模式下，每跳仲裁器匹配包头后把输出端口锁给当前包，直到收到 `TLAST = 1` 才释放。包的最后一拍须用 `mov.tlast ms, ...`（或置 `r28[0] = 1`）。漏发 `TLAST` 会使沿途端口和仲裁器一直被占用，共享它们的后续分组流被阻塞，反压逐跳传播。
