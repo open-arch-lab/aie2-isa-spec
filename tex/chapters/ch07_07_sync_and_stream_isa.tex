@@ -465,7 +465,9 @@ void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) 
 \end{longtable}
 \endgroup
 
-\isacode{mov.nb \$mRa,\allowbreak{} SS} 流空时只保证 \isacode{srSS0} 的 \isacode{bit 1} 为 \isacode{0}，\isacode{bit 0} 不保证为 \isacode{0}（8845HS 实测空读后偶尔为 \isacode{1}）。判断是否读到数据只看 \isacode{bit 1}。
+\isacode{mov.nb \$mRa,\allowbreak{} SS} 流空时，\isacode{srSS0} 的 \isacode{bit 1} 为 \isacode{0}，\isacode{bit 0} 等于该输入端口上一个字的 \isacode{TLAST}（8845HS 实测）。这个状态在核复位后仍保留在端口一侧，不表示本次读到了什么。判断是否读到数据只看 \isacode{bit 1}。
+
+阻塞 \isacode{mov \$mRa,\allowbreak{} SS} 之后 1～5 个包内发射的 load，可能在停顿生效之前读存储，读不到发送方在发流之前写入的数据（8845HS 实测），见 §1.2 第 3 条。
 
 \begin{isanote}{说明}
 分组交换模式下，每跳仲裁器匹配包头后把输出端口锁给当前包，直到收到 \isacode{TLAST = 1} 才释放。包的最后一拍须用 \isacode{mov.tlast ms,\allowbreak{} ...}（或置 \isacode{r28[0] = 1}）。漏发 \isacode{TLAST} 会使沿途端口和仲裁器一直被占用，共享它们的后续分组流被阻塞，反压逐跳传播。

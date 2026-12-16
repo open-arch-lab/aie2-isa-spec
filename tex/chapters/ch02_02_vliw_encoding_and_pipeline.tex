@@ -703,7 +703,7 @@ Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{ac
   \item 锁指令到之后的访存：$8-$ 首次访存拍 $+1$，\isacode{acq} 之后的 \isacode{lda} 为 4 个包。
 \end{itemize}
 
-  源码注释称这些是保守值，因为锁请求到达核心的延迟在 ISA 中没有完整描述。Peano 编译“写缓冲区后释放锁”的 kernel 时生成的间隔确为 4/6/10 个包。实测：消费者核在 \isacode{acq} 之后相隔 1～3 个包执行 \isacode{lda}，即使生产者早已写完并 \isacode{rel}、消费者在 \isacode{acq} 处停顿了约 145 拍，仍读到旧值；相隔 4 个包起稳定读到新值。因此 \isacode{acq} 之后 3 个包内的访存可能在锁获取生效之前执行。存储到 \isacode{rel} 一侧的实测如下。消费者有两种：相邻核（\isacode{acq} 后隔 4 个包读），以及本 Tile 的 MM2S DMA（BD 带锁获取）。相邻核这条路径从 \isacode{rel} 到消费者实际访存约 5～6 拍，不足以暴露更短的窗口，所以相邻核的结果只是下界参考，不能由此得出存储的最小提交距离；DMA 消费者更能反映存储的提交时刻。\isacode{rel} 先于存储执行时 DMA 读到旧值（3/3）。
+  源码注释称这些是保守值，因为锁请求到达核心的延迟在 ISA 中没有完整描述。Peano 编译“写缓冲区后释放锁”的 kernel 时生成的间隔确为 4/6/10 个包。实测：消费者核在 \isacode{acq} 之后相隔 1～3 个包执行 \isacode{lda}（\isacode{acq} 与 \isacode{lda} 同包时也读到旧值，见 §1.2 第 3 条），即使生产者早已写完并 \isacode{rel}、消费者在 \isacode{acq} 处停顿了约 145 拍，仍读到旧值；相隔 4 个包起稳定读到新值。因此 \isacode{acq} 之后 3 个包内的访存可能在锁获取生效之前执行。存储到 \isacode{rel} 一侧的实测如下。消费者有两种：相邻核（\isacode{acq} 后隔 4 个包读），以及本 Tile 的 MM2S DMA（BD 带锁获取）。相邻核这条路径从 \isacode{rel} 到消费者实际访存约 5～6 拍，不足以暴露更短的窗口，所以相邻核的结果只是下界参考，不能由此得出存储的最小提交距离；DMA 消费者更能反映存储的提交时刻。\isacode{rel} 先于存储执行时 DMA 读到旧值（3/3）。
 \begin{itemize}
   \item 存储与 \isacode{rel} 同包时：\isacode{st}、\isacode{vst}、\isacode{vst.srs}、\isacode{vst.conv}、\isacode{vst.pack} 的数据，两种消费者都读到新值；\isacode{st.s8}、\isacode{st.s16} 读到旧值（相邻核消费 \isacode{st.s8} 的 4 次中有 1 次读到新值）。
   \item 相隔 1 个包：相邻核消费者对各类存储都读到新值；DMA 消费者对 \isacode{st.s8} 10 次中 4 次、对 \isacode{st.s16} 3 次中 1 次读到新值；相隔 2～12 个包稳定读到新值。

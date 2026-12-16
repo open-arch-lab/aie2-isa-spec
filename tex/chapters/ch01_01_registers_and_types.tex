@@ -299,7 +299,7 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 状态 (\isacode{sr*}) & \isacode{srFPFlags} & \isacode{0b0100} (\isacode{4}) & 5b / — & \isacode{vec} 槽浮点运算异常粘滞标志（在 \isacode{E7} 更新） \\
 状态 (\isacode{sr*}) & \isacode{srMS0} & \isacode{0b0101} (\isacode{5}) & 1b / — & 非阻塞主流写出（\isacode{mov.nb ms,\allowbreak{} ...}）成功标志（\isacode{E3} 更新） \\
 状态 (\isacode{sr*}) & \isacode{srSRS\_\allowbreak{}of} & \isacode{0b0110} (\isacode{6}) & 1b / — & \isacode{VSRS} / \isacode{VSRSM} / \isacode{VST.SRS} 饱和溢出粘滞标志（\isacode{E3} 更新） \\
-状态 (\isacode{sr*}) & \isacode{srSS0} & \isacode{0b0111} (\isacode{7}) & 2b / — & 从流读取状态（\isacode{bit 0} = \isacode{TLAST}，\isacode{bit 1} = 读取成功；非阻塞空时 \isacode{bit 1} 为 \isacode{0}、\isacode{bit 0} 不保证为 \isacode{0}，普通字为 \isacode{2}，尾字为 \isacode{3}，\isacode{E8} 更新） \\
+状态 (\isacode{sr*}) & \isacode{srSS0} & \isacode{0b0111} (\isacode{7}) & 2b / — & 从流读取状态（\isacode{bit 0} = \isacode{TLAST}，\isacode{bit 1} = 读取成功；非阻塞空时 \isacode{bit 1} 为 \isacode{0}，\isacode{bit 0} 为该输入端口上一个字的 \isacode{TLAST}，普通字为 \isacode{2}，尾字为 \isacode{3}，\isacode{E8} 更新） \\
 状态 (\isacode{sr*}) & \isacode{srSparse\_\allowbreak{}of} & \isacode{0b1000} (\isacode{8}) & 1b / — & 稀疏加载掩码溢出标志（\isacode{E6} 更新） \\
 状态 (\isacode{sr*}) & \isacode{srUPS\_\allowbreak{}of} & \isacode{0b1001} (\isacode{9}) & 1b / — & \isacode{VUPS} / \isacode{VLDA.UPS} 饱和标志 \\
 \bottomrule

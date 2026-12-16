@@ -162,7 +162,9 @@ Slot: st (21-bit) | Format: MOV.PH (Row 1, lsb=100) & MOV.CPH (Row 2, lsb=000) P
 | `mov.ph[.nb][.tlast] ms, $id, $pcktType[, r28]` | `st` | `$id ∈ r0..31` (`[4:0]` 为 5b 流 ID), `$pcktType ∈ imm3` | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 组装数据包头，`[31]` 为奇校验：`{odd_parity[31], 3'b0, src_col[6:0], src_row[4:0], 1'b0, pcktType[2:0], 7'b0, id[4:0]}` |
 | `mov.cph[.nb][.tlast] ms, $addr, $nw, $op, $id[, r28]` | `st` | `$addr ∈ m0..7`, `$nw ∈ imm2`, `$op ∈ imm2`, `$id ∈ eR` | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 组装控制包头，`[31]` 为奇校验：`{odd_parity[31], 2'b0, id[4:0], op[1:0], nw[1:0], addr[19:0]}`（`nw` = 字数 - 1） |
 
-`mov.nb $mRa, SS` 流空时只保证 `srSS0` 的 `bit 1` 为 `0`，`bit 0` 不保证为 `0`（8845HS 实测空读后偶尔为 `1`）。判断是否读到数据只看 `bit 1`。
+`mov.nb $mRa, SS` 流空时，`srSS0` 的 `bit 1` 为 `0`，`bit 0` 等于该输入端口上一个字的 `TLAST`（8845HS 实测）。这个状态在核复位后仍保留在端口一侧，不表示本次读到了什么。判断是否读到数据只看 `bit 1`。
+
+阻塞 `mov $mRa, SS` 之后 1～5 个包内发射的 load，可能在停顿生效之前读存储，读不到发送方在发流之前写入的数据（8845HS 实测），见 §1.2 第 3 条。
 
 > [!NOTE]
 > 分组交换模式下，每跳仲裁器匹配包头后把输出端口锁给当前包，直到收到 `TLAST = 1` 才释放。包的最后一拍须用 `mov.tlast ms, ...`（或置 `r28[0] = 1`）。漏发 `TLAST` 会使沿途端口和仲裁器一直被占用，共享它们的后续分组流被阻塞，反压逐跳传播。
