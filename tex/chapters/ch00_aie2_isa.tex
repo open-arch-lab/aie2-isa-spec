@@ -141,8 +141,14 @@ AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\all
 
 \begin{enumerate}
   \item 上表取自工具链实际生成的机器码。mlir-aie \isacode{AIETargetModel} 给出 AIE2 的 S/W/N/E 基址 \isacode{0x40000/\allowbreak{}0x50000/\allowbreak{}0x60000/\allowbreak{}0x70000}，其链接脚本把本核 \isacode{.data} 与栈放在 \isacode{0x70000} 起；Peano \isacode{aiev2intrin.h} 的 \isacode{read\_\allowbreak{}tm}/\isacode{write\_\allowbreak{}tm} 默认 TM 基址为 \isacode{0x80000}。
-  \item \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 61 页写 AGU 地址范围为 \isacode{0x00000}～\isacode{0x3FFFF}（256 KB），与工具链使用的窗口不一致。实测表明该区间是上表窗口的别名：\isacode{0x00000}、\isacode{0x10000}、\isacode{0x20000}、\isacode{0x30000} 起的各 64 KB 依次等同 S、W、N、本地窗口，即地址 \isacode{A} 按 \isacode{A \textasciicircum{} 0x40000} 访问。读写都落到对应方向的存储模块，不读零，核心不停顿；每次低窗口访问置位 \isacode{DM\_\allowbreak{}ADDRESS\_\allowbreak{}OUT\_\allowbreak{}OF\_\allowbreak{}RANGE} 事件及错误组事件，高窗口访问不置。指针后增不回绕（\isacode{0x3FFFC} 加 4 得 \isacode{0x40000}，\isacode{0x7FFFC} 加 4 得 \isacode{0x80000}，指针保留 20 位）。该结论只在内部 Tile 上用标量 32-bit 访问测得；向量与多字访问、阵列边缘缺邻居时的行为未测。软件仍应使用上表窗口。
-  \item 阵列边缘的 Tile 访问不存在的方向窗口，结果未定义。
+  \item \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 61 页写 AGU 地址范围为 \isacode{0x00000}～\isacode{0x3FFFF}（256 KB），与工具链使用的窗口不一致。实测表明该区间是上表窗口的别名：\isacode{0x00000}、\isacode{0x10000}、\isacode{0x20000}、\isacode{0x30000} 起的各 64 KB 依次等同 S、W、N、本地窗口，即地址 \isacode{A} 按 \isacode{A \textasciicircum{} 0x40000} 访问。读写都落到对应方向的存储模块，不读零，核心不停顿；每次低窗口访问置位 \isacode{DM\_\allowbreak{}ADDRESS\_\allowbreak{}OUT\_\allowbreak{}OF\_\allowbreak{}RANGE} 事件及错误组事件，高窗口访问不置。指针后增不回绕（\isacode{0x3FFFC} 加 4 得 \isacode{0x40000}，\isacode{0x7FFFC} 加 4 得 \isacode{0x80000}，指针保留 20 位）。内部 Tile 上，经低窗口执行的 8/16/32-bit 标量加载、128/256-bit 向量加载（两个加载单元 A、B 都测了）与对应的存储，读写结果与经高窗口访问逐字一致；存储只落到目标存储模块，子字存储只改目标字节。从 \isacode{0x3FFE0} 起的 256-bit 加载全部读自本地模块。这些访问都置位 \isacode{DM\_\allowbreak{}ADDRESS\_\allowbreak{}OUT\_\allowbreak{}OF\_\allowbreak{}RANGE} 与错误组事件，核心不停顿。例外是 4× 子字聚集加载 \isacode{vldb.4x64.lo}：只确认了第一个地址按别名访问，其余三个地址的读回与预期不符，原因未查明；该指令还会置位 \isacode{CORE\_\allowbreak{}MEMORY\_\allowbreak{}STALL} 事件。软件仍应使用上表窗口。
+  \item 阵列边缘的 Tile 访问不存在的方向窗口，结果未定义。在 8845HS 上的观察如下，不能推广：
+\begin{itemize}
+  \item 最北一行（顶行）Compute Tile 访问 N 窗口：读到非零值，且每次运行不同；置位 \isacode{DM\_\allowbreak{}ACCESS\_\allowbreak{}TO\_\allowbreak{}UNAVAILABLE} 事件；写入不会使核心停住。
+  \item 最南一行 Compute Tile（其南侧是 Mem Tile 行）访问 S 窗口：读到稳定的非零值，但不是预先写进下方 Mem Tile 的数据，即 S 窗口不通到 Mem Tile；同样置位 \isacode{DM\_\allowbreak{}ACCESS\_\allowbreak{}TO\_\allowbreak{}UNAVAILABLE}。
+  \item 分区最西一列的 Compute Tile 访问 W 窗口：不置位 \isacode{DM\_\allowbreak{}ACCESS\_\allowbreak{}TO\_\allowbreak{}UNAVAILABLE}，也不置位错误组事件；读回值第一次运行后保持稳定，表现得像一块真实存在的存储。它是否访问到了分区外相邻列的存储模块，尚未确认。
+  \item 以上情形核心都继续运行。
+\end{itemize}
   \item TM 窗口的访问前提。核心经处理器总线访问 TM 窗口，该总线由本 Tile 的 \isacode{Core\_\allowbreak{}Processor\_\allowbreak{}Bus} 寄存器（TM 偏移 \isacode{0x32038}，bit 0 为使能，复位值 0）控制。实测：该位为 0 时，核心停在 \isacode{lda.tm} 处，后续指令不再执行；仅将目标 Tile 的该位置 1 后，同一程序正常完成且结果正确。\isacode{st.tm} 使用同一条处理器总线，该位为 0 时同样停在该指令；之后再将该位置 1（例如由主机在核心运行中写入），停住的 \isacode{st.tm} 会继续执行，后续指令正常执行（在 \isacode{st.tm} 上实测）。
 \end{enumerate}
 
@@ -217,8 +223,8 @@ AIE2 指令集包含 608 种槽内指令编码、78 种 VLIW 包模板和 393 �
 图中字段分三类：
 
 \begin{enumerate}
-  \item 二进制常量（如 \isacode{1}、\isacode{00}、\isacode{1110}）：固定位，软件必须按图写入。它们多数是区分操作码的位；另有一部分是工具链编码表中固定写 \isacode{0} 的保留位（SBZ，Should-Be-Zero），硬件是否检查这些位没有公开资料，写入非零值的行为未定义。在 8845HS 上的两个实测例子：将 \isacode{vadd.32} 的一个未用位置 1，结果不变；将 \isacode{lda.s8} 的一个固定位置 1，该指令字被译成 \isacode{vlda}，结果随之改变。后一例说明这类固定位可能参与指令格式译码，不能当作可忽略的位。两例均未观察到核心停止，也不能推广到其他指令或字段。
-  \item \isacode{x}、\isacode{xx}：真正的无关位（Don't-Care），只用于工具链编码表中明确标为 dontcare 的位，例如寄存器锁号的 \isacode{[14]}、64-bit 标量操作数的低 2 位、\isacode{padd*} 的填充位。工具链汇编时写 \isacode{0}，反汇编时忽略。软件应写 \isacode{0}。
+  \item 二进制常量（如 \isacode{1}、\isacode{00}、\isacode{1110}）：固定位，软件必须按图写入。它们多数是区分操作码的位；另有一部分是工具链编码表中固定写 \isacode{0} 的保留位（SBZ，Should-Be-Zero），硬件是否检查这些位没有公开资料，写入非零值的行为未定义。在 8845HS 上的两个实测例子：将 \isacode{vadd.32} 的一个未用位置 1，结果不变；将 \isacode{lda.s8} 的一个固定位置 1，该指令字被译成 \isacode{vlda}，结果随之改变。后一例说明这类固定位可能参与指令格式译码，不能当作可忽略的位。两例均未观察到核心停止，也不能推广到其他指令或字段。另实测 \isacode{nopx} 的 bit 19、\isacode{vadd.f} 的 bit 13、\isacode{nopxm} 的 bit 41 置 1，结果与写 0 相同，函数正常返回（\isacode{vadd.f} 一例的第一累加器输入被置为零，若该位只影响这条通路则观察不到）；同样不能推广。
+  \item \isacode{x}、\isacode{xx}：真正的无关位（Don't-Care），只用于工具链编码表中明确标为 dontcare 的位，例如寄存器锁号的 \isacode{[14]}、64-bit 标量操作数的低 2 位、\isacode{padd*} 的填充位。工具链汇编时写 \isacode{0}，反汇编时忽略。软件应写 \isacode{0}。在 8845HS 上实测 \isacode{vbcst.64}、\isacode{paddb}、\isacode{padds}、\isacode{padda.3d}、\isacode{vfloor} 中标为 dontcare 的位置 1，结果与写 0 相同。
   \item 命名字段（如 \isacode{mRx0}、\isacode{dst}、\isacode{imm[10:6]}、\isacode{ag\_\allowbreak{}all}）：操作数或子编码。拆到不连续位段的立即数用 \isacode{[hi:lo]} 标出各段，如 \isacode{movxm} 的 \isacode{i[31:12]} 和 \isacode{i[11:0]}。
 \end{enumerate}
 

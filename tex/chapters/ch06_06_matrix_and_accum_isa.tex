@@ -159,7 +159,14 @@ AIE2 的 26-bit \isacode{vec} 槽用于二维张量收缩和宽累加器运算�
 
 \subsection{硬件矩阵/卷积/逐元素/稀疏模式 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)} 对照总表}
 
-下表列出全部 26 种合法模式。\isacode{conf[15:14]} 保留，软件应写 \isacode{0}。保留位非零、或使用下表未列出的 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)} 组合时，行为未定义。在 8845HS 上以 INT8×INT8 \isacode{vmul}（\isacode{conf = 0x00000008}，输入各通道为 1，经 SRS 写回 32 个 8-bit 结果，基线各通道为 8）做了如下实测：\isacode{conf[15]} 或 \isacode{conf[24]} 置 1，结果与基线相同；未列出的 \isacode{amode = 3} 得到 16 个正常值和 16 个 0；未列出的 \isacode{variant = 7} 全部为 0。所有情形核心均继续运行。这些只是个别组合的观测，不构成保证，其余组合仍未定义。
+下表列出全部 26 种合法模式。\isacode{conf[15:14]} 保留，软件应写 \isacode{0}。保留位非零、或使用下表未列出的 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)} 组合时，行为未定义。在 8845HS 上的实测如下：
+\begin{itemize}
+  \item 用整数 \isacode{vmul} 扫描全部 128 种 \isacode{(amode,\allowbreak{} bmode,\allowbreak{} variant)}，用 \isacode{vmul.f} 扫描 \isacode{amode = 2} 的全部 32 种，读出完整 1024-bit 累加器：26 种合法模式在各自正确的指令形式（稠密或稀疏）下结果非零且互不相同；稀疏模式改用稠密指令形式时输出全零。
+  \item 未列出的组合大多输出全零；整数 \isacode{vmul} 的 \isacode{(1,\allowbreak{} 1,\allowbreak{} 0..4)} 与合法的 \isacode{(1,\allowbreak{} 3,\allowbreak{} 0..4)} 结果完全相同；整数 \isacode{vmul} 在 \isacode{amode = 2、3}、\isacode{variant = 0、1} 时，部分输出与合法模式 \isacode{(0,\allowbreak{} 0,\allowbreak{} 1)} 相同；\isacode{vmul.f} 的 \isacode{(2,\allowbreak{} 0..2,\allowbreak{} 0)}、\isacode{(2,\allowbreak{} 0..2,\allowbreak{} 1)} 分别与 \isacode{(2,\allowbreak{} 3,\allowbreak{} 0)}、\isacode{(2,\allowbreak{} 3,\allowbreak{} 1)} 相同。整数 \isacode{vmul} 配浮点模式 \isacode{(2,\allowbreak{} 3,\allowbreak{} 0/\allowbreak{}1)} 时低一半输出非零、高一半为零。
+  \item \isacode{conf[14]}、\isacode{conf[15]}、\isacode{conf[24..31]} 置 1，结果与基线相同。所有情形核心都继续运行。
+\end{itemize}
+
+这些只是本次输入下的观测，不构成保证，未列出组合与保留位非零仍未定义。
 
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{12.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.6mm}@{}}
@@ -397,7 +404,11 @@ for (int m = 0; m < 4; ++m) {
   \item 卷积与分组点积（\isacode{conv\_\allowbreak{}*} / \isacode{elem\_\allowbreak{}*}）：对通道数 $C$、抽头数 $T$、输出数 $O$ 的卷积模式，第 \isacode{lane} 个累加器输出 $\sum_{t=0}^{T-1} A[\text{lane} + t\cdot C] \times B[(\text{lane} \bmod C) + t\cdot C]$；对深度 $D$ 的 \isacode{elem} 模式，输出 $\sum_{t=0}^{D-1} A[\text{lane} + t\cdot O] \times B[\text{lane} + t\cdot O]$。
   \item 复数乘加与 \isacode{sub\_\allowbreak{}mask}（\isacode{elem\_\allowbreak{}8\_\allowbreak{}2} / \isacode{elem\_\allowbreak{}8}）：实部在偶索引、虚部在奇索引。实部累加 \isacode{ar*br}（掩码位 \isacode{2t}）与 \isacode{ai*bi}（位 \isacode{2t+1}），虚部累加 \isacode{ar*bi}（位 \isacode{2t+4}）与 \isacode{ai*br}（位 \isacode{2t+5}），每项当 \isacode{((sub\_\allowbreak{}mask >> bit) \& 1)} 为 \isacode{1} 时取负（故标准复乘 \isacode{ar*br - ai*bi} 设 \isacode{0x0A}）；\isacode{cint32 × cint16} 将 32b 左操作数拆为无符号低 16b 与受 \isacode{sgn\_\allowbreak{}x} 控制的高 16b（左移 16 位）分别应用位 \isacode{0..1} 与 \isacode{2..3}。
   \item 2:4 稀疏右矩阵解包（\isacode{qx = \{\allowbreak{}q[127:0],\allowbreak{} x[511:0]\}}）：128-bit 掩码 \isacode{q} 按列排布，每列的 $K$ 维每 4 个元素为一稀疏组；组内被选中的至多 2 个位置按 $K$ 递增顺序依次读取压缩行中的 2 个权重（若组内仅选中 1 个元素且位于位置 \isacode{2} 或 \isacode{3}，则跳过第 1 个压缩槽读取第 2 个压缩槽；若掩码非法选中 \isacode{>2} 个元素，该组贡献清零）。
-  \item \isacode{bfloat16} 归约与异常状态（\href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} / \href{https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation}{XAPP1406}）：每输出通道将本拍 $K$ 个 \isacode{bf16×bf16} 精确乘积项与输入 \isacode{fp32} 累加项统一取最大指数，将各尾数就近偶舍入对齐至共同 23-bit 小数位后一次定点求和、归一化并按近偶舍入写回 \isacode{bm}（次正规输出刷零置 \isacode{Zero|\allowbreak{}Tiny}，上溢置 \isacode{Inf|\allowbreak{}Huge}，\isacode{Inf*0} 或 \isacode{NaN} 置 \isacode{Invalid}，在 \isacode{E7} 按 \isacode{(flags \& crFPMask)} 黏滞或入 \isacode{srFPFlags}）。
+  \item \isacode{bfloat16} 归约与异常状态（\href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} / \href{https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation}{XAPP1406}）：每输出通道将本拍 $K$ 个 \isacode{bf16×bf16} 精确乘积项与输入 \isacode{fp32} 累加项统一取最大指数，将各尾数就近偶舍入对齐至共同 23-bit 小数位后一次定点求和、归一化并按近偶舍入写回 \isacode{bm}（次正规输出刷零置 \isacode{Zero|\allowbreak{}Tiny}，上溢置 \isacode{Inf|\allowbreak{}Huge}，\isacode{Inf*0} 或 \isacode{NaN} 置 \isacode{Invalid}，在 \isacode{E7} 按 \isacode{(flags \& crFPMask)} 黏滞或入 \isacode{srFPFlags}）。在 8845HS 上的实测（本次位值：Zero = \isacode{0x01}、Inf = \isacode{0x02}、Invalid = \isacode{0x04}、Tiny = \isacode{0x08}、Huge = \isacode{0x10}）：
+\begin{itemize}
+  \item \isacode{bf16} \isacode{vmul.f}、\isacode{crFPMask = 31}、\isacode{srFPFlags} 初值 0：Inf × 0 置 Invalid（\isacode{0x04}）；上溢（\isacode{0x7F7F × 0x7F7F}）置 Inf 与 Huge（\isacode{0x12}）；正规数相乘下溢（\isacode{0x0080 × 0x0080}）置 Zero 与 Tiny（\isacode{0x09}）；结果恰为零（\isacode{0 × 1.0}）只置 Zero（\isacode{0x01}）；次正规输入（\isacode{0x0001 × 0x0001}）得 \isacode{0x09}；正常输入不置位。
+  \item \isacode{crFPMask} 逐位过滤：只有掩码打开的位会被置上（例如上溢时掩码 \isacode{0x02} 只得 \isacode{0x02}、\isacode{0x10} 只得 \isacode{0x10}）。
+\end{itemize}
 \end{enumerate}
 
 \par\medskip
@@ -582,7 +593,7 @@ for (int m = 0; m < 4; ++m) {
 \isacode{vadd.f} / \isacode{vsub.f} \isacode{\$dst,\allowbreak{} \$acc1,\allowbreak{} \$acc2,\allowbreak{} \$c} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 1'b0,\allowbreak{} 2'b00,\allowbreak{} acc2[4:0],\allowbreak{} dst[4:0],\allowbreak{} md2,\allowbreak{} 2'b10\}} & 6 拍 & \isacode{md2=0}: \isacode{acc1+acc2}; \isacode{md2=1}: \isacode{acc1-acc2} (\isacode{16×fp32}) \\
 \isacode{vnegsub.f} / \isacode{vnegadd.f} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 1'b1,\allowbreak{} 2'b00,\allowbreak{} acc2[4:0],\allowbreak{} dst[4:0],\allowbreak{} md2,\allowbreak{} 2'b10\}} & 6 拍 & \isacode{md2=0}: \isacode{-acc1+acc2}; \isacode{md2=1}: \isacode{-acc1-acc2} (\isacode{16×fp32}) \\
 \isacode{vneg.f \$dst,\allowbreak{} \$acc1,\allowbreak{} \$c} & \isacode{bm0..8} & \isacode{\{\allowbreak{}c[4:0],\allowbreak{} acc1[4:0],\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 16×\isacode{fp32} 逐元素取负 \\
-\isacode{vclr \$dst} (\isacode{bml0..bmh8}) & \isacode{bm0..8} & \isacode{\{\allowbreak{}5'b00000,\allowbreak{} 5'b11111,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 512-bit \isacode{\$dst = 0}。工具链调度模型（\isacode{II\_\allowbreak{}VCLRf}）显示它在 \isacode{E7} 读 \isacode{crFPMask}、写 \isacode{srFPFlags}；在 8845HS 上实测，\isacode{crFPMask = 31} 时执行 \isacode{vclr bml0}，\isacode{srFPFlags} 初值为 \isacode{0} 或 \isacode{0x1F} 均保持不变；其他掩码与浮点异常条件下的行为未测 \\
+\isacode{vclr \$dst} (\isacode{bml0..bmh8}) & \isacode{bm0..8} & \isacode{\{\allowbreak{}5'b00000,\allowbreak{} 5'b11111,\allowbreak{} 4'b1111,\allowbreak{} 4'b0000,\allowbreak{} dst[4:0],\allowbreak{} 3'b001\}} & 6 拍 & 512-bit \isacode{\$dst = 0}。工具链调度模型（\isacode{II\_\allowbreak{}VCLRf}）显示它在 \isacode{E7} 读 \isacode{crFPMask}、写 \isacode{srFPFlags}；在 8845HS 上实测，\isacode{crFPMask} 取 0、1、2、4、8、16、31，\isacode{srFPFlags} 初值为 \isacode{0}、\isacode{0x0A}、\isacode{0x1F} 时，\isacode{vclr bml0}/\isacode{vclr bmh0} 都不改变 \isacode{srFPFlags}；结果为零也不置 Zero 位。\isacode{vclr} 在置位 Invalid 的 \isacode{vmul.f} 之后相隔 1～8 个包发射，也不会清掉该位。即实测效果等同于不更新 \isacode{srFPFlags} \\
 \bottomrule
 \end{longtable}
 \endgroup

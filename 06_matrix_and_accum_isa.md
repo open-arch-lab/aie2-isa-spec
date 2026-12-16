@@ -37,7 +37,12 @@ Register: conf ($c in r0..r31, 32-bit Matrix & Accumulator Control Word)
 
 ### 7.1.2 硬件矩阵/卷积/逐元素/稀疏模式 `(amode, bmode, variant)` 对照总表
 
-下表列出全部 26 种合法模式。`conf[15:14]` 保留，软件应写 `0`。保留位非零、或使用下表未列出的 `(amode, bmode, variant)` 组合时，行为未定义。在 8845HS 上以 INT8×INT8 `vmul`（`conf = 0x00000008`，输入各通道为 1，经 SRS 写回 32 个 8-bit 结果，基线各通道为 8）做了如下实测：`conf[15]` 或 `conf[24]` 置 1，结果与基线相同；未列出的 `amode = 3` 得到 16 个正常值和 16 个 0；未列出的 `variant = 7` 全部为 0。所有情形核心均继续运行。这些只是个别组合的观测，不构成保证，其余组合仍未定义。
+下表列出全部 26 种合法模式。`conf[15:14]` 保留，软件应写 `0`。保留位非零、或使用下表未列出的 `(amode, bmode, variant)` 组合时，行为未定义。在 8845HS 上的实测如下：
+- 用整数 `vmul` 扫描全部 128 种 `(amode, bmode, variant)`，用 `vmul.f` 扫描 `amode = 2` 的全部 32 种，读出完整 1024-bit 累加器：26 种合法模式在各自正确的指令形式（稠密或稀疏）下结果非零且互不相同；稀疏模式改用稠密指令形式时输出全零。
+- 未列出的组合大多输出全零；整数 `vmul` 的 `(1, 1, 0..4)` 与合法的 `(1, 3, 0..4)` 结果完全相同；整数 `vmul` 在 `amode = 2、3`、`variant = 0、1` 时，部分输出与合法模式 `(0, 0, 1)` 相同；`vmul.f` 的 `(2, 0..2, 0)`、`(2, 0..2, 1)` 分别与 `(2, 3, 0)`、`(2, 3, 1)` 相同。整数 `vmul` 配浮点模式 `(2, 3, 0/1)` 时低一半输出非零、高一半为零。
+- `conf[14]`、`conf[15]`、`conf[24..31]` 置 1，结果与基线相同。所有情形核心都继续运行。
+
+这些只是本次输入下的观测，不构成保证，未列出组合与保留位非零仍未定义。
 
 | 累加器类型 (`amode`) | `bmode` | `variant` | 形状标识 | 左操作数 A (`$s1`) | 右操作数 B (`$s2`) | 每条指令乘加数 ($M \times K \times N$ 或并行度) |
 |---|---:|---:|---|---|---|---|
@@ -165,7 +170,9 @@ for (int m = 0; m < 4; ++m) {
 1. 卷积与分组点积（`conv_*` / `elem_*`）：对通道数 $C$、抽头数 $T$、输出数 $O$ 的卷积模式，第 `lane` 个累加器输出 $\sum_{t=0}^{T-1} A[\text{lane} + t\cdot C] \times B[(\text{lane} \bmod C) + t\cdot C]$；对深度 $D$ 的 `elem` 模式，输出 $\sum_{t=0}^{D-1} A[\text{lane} + t\cdot O] \times B[\text{lane} + t\cdot O]$。
 2. 复数乘加与 `sub_mask`（`elem_8_2` / `elem_8`）：实部在偶索引、虚部在奇索引。实部累加 `ar*br`（掩码位 `2t`）与 `ai*bi`（位 `2t+1`），虚部累加 `ar*bi`（位 `2t+4`）与 `ai*br`（位 `2t+5`），每项当 `((sub_mask >> bit) & 1)` 为 `1` 时取负（故标准复乘 `ar*br - ai*bi` 设 `0x0A`）；`cint32 × cint16` 将 32b 左操作数拆为无符号低 16b 与受 `sgn_x` 控制的高 16b（左移 16 位）分别应用位 `0..1` 与 `2..3`。
 3. 2:4 稀疏右矩阵解包（`qx = {q[127:0], x[511:0]}`）：128-bit 掩码 `q` 按列排布，每列的 $K$ 维每 4 个元素为一稀疏组；组内被选中的至多 2 个位置按 $K$ 递增顺序依次读取压缩行中的 2 个权重（若组内仅选中 1 个元素且位于位置 `2` 或 `3`，则跳过第 1 个压缩槽读取第 2 个压缩槽；若掩码非法选中 `>2` 个元素，该组贡献清零）。
-4. `bfloat16` 归约与异常状态（[AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) / [XAPP1406](https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation)）：每输出通道将本拍 $K$ 个 `bf16×bf16` 精确乘积项与输入 `fp32` 累加项统一取最大指数，将各尾数就近偶舍入对齐至共同 23-bit 小数位后一次定点求和、归一化并按近偶舍入写回 `bm`（次正规输出刷零置 `Zero|Tiny`，上溢置 `Inf|Huge`，`Inf*0` 或 `NaN` 置 `Invalid`，在 `E7` 按 `(flags & crFPMask)` 黏滞或入 `srFPFlags`）。
+4. `bfloat16` 归约与异常状态（[AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) / [XAPP1406](https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation)）：每输出通道将本拍 $K$ 个 `bf16×bf16` 精确乘积项与输入 `fp32` 累加项统一取最大指数，将各尾数就近偶舍入对齐至共同 23-bit 小数位后一次定点求和、归一化并按近偶舍入写回 `bm`（次正规输出刷零置 `Zero|Tiny`，上溢置 `Inf|Huge`，`Inf*0` 或 `NaN` 置 `Invalid`，在 `E7` 按 `(flags & crFPMask)` 黏滞或入 `srFPFlags`）。在 8845HS 上的实测（本次位值：Zero = `0x01`、Inf = `0x02`、Invalid = `0x04`、Tiny = `0x08`、Huge = `0x10`）：
+   - `bf16` `vmul.f`、`crFPMask = 31`、`srFPFlags` 初值 0：Inf × 0 置 Invalid（`0x04`）；上溢（`0x7F7F × 0x7F7F`）置 Inf 与 Huge（`0x12`）；正规数相乘下溢（`0x0080 × 0x0080`）置 Zero 与 Tiny（`0x09`）；结果恰为零（`0 × 1.0`）只置 Zero（`0x01`）；次正规输入（`0x0001 × 0x0001`）得 `0x09`；正常输入不置位。
+   - `crFPMask` 逐位过滤：只有掩码打开的位会被置上（例如上溢时掩码 `0x02` 只得 `0x02`、`0x10` 只得 `0x10`）。
 
 ---
 
@@ -211,4 +218,4 @@ Slot: vec (26-bit) | Format: Floating-Point VACC.F (Row 1) & VNEG.F / VCLR_BF (R
 | `vadd.f` / `vsub.f` `$dst, $acc1, $acc2, $c` | `bm0..8` | `{c[4:0], acc1[4:0], 1'b0, 2'b00, acc2[4:0], dst[4:0], md2, 2'b10}` | 6 拍 | `md2=0`: `acc1+acc2`; `md2=1`: `acc1-acc2` (`16×fp32`) |
 | `vnegsub.f` / `vnegadd.f` | `bm0..8` | `{c[4:0], acc1[4:0], 1'b1, 2'b00, acc2[4:0], dst[4:0], md2, 2'b10}` | 6 拍 | `md2=0`: `-acc1+acc2`; `md2=1`: `-acc1-acc2` (`16×fp32`) |
 | `vneg.f $dst, $acc1, $c` | `bm0..8` | `{c[4:0], acc1[4:0], 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 16×`fp32` 逐元素取负 |
-| `vclr $dst` (`bml0..bmh8`) | `bm0..8` | `{5'b00000, 5'b11111, 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 512-bit `$dst = 0`。工具链调度模型（`II_VCLRf`）显示它在 `E7` 读 `crFPMask`、写 `srFPFlags`；在 8845HS 上实测，`crFPMask = 31` 时执行 `vclr bml0`，`srFPFlags` 初值为 `0` 或 `0x1F` 均保持不变；其他掩码与浮点异常条件下的行为未测 |
+| `vclr $dst` (`bml0..bmh8`) | `bm0..8` | `{5'b00000, 5'b11111, 4'b1111, 4'b0000, dst[4:0], 3'b001}` | 6 拍 | 512-bit `$dst = 0`。工具链调度模型（`II_VCLRf`）显示它在 `E7` 读 `crFPMask`、写 `srFPFlags`；在 8845HS 上实测，`crFPMask` 取 0、1、2、4、8、16、31，`srFPFlags` 初值为 `0`、`0x0A`、`0x1F` 时，`vclr bml0`/`vclr bmh0` 都不改变 `srFPFlags`；结果为零也不置 Zero 位。`vclr` 在置位 Invalid 的 `vmul.f` 之后相隔 1～8 个包发射，也不会清掉该位。即实测效果等同于不更新 `srFPFlags` |

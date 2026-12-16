@@ -612,6 +612,25 @@ def convert_markdown_chapter(md_path: Path) -> str:
                     if i + 1 < n and re.match(r"^(\s*)([-*+]|\d+\.)\s+", lines[i + 1]):
                         i += 1
                         continue
+                    # An indented plain-text line after a blank line is a continuation paragraph
+                    # of the enclosing item (CommonMark). Close nested lists whose markers sit at
+                    # or right of the paragraph indent, then keep the paragraph inside the item,
+                    # so that the numbering of the enclosing enumerate is not restarted.
+                    nxt_line = lines[i + 1] if i + 1 < n else ""
+                    nxt_indent = len(nxt_line) - len(nxt_line.lstrip())
+                    if (
+                        list_stack
+                        and nxt_line.strip()
+                        and nxt_indent >= 2
+                        and nxt_indent > list_stack[0][0]
+                        and not nxt_line.lstrip().startswith(("|", "```", "~~~", ">", "$$", "![", "#"))
+                    ):
+                        while len(list_stack) > 1 and nxt_indent <= list_stack[-1][0]:
+                            _, closed_env = list_stack.pop()
+                            out.append(rf"\end{{{closed_env}}}")
+                        out.append("")
+                        i += 1
+                        continue
                     break
                 mu = re.match(r"^(\s*)([-*+])\s+(.*)$", cur)
                 mo = re.match(r"^(\s*)(\d+)\.\s+(.*)$", cur)
@@ -623,14 +642,22 @@ def convert_markdown_chapter(md_path: Path) -> str:
                     while list_stack and indent < list_stack[-1][0]:
                         _, closed_env = list_stack.pop()
                         out.append(rf"\end{{{closed_env}}}")
+                    opened = False
                     if not list_stack or indent > list_stack[-1][0]:
                         list_stack.append((indent, env))
                         out.append(rf"\begin{{{env}}}")
+                        opened = True
                     elif list_stack[-1][1] != env:
                         _, closed_env = list_stack.pop()
                         out.append(rf"\end{{{closed_env}}}")
                         list_stack.append((indent, env))
                         out.append(rf"\begin{{{env}}}")
+                        opened = True
+                    if opened and mo and int(mo.group(2)) > 1:
+                        # A list split by other content resumes at its Markdown number.
+                        depth = sum(1 for _, e in list_stack if e == "enumerate")
+                        counter = ("enumi", "enumii", "enumiii", "enumiv")[min(depth, 4) - 1]
+                        out.append(rf"\setcounter{{{counter}}}{{{int(mo.group(2)) - 1}}}")
 
                     out.append(rf"  \item {convert_inline(item_txt)}")
                     i += 1
