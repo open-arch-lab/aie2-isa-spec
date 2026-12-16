@@ -602,6 +602,31 @@ LOCK_INSTRUCTION_RE = re.compile(
 )
 
 
+def verify_observer_start(physical_mlir):
+    """Require the observer to consume the host start token before releasing the gate."""
+    observer_core = physical_mlir.partition("aie.core(%tile_0_3)")[2].partition("aie.end")[0]
+    start_acquire = observer_core.find("aie.use_lock(%start__cons__conslock0, AcquireGreaterEqual,")
+    gate_release = observer_core.find("aie.use_lock(%observer_gate, Release,")
+    if not 0 <= start_acquire < gate_release:
+        raise ProbeCheckError("observer must acquire start before releasing observer_gate")
+
+    start_release = observer_core.find("aie.use_lock(%start__cons__prodlock0, Release,")
+    snapshot = observer_core.find("func.call @p06_observe(")
+    if not gate_release < snapshot < start_release:
+        raise ProbeCheckError("observer must release start after its snapshot")
+
+    sequence = physical_mlir.partition("aie.runtime_sequence")[2].partition(
+        "aie.shim_dma_allocation")[0]
+    start_dma = re.search(r"aiex\.npu\.dma_memcpy_nd\([^\n]*metadata = @start__shim_alloc\b",
+                          sequence)
+    bus_rows = set(re.findall(
+        r"aiex\.npu\.maskwrite32\(%c204856_i32, %c1_i32, %c1_i32\)"
+        r" \{column = 0 : i32, row = ([23]) : i32\}", sequence[:start_dma.start()]
+        if start_dma else ""))
+    if bus_rows != {"2", "3"}:
+        raise ProbeCheckError("both processor buses must be enabled before the start DMA")
+
+
 def verify_lock_bindings(physical_mlir, target_disassembly, observer_disassembly, *,
                          target_coordinate=(0, 2), observer_coordinate=(0, 3),
                          expected_locks=None):
@@ -732,9 +757,9 @@ def verify_sentinel_words(words, *, initial_image, allowed_words):
             f"(expected shared initializer 0x{initial_image[index]:08x})")
 
 
-def require_completion_marker(words, marker):
-    if words[3] != marker:
-        raise ProbeCheckError(f"completion marker missing: observed 0x{words[3]:08x}")
+def require_completion_marker(words, marker, *, word=3):
+    if words[word] != marker:
+        raise ProbeCheckError(f"completion marker missing: observed 0x{words[word]:08x}")
 
 
 def self_test(real_disassembly_path=None, *, shared_base=None):
@@ -894,6 +919,11 @@ def self_test(real_disassembly_path=None, *, shared_base=None):
         lock_fixture["observer_disassembly"],
         expected_locks={"observer_gate": 15, "stall_lock": 14})
     checks += 1
+
+    # The observer from the failed probe released the gate without a host token.
+    early_start = Path(__file__).parent / "tests" / "p06_early_start.physical_excerpt.mlir"
+    expect_error("observer releases gate before acquiring start",
+                 lambda: verify_observer_start(early_start.read_text()))
 
     if real_disassembly_path is None:
         real_disassembly_path = SELF_TEST_DISASSEMBLY

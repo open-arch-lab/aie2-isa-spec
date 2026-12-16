@@ -25,11 +25,18 @@ probe_body_begin:
     .else
     movxm r6, #0xa5a55a5a
     .endif
+    movxm r13, #0x5a170001
+    movxm r14, #0x5a170002
+    movxm r15, #0x5a170003
     // The start gate and test lock are both declared on the tested tile.
     acq #P06_GATE_LOCK, r4
+    st r13, [p7, #16]
+    // Commit the gate breadcrumb before a potentially stalled timer access.
+    gap 8
     movxm p2, #-0x4bf08
     lda.tm r10, [p2]
-    gap 8
+    gap 7
+    st r14, [p7, #20]
 test_begin:
     .if P06_VECTOR
     vlda wl0, [p5, #32]
@@ -48,6 +55,7 @@ test_begin:
     st r6, [p6, #0]
     .endif
 test_end:
+    st r15, [p7, #24]
     lda.tm r11, [p2]
     gap 8
     sub r12, r11, r10
@@ -115,47 +123,21 @@ p06_observer_mutate:
 .globl p06_observe
 .type p06_observe,@function
 p06_observe:
-    // The tested core may still be stalled; the observer has a bounded read.
-    movxm p0, #0x44000
-    movxm p1, #0x70400
+    // p0 and p1 are the linked shared and output buffer arguments.
     mov p5, p0
-    mov p6, p5
-    padda [p6], #128
-    mov p7, p5
-    padda [p7], #160
+    mov p4, p1
 p06_read_delay_begin:
     gap 256
 p06_read_delay_end:
     nop
-    p06_observer_memory_begin:
-    .if P06_VECTOR
-    vlda wl1, [p6, #0]
+p06_observer_memory_begin:
+    // Sample progress and completion together at the start of the snapshot.
+    .irp offset, 160, 128, 32, 0, 64, 96, 192, 224
+    vlda wl1, [p5, #\offset]
     gap 8
-    vst wl1, [p1, #64]
-    vlda wl2, [p5, #32]
-    gap 8
-    vst wl2, [p1, #96]
-    .else
-    lda r7, [p6, #0]
-    gap 8
-    st r7, [p1, #64]
-    lda r7, [p0, #32]
-    gap 8
-    st r7, [p1, #96]
-    .endif
-    lda r8, [p7, #0]
-    gap 8
-    st r8, [p1, #12]
-    lda r8, [p7, #4]
-    gap 8
-    st r8, [p1, #0]
-    lda r8, [p7, #8]
-    gap 8
-    st r8, [p1, #4]
-    lda r8, [p7, #12]
-    gap 8
-    st r8, [p1, #8]
-    p06_observer_memory_end:
+    vst wl1, [p4, #\offset]
+    .endr
+p06_observer_memory_end:
     gap 8
     ret lr
     gap 5

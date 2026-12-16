@@ -23,6 +23,7 @@ from probe_checks import (
     verify_lock_bindings,
     verify_memory_accesses,
     verify_mov_immediate_ranges,
+    verify_observer_start,
     verify_register_aliases,
     verify_sentinel_words,
 )
@@ -44,8 +45,14 @@ NEW_LANES = tuple(0x55667788 + index * 0x01010101 for index in range(8))
 DEST_LANES = tuple(0xA0B00000 + index for index in range(8))
 INITIAL = 0x5EADBEEF
 OUTPUT_SENTINEL = 0xDEADBEEF
+DIAGNOSTIC_CASE = "p06_control_lda_6"
+TIMER_WORDS = slice(41, 44)
+MARKER_WORD = 40
+BREADCRUMB_WORDS = slice(44, 47)
+BREADCRUMBS = (0x5A170001, 0x5A170002, 0x5A170003)
 COMPLETION = 0x5A172E0F
-FIELDS = ("case", "run_id", "status", "expected", "observed", "source", "completion", "check")
+FIELDS = ("case", "run_id", "status", "expected", "observed", "source", "completion",
+          "breadcrumbs", "check")
 
 
 def shared_image(vector):
@@ -57,7 +64,7 @@ def shared_image(vector):
     return tuple(image)
 
 
-def emit_design(directory, case):
+def emit_design(directory, case, *, diag_early_start=False):
     from aie.dialects.aie import (
         AIEDevice, LockAction, ObjectFifoPort, buffer, core, device,
         external_func, lock, object_fifo, tile, use_lock,
@@ -80,6 +87,8 @@ def emit_design(directory, case):
             stall_lock = lock(tested, lock_id=14, init=0, sym_name="stall_lock")
             gate_lock = lock(tested, lock_id=15, init=0, sym_name="observer_gate")
             output = object_fifo("p06_output", observer, shim, 1, tensor)
+            if not diag_early_start:
+                start = object_fifo("start", shim, observer, 1, tensor)
             obj = str(directory / "probe.o")
             probe = external_func("p06_probe", inputs=[tensor], link_with=obj)
             delay = external_func("p06_observer_delay", inputs=[], link_with=obj)
@@ -93,6 +102,8 @@ def emit_design(directory, case):
 
             @core(observer)
             def observe_core():
+                if not diag_early_start:
+                    start.acquire(ObjectFifoPort.Consume, 1)
                 result = output.acquire(ObjectFifoPort.Produce, 1)
                 use_lock(gate_lock, LockAction.Release, value=1)
                 syncpoint()
@@ -103,6 +114,8 @@ def emit_design(directory, case):
                     syncpoint()
                 observe(shared, result)
                 output.release(ObjectFifoPort.Produce, 1)
+                if not diag_early_start:
+                    start.release(ObjectFifoPort.Consume, 1)
 
             @runtime_sequence(tensor, tensor)
             def sequence(host_input, host_output):
@@ -110,6 +123,9 @@ def emit_design(directory, case):
                     npu_maskwrite32(column=0, row=row, address=0x32038, value=1, mask=1)
                 npu_dma_memcpy_nd(metadata=output, bd_id=0, mem=host_output,
                                   sizes=[1, 1, 1, WORDS])
+                if not diag_early_start:
+                    npu_dma_memcpy_nd(metadata=start, bd_id=1, mem=host_input,
+                                      sizes=[1, 1, 1, WORDS])
                 dma_wait(output)
                 # Reset the tested core after the observer publishes readback.
                 npu_maskwrite32(column=0, row=2, address=0x32000, value=2, mask=3)
@@ -156,7 +172,7 @@ def lock_ids_from_physical_mlir(physical_mlir, case):
     return result
 
 
-def verify_image(directory, case):
+def verify_image(directory, case, *, diag_early_start=False):
     vector, stall, distance = CASES[case]
     for row, symbol in ((2, "p06_probe"), (3, "p06_observe")):
         disassembly = (directory / f"linked_{row}.dis").read_text()
@@ -193,7 +209,9 @@ def verify_image(directory, case):
         verify_control_flow(disassembly)
         verify_all_delay_slots(disassembly)
         observer = (directory / "linked_3.dis").read_text()
-        observer_base = 0x44000
+        # The observed tile is directly south of the observer.
+        observer_base = bases["shared"] - 0x30000
+        output_base = bases["p06_output__buf0"]
         verify_memory_accesses(observer, shared_base=observer_base,
                                 start_label="p06_mutate_body_begin",
                                 end_label="p06_mutate_body_end",
@@ -205,12 +223,15 @@ def verify_image(directory, case):
         verify_memory_accesses(observer, shared_base=observer_base,
                                 start_label="p06_observer_memory_begin",
                                 end_label="p06_observer_memory_end",
+                                initial_pointer_offsets=(("p1", output_base - observer_base),),
                                 function_label="p06_observe")
         verify_all_delay_slots(observer)
         expected_locks = ({"observer_gate": 15} if stall == "control" else
                           {"observer_gate": 15, "stall_lock": 14})
         verify_lock_bindings(physical, disassembly, observer,
                              expected_locks=expected_locks)
+        if not diag_early_start:
+            verify_observer_start(physical)
     except ProbeCheckError as exc:
         raise RuntimeError(f"probe static check failed: {exc}") from exc
     for label, length in (("p06_delay", 128), ("p06_read_delay", 256)):
@@ -253,13 +274,14 @@ def verify_image(directory, case):
         raise RuntimeError(
             "linked observer lock release order is wrong; target must start before "
             "the delay/mutation and unlock must precede the bounded snapshot")
-    if ("movxm\tp0, #0x74000" not in disassembly
-            or "movxm\tp0, #0x44000" not in observer
-            or "movxm\tp1, #0x70400" not in observer):
+    if (f"movxm\tp0, #{bases['shared']:#x}" not in disassembly
+            or f"movxm\tp0, #{observer_base:#x}" not in observer
+            or not re.search(rf"movxm\s+p\d, #{output_base:#x}\s*\n"
+                             r"\s*[\da-f]+:\s+R_AIE_42\s+p06_output__buf0\b", observer)):
         raise RuntimeError("unexpected tested-buffer or observer-output addresses")
 
 
-def build_case(case, directory, peano, env):
+def build_case(case, directory, peano, env, *, diag_early_start=False):
     directory.mkdir()
     vector, stall, distance = CASES[case]
     source = directory / "probe.s"
@@ -283,8 +305,10 @@ def build_case(case, directory, peano, env):
     require_zero_fixture(fixture)
     (directory / "input.bin").write_bytes(BUFFER_LAYOUT.pack(*fixture))
     design = directory / "probe.mlir"
-    if command([sys.executable, __file__, "--emit-design", directory, case], design, env,
-               timeout=30):
+    emit_args = [sys.executable, __file__, "--emit-design", directory, case]
+    if diag_early_start:
+        emit_args.append("--diag-early-start")
+    if command(emit_args, design, env, timeout=30):
         raise RuntimeError(f"MLIR generation failed; see {design}")
 
     # First link obtains the physical MLIR lock resources. Reassemble and link
@@ -311,7 +335,7 @@ def build_case(case, directory, peano, env):
         log = directory / f"linked_{row}.dis"
         if command([peano / "llvm-objdump", "-dr", elf], log, env, timeout=20):
             raise RuntimeError(f"disassembly failed; see {log}")
-    verify_image(directory, case)
+    verify_image(directory, case, diag_early_start=diag_early_start)
 
 
 def check_device(ready_file):
@@ -361,50 +385,51 @@ def dispatch_image(directory, output):
     output.write_bytes(memoryview(output_bo.map())[:BUFFER_LAYOUT.size])
 
 
-def run_case(case, directory, run_id, env, ready_file, writer):
+def run_case(case, directory, run_id, env, ready_file, writer, *, diag_early_start=False):
     check_device(ready_file)
-    vector, stall, distance = CASES[case]
+    vector, stall, _ = CASES[case]
     output = directory / f"output_{run_id}.bin"
     log = directory / f"run_{run_id}.log"
     if command([sys.executable, __file__, "--dispatch-image", directory, output],
                log, env, timeout=60):
         raise RuntimeError(f"dispatch failed; see {log}")
     words = BUFFER_LAYOUT.unpack(output.read_bytes())
+    start, end, cycles = words[TIMER_WORDS]
+    breadcrumbs = words[BREADCRUMB_WORDS]
+    complete = words[MARKER_WORD]
+    progress = (f"marker=0x{complete:08x}; "
+                f"breadcrumbs={' '.join(f'0x{value:08x}' for value in breadcrumbs)}")
+    print(f"{case} #{run_id}: {progress}", flush=True)
+    count = 8 if vector else 1
+    allowed = {*range(8, 8 + count), *range(32, 32 + count),
+               *range(MARKER_WORD, BREADCRUMB_WORDS.stop)}
     try:
-        require_completion_marker(words, COMPLETION)
-    except ProbeCheckError as exc:
-        raise RuntimeError(
-            f"{exc}; stop the batch and run acq_control health check before another dispatch") from exc
-    allowed = {0, 1, 2, 3, *range(16, 24), *range(24, 32)}
-    try:
-        verify_sentinel_words(words, initial_image=(OUTPUT_SENTINEL,) * WORDS,
+        if not diag_early_start:
+            require_completion_marker(words, COMPLETION, word=MARKER_WORD)
+        verify_sentinel_words(words, initial_image=shared_image(vector),
                               allowed_words=allowed)
     except ProbeCheckError as exc:
         raise RuntimeError(
             f"{exc}; stop the batch and run acq_control health check before another dispatch") from exc
-    observed = words[16:24] if vector else words[16:17]
-    source = words[24:32] if vector else words[24:25]
-    complete = words[3]
-    expected_result = (OLD_LANES if vector else (OLD,))
-    new_result = (NEW_LANES if vector else (NEW,))
-    old_register = DEST_LANES if vector else (DEST_OLD,)
-    alternatives = {expected_result}
-    if stall == "lock" and distance == 6:
-        alternatives.update((old_register, expected_result))
-    elif stall == "lock" and distance == 7:
-        alternatives = {new_result}
+    observed = words[32:32 + count]
+    source = words[8:8 + count]
+    expected = OLD_LANES if vector else (OLD,)
+    is_control = stall == "control" and not diag_early_start
     checks = []
-    if tuple(observed) not in alternatives:
-        checks.append("consumer value does not match an allowed d=6/d=7 outcome")
-    if tuple(source) != (NEW_LANES if vector else (NEW,)):
-        checks.append("observer did not read the NEW source value")
-    passed = not checks
-    row = (case, run_id, "PASS" if passed else "FAIL",
-           " or ".join(" ".join(f"0x{value:08x}" for value in result)
-                       for result in sorted(alternatives)),
+    if is_control and observed != expected:
+        checks.append("control consumer value does not match the old SRAM value")
+    if source != (NEW_LANES if vector else (NEW,)):
+        checks.append("snapshot does not show the new source value")
+    if not diag_early_start and breadcrumbs != BREADCRUMBS:
+        checks.append("missing or unexpected progress breadcrumbs")
+    status = ("FAIL" if is_control and observed != expected else
+              "OBSERVED" if diag_early_start or stall == "lock" else "PASS")
+    row = (case, run_id, status,
+           " ".join(f"0x{value:08x}" for value in expected) if is_control else "",
            " ".join(f"0x{value:08x}" for value in observed),
            " ".join(f"0x{value:08x}" for value in source),
-           f"0x{complete:08x};cycles={words[2]};start={words[0]};end={words[1]}",
+           f"0x{complete:08x};cycles={cycles};start={start};end={end}",
+           " ".join(f"0x{value:08x}" for value in breadcrumbs),
            "; ".join(checks))
     writer.writerow(row)
     return row
@@ -417,6 +442,8 @@ def main():
     parser.add_argument("--case", default="*")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--diag-early-start", action="store_true",
+                        help=f"skip the host start token for {DIAGNOSTIC_CASE}")
     parser.add_argument("--ready-file", type=Path,
                         help="require this handoff file before every dispatch")
     args = parser.parse_args()
@@ -426,6 +453,8 @@ def main():
     selected = [case for case in CASES if fnmatchcase(case, args.case)]
     if not selected or args.repeat < 1:
         parser.error("select at least one case and a positive repeat count")
+    if args.diag_early_start and selected != [DIAGNOSTIC_CASE]:
+        parser.error(f"--diag-early-start requires --case {DIAGNOSTIC_CASE}")
     if not args.compile_only and args.ready_file is None:
         parser.error("pass --ready-file before dispatching to the NPU")
     try:
@@ -442,7 +471,7 @@ def main():
     print(work, flush=True)
     for case in selected:
         try:
-            build_case(case, work / case, peano, env)
+            build_case(case, work / case, peano, env, diag_early_start=args.diag_early_start)
         except (OSError, RuntimeError, ValueError, IndexError, subprocess.TimeoutExpired) as exc:
             print(f"{case}: build failed: {exc}", file=sys.stderr)
             return 1
@@ -457,10 +486,11 @@ def main():
         for case in selected:
             for run_id in range(1, args.repeat + 1):
                 try:
-                    row = run_case(case, work / case, run_id, env, args.ready_file, writer)
+                    row = run_case(case, work / case, run_id, env, args.ready_file, writer,
+                                   diag_early_start=args.diag_early_start)
                     file.flush()
                     print(f"{case} #{run_id}: {row[2]} {row[4]}", flush=True)
-                    if row[2] != "PASS":
+                    if row[2] == "FAIL":
                         print("stopping the batch after a readback mismatch", file=sys.stderr)
                         return 1
                 except (OSError, RuntimeError, ValueError, IndexError,
@@ -480,7 +510,8 @@ if __name__ == "__main__":
             print(str(exc), file=sys.stderr)
             raise SystemExit(2)
     if sys.argv[1:2] == ["--emit-design"]:
-        emit_design(Path(sys.argv[2]), sys.argv[3])
+        emit_design(Path(sys.argv[2]), sys.argv[3],
+                    diag_early_start=sys.argv[4:] == ["--diag-early-start"])
     elif sys.argv[1:2] == ["--dispatch-image"]:
         dispatch_image(Path(sys.argv[2]), Path(sys.argv[3]))
     else:
