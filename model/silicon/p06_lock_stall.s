@@ -31,7 +31,31 @@ probe_body_begin:
     // The start gate and test lock are both declared on the tested tile.
     acq #P06_GATE_LOCK, r4
     st r13, [p7, #16]
-    .if P06_STREAM
+    .if P06_TLAST
+    mov r5, srSS0
+    gap 8
+    st r5, [p7, #36]
+    gap 8
+    mov r7, SS
+    gap 8
+    st r7, [p7, #40]
+    mov r5, srSS0
+    gap 8
+    st r5, [p7, #44]
+    gap 8
+    mov.nb r10, SS
+    gap 8
+    mov r5, srSS0
+    gap 8
+    st r5, [p7, #48]
+    gap 8
+    mov.nb r11, SS
+    gap 8
+    mov r5, srSS0
+    gap 8
+    st r5, [p7, #52]
+    gap 8
+    .elseif P06_STREAM
     // Preserve the incoming status before the empty nonblocking read updates it.
     mov r5, srSS0
     gap 8
@@ -54,6 +78,38 @@ probe_body_begin:
     gap 7
     st r14, [p7, #20]
 test_begin:
+    .if P06_STAGE
+    .if P06_STAGE_LOCK && !P06_STAGE_CONTROL
+    .if P06_STAGE_J0
+    // I48_LDA_ALU: lda r6,[p5,#32] and acq #0x3e,r4 in one legal VLIW packet.
+    .byte 0x1d, 0x42, 0xc2, 0x8f, 0x51, 0xa4
+    .else
+    acq #P06_STALL_LOCK, r4
+    .endif
+    .elseif P06_STAGE_SS && !P06_STAGE_CONTROL
+    mov r7, SS
+    .else
+    nop
+    .endif
+    .if P06_J > 1
+    gap P06_J-1
+    .endif
+    .if !P06_STAGE_J0
+    .if P06_VECTOR
+    vlda wl0, [p5, #32]
+    .else
+    lda r6, [p5, #32]
+    .endif
+    .endif
+    gap 7
+    .if P06_VECTOR
+    vst wl0, [p6, #0]
+    .else
+    st r6, [p6, #0]
+    .endif
+    .elseif P06_TLAST
+    nop
+    .else
     .if P06_VECTOR
     vlda wl0, [p5, #32]
     .else
@@ -74,6 +130,7 @@ test_begin:
     .else
     st r6, [p6, #0]
     .endif
+    .endif
 test_end:
     st r15, [p7, #24]
     lda.tm r11, [p2]
@@ -82,7 +139,19 @@ test_end:
     st r10, [p7, #4]
     st r11, [p7, #8]
     st r12, [p7, #12]
-    .if P06_STREAM
+    .if P06_STAGE
+    .if P06_STAGE_CONTROL
+    .if P06_STAGE_LOCK
+    acq #P06_STALL_LOCK, r4
+    .else
+    mov r7, SS
+    .endif
+    gap 8
+    .endif
+    .if P06_STAGE_SS
+    st r7, [p7, #32]
+    .endif
+    .elseif P06_STREAM
     .if !P06_STALL
     // Drain the same payload outside the timed control window.
     mov r7, SS
@@ -129,6 +198,16 @@ p06_observer_mutate:
     nop
     p06_mutate_body_begin:
     nop
+    .if P06_TLAST
+    p06_mutate_test_begin:
+    gap 8
+    movxm r9, #P06_PAYLOAD
+    .if P06_TLAST_VALUE
+    mov.tlast ms, r9
+    .else
+    mov ms, r9
+    .endif
+    .else
     .if P06_VECTOR
     mov p5, p0
     vlda wl1, [p5, #64]
@@ -142,9 +221,10 @@ p06_observer_mutate:
     st r8, [p0, #32]
     .endif
     gap 8
-    .if P06_STREAM
+    .if P06_STREAM || P06_STAGE_SS
     movxm r9, #P06_PAYLOAD
     mov ms, r9
+    .endif
     .endif
     p06_mutate_body_end:
     ret lr

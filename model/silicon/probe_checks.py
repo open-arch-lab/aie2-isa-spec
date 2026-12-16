@@ -717,6 +717,90 @@ def verify_p06_stream(physical_mlir, target, observer, *, vector, control, paylo
         raise ProbeCheckError("observer snapshot does not cover shared words 48–55")
 
 
+def verify_p06_tlast(physical_mlir, target, observer, *, tlast, payload):
+    verify_p06_stream_route(physical_mlir)
+    target_main, _, target_functions = target.partition("<p06_probe>:")
+    if len(re.findall(r"R_AIE_\d+\s+p06_probe\b", target_main)) != 1:
+        raise ProbeCheckError("expected one call to p06_probe")
+    target_body = target_functions.partition("<probe_body_end>:")[0]
+    target_packets = _stream_packets(target_body)
+    target_stream = [op for op in target_packets if re.search(r"\b(ss|ms)\b", op)]
+    if target_stream != ["mov r7, ss", "mov.nb r10, ss", "mov.nb r11, ss"]:
+        raise ProbeCheckError(f"TLAST probe must read exactly one blocking and two empty words: {target_stream}")
+    if target_packets.count("mov r5, srss0") != 4:
+        raise ProbeCheckError("TLAST probe needs entry plus three srSS0 snapshots")
+    required = ("st r5, [p7, #36]", "st r7, [p7, #40]", "st r5, [p7, #44]",
+                "st r5, [p7, #48]", "st r5, [p7, #52]")
+    positions = [_single_packet(target_packets, packet) for packet in required]
+    reads = [target_packets.index("mov r7, ss"), target_packets.index("mov.nb r10, ss"),
+             target_packets.index("mov.nb r11, ss")]
+    status_reads = [i for i, packet in enumerate(target_packets) if packet == "mov r5, srss0"]
+    if not (status_reads[0] + 8 <= positions[0] < reads[0]
+            and reads[0] + 8 <= positions[1] < status_reads[1]
+            and status_reads[1] + 8 <= positions[2] < reads[1]
+            and reads[1] + 8 <= status_reads[2] < positions[3]
+            and positions[3] + 8 <= reads[2] < status_reads[3]
+            and status_reads[3] + 8 <= positions[4]):
+        raise ProbeCheckError("TLAST status stores are out of order")
+
+    observer_main, _, observer_functions = observer.partition("<p06_probe>:")
+    if len(re.findall(r"R_AIE_\d+\s+p06_observer_mutate\b", observer_main)) != 1:
+        raise ProbeCheckError("expected one call to p06_observer_mutate")
+    sender_body = observer_functions.partition("<p06_observer_delay>:")[2].partition(
+        "<p06_observe>:")[0]
+    sender_packets = _stream_packets(sender_body)
+    ms_ops = [op for op in sender_packets if re.search(r"\bms\b", op)]
+    expected_ms = "mov.tlast ms, r9" if tlast else "mov ms, r9"
+    if ms_ops != [expected_ms]:
+        raise ProbeCheckError(f"expected one {expected_ms} packet, found {ms_ops}")
+    if _single_packet(sender_packets, f"movxm r9, #{payload:#x}") >= _single_packet(sender_packets, expected_ms):
+        raise ProbeCheckError("TLAST payload setup must precede the single stream send")
+
+
+def verify_p06_stage(target, *, vector, stall, control, j):
+    packets = _stream_packets(target.partition("<test_begin>:")[2].partition("<test_end>:")[0])
+    load = "vlda wl0, [p5, #0x20]" if vector else "lda r6, [p5, #32]"
+    store = "vst wl0, [p6, #0x0]" if vector else "st r6, [p6, #0]"
+    wait = "nop" if control else ("acq #0x3e, r4" if stall == "lock" else "mov r7, ss")
+    if j == 0 and stall == "lock" and not control and not vector:
+        expected = [f"{load}; acq #0x3e, r4"] + ["nop"] * 7 + [store]
+    else:
+        expected = [wait] + ["nop"] * (j - 1) + [load] + ["nop"] * 7 + [store]
+    if packets != expected:
+        raise ProbeCheckError(f"unexpected stop-to-load sequence: {packets}")
+    if stall == "lock" and not control and 1 <= j <= 3:
+        # Deliberately permits only this target load to violate LockDelays' normal spacing.
+        # The probe measures whether the locked core issues a younger load before the stall.
+        if packets[j] != load:
+            raise ProbeCheckError("the sole LockDelays exception must be the post-acq load")
+    if j < (0 if stall == "lock" and not control and not vector else 1) or j > 8:
+        raise ProbeCheckError("post-stall load distance is outside the supported range")
+
+
+def verify_p06_stage_stream(physical_mlir, target, observer, *, vector, payload):
+    verify_p06_stream_route(physical_mlir)
+    _verify_p06_sender(observer, vector, payload)
+    main, _, functions = target.partition("<p06_probe>:")
+    if len(re.findall(r"R_AIE_\d+\s+p06_probe\b", main)) != 1:
+        raise ProbeCheckError("expected one call to p06_probe")
+    body = functions.partition("<probe_body_end>:")[0]
+    packets = _stream_packets(body)
+    stream_ops = [op for op in packets if re.search(r"\b(ss|ms)\b", op)]
+    if stream_ops != ["mov.nb r9, ss", "mov r7, ss"]:
+        raise ProbeCheckError(f"stage SS probe must empty-check then read one payload: {stream_ops}")
+    status_reads = [index for index, packet in enumerate(packets)
+                    if packet == "mov r5, srss0"]
+    empty_read = packets.index("mov.nb r9, ss")
+    payload_read = packets.index("mov r7, ss")
+    entry_store = _single_packet(packets, "st r5, [p7, #36]")
+    status_store = _single_packet(packets, "st r5, [p7, #28]")
+    if (len(status_reads) != 2 or not status_reads[0] + 8 <= entry_store < empty_read
+            or not empty_read + 8 <= status_reads[1]
+            or not status_reads[1] + 8 <= status_store
+            or status_store >= payload_read):
+        raise ProbeCheckError("stage SS entry/empty status snapshots are absent or out of order")
+
+
 def verify_lock_bindings(physical_mlir, target_disassembly, observer_disassembly, *,
                          target_coordinate=(0, 2), observer_coordinate=(0, 3),
                          expected_locks=None):
