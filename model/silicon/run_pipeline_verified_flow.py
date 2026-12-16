@@ -21,6 +21,8 @@ from probe_checks import (
     physical_buffer_bases,
     verify_control_flow,
     verify_memory_accesses,
+    verify_mov_immediate_ranges,
+    verify_register_aliases,
     verify_sentinel_words,
 )
 
@@ -37,6 +39,13 @@ LOAD_OLD, LOAD_NEW = 0x11223344, 0x55667788
 STORE_OLD = 0x76543210
 RMW_BYTE, RMW_WORD = 0x76543278, 0x76AA3210
 RMW_HALF_WORD = 0x76545678
+P07_LOAD_WORDS = tuple(0x10203040 + index * 0x01010101 for index in range(8))
+P07_PACK_WORDS = (0x34343434,) * 8
+P07_LOAD_SCALAR = P07_LOAD_WORDS[0]
+P07_MOV_RESULT = 0x00000357
+P07_SRS_BYTES = tuple(range(0x11, 0x31))
+P07_SRS_WORDS = tuple(sum(P07_SRS_BYTES[word * 4 + lane] << (lane * 8)
+                          for lane in range(4)) for word in range(8))
 P07_SCAN = (
     ("vadd", "p07_vadd {d}", 3, 1, 9, 6, 8),
     ("vmac", "p07_mac {d}, 0", 4, 2, 8, 16, 8),
@@ -101,6 +110,11 @@ def shared_initial_image(case_name):
         initial[40] = 0x13572468
     if p16_cm:
         initial[16:24] = [0x00001234] * 8
+    if case_name.startswith("p07_"):
+        initial[16:24] = P07_SRS_WORDS
+        initial[32:40] = P07_LOAD_WORDS
+        initial[48:56] = [0xC0D00000 + index for index in range(8)]
+        initial[56:64] = [0xA0B00000 + index for index in range(8)]
     return tuple(initial)
 
 
@@ -117,6 +131,7 @@ class Case:
     timed: bool = True
     store_pair: tuple[str, str] | None = None
     vector_exemptions: tuple[str, ...] = ()
+    register_alias_exemptions: tuple[tuple[str, str], ...] = ()
     preserve_state: tuple[str, ...] = ()
     boardable: bool = True
     pointer_buffers: tuple[tuple[str, str], ...] = ()
@@ -183,21 +198,65 @@ def cases():
         yield Case("P-13", "rmw_half", d, f"p13_rmw {d}, 1",
                    ((RMW_HALF_WORD if d < 6 else RMW_WORD,),), output_word=11)
     for d in (5, 6, 7):
-        yield Case("P-07", "lda_mova", d, f"p07_lda_mova {d}",
-                   observe_words=1, output_word=11)
+        result = P07_LOAD_SCALAR if d == 5 else P07_MOV_RESULT
+        yield Case("P-07", "lda_mova", d, f"p07_lda_mova {d}, 0, 0",
+                   expected=((result,),), output_word=40)
     for d in (4, 5, 6):
-        yield Case("P-07", "vlda_vpack", d, f"p07_vlda_vpack {d}",
-                   output_word=16, observe_words=8)
+        result = P07_LOAD_WORDS if d == 4 else P07_PACK_WORDS
+        yield Case("P-07", "vlda_vpack", d, f"p07_vlda_vpack {d}, 0, 0",
+                   expected=(result,), output_word=40)
     for d in (5, 6, 7):
-        yield Case("P-07", "lda_mova_rev_alt", d, f"p07_lda_mova_rev_alt {d}",
-                   output_word=11, observe_words=1, timed=False)
-        yield Case("P-07", "lda_mova_separate", d, f"p07_lda_mova_separate {d}",
-                   output_word=11, observe_words=2, timed=False)
+        yield Case("P-07", "lda_mova_rev_alt", d, f"p07_lda_mova {d}, 0, 1",
+                   expected=((P07_LOAD_SCALAR,),), output_word=40)
+        if d == 6:
+            yield Case("P-07", "lda_mova_separate", d, f"p07_lda_mova {d}, 1, 0",
+                       output_word=40, observe_words=2, timed=False)
+        else:
+            yield Case("P-07", "lda_mova_separate", d, f"p07_lda_mova {d}, 1, 0",
+                       expected=((P07_LOAD_SCALAR,), (P07_MOV_RESULT,)), output_word=40)
     for d in (4, 5, 6):
-        yield Case("P-07", "vlda_vpack_rev_alt", d, f"p07_vlda_vpack_rev_alt {d}",
-                   output_word=16, observe_words=8, timed=False)
-        yield Case("P-07", "vlda_vpack_separate", d, f"p07_vlda_vpack_separate {d}",
-                   output_word=16, observe_words=16, timed=False)
+        yield Case("P-07", "vlda_vpack_rev_alt", d, f"p07_vlda_vpack {d}, 0, 1",
+                   expected=(P07_LOAD_WORDS,), output_word=40)
+        if d == 5:
+            yield Case("P-07", "vlda_vpack_separate", d, f"p07_vlda_vpack {d}, 1, 0",
+                       output_word=40, observe_words=16, timed=False)
+        else:
+            yield Case("P-07", "vlda_vpack_separate", d, f"p07_vlda_vpack {d}, 1, 0",
+                       expected=(P07_LOAD_WORDS, P07_PACK_WORDS), output_word=40)
+    for d in (4, 5, 6):
+        body = f"p07_vlda_vpack {d}, 1, 0, 0x5a34, 1"
+        if d == 5:
+            yield Case("P-07", "vlda_vpack_separate_srcmark", d, body,
+                       output_word=40, observe_words=16, timed=False)
+        else:
+            yield Case("P-07", "vlda_vpack_separate_srcmark", d, body,
+                       expected=(P07_LOAD_WORDS, P07_PACK_WORDS), output_word=40)
+    # The separate-register cases use wl0 and x2. Overlap cases use wl2 and
+    # x2, whose low half aliases wl2 while the high half remains observable.
+    # Writeback alignments are vlda E7 vs vsrs E4 at d=3, and vsrs E4 vs
+    # vpack E2 at d=2.
+    for d in (2, 3, 4):
+        yield Case("P-07", "vlda_vsrs", d, f"p07_vlda_vsrs {d}",
+                   output_word=40, observe_words=24, timed=False)
+        yield Case("P-07", "vsrs_vlda_rev", d, f"p07_vsrs_vlda {d}",
+                   output_word=40, observe_words=24, timed=False)
+        yield Case("P-07", "vlda_vsrs_overlap", d,
+                   f"p07_vlda_vsrs_overlap {d}", output_word=40,
+                   observe_words=16, timed=False)
+    for d in (1, 2, 3):
+        yield Case("P-07", "vsrs_vpack", d, f"p07_vsrs_vpack {d}, 0",
+                   output_word=40, observe_words=24, timed=False)
+        yield Case("P-07", "vpack_vsrs_rev", d, f"p07_vsrs_vpack {d}, 1",
+                   output_word=40, observe_words=24, timed=False)
+        yield Case("P-07", "vsrs_vpack_overlap", d,
+                   f"p07_vsrs_vpack_overlap {d}", output_word=40,
+                   observe_words=16, timed=False)
+    yield Case("P-07", "vsrs_vpack_x2mark", 2,
+               "p07_vsrs_vpack 2, 0, 0x13572468, 1, 0x3434, 0",
+               output_word=40, observe_words=24, timed=False)
+    yield Case("P-07", "vsrs_vpack_srcmark", 2,
+               "p07_vsrs_vpack 2, 0, -0x1a6, 0, 0x5a34, 1",
+               output_word=40, observe_words=24, timed=False)
     for d in (0, 1, 2):
         yield Case("P-07", "vadd_vst", d, f"p07_vadd_vst {d}",
                    observe_words=8, output_word=16)
@@ -272,7 +331,7 @@ def compile_image(directory):
             p16_wrs = directory.name.startswith("p16_wrs_vunpack_vst_")
             p16_prm = directory.name.startswith(("p16_prm_bundle_", "p16_prm_nonshared_bundle_"))
             p16_cm = directory.name.startswith("p16_cm_")
-            shared_initial = np.asarray(shared_initial_image(directory.name), dtype=np.int32)
+            shared_initial = np.asarray(shared_initial_image(directory.name), dtype=np.uint32).view(np.int32)
             if p13_other:
                 other_initial = np.full(WORDS, STORE_OLD, dtype=np.int32)
                 shared = buffer(target, tensor, name="shared", address=0x8000,
@@ -413,7 +472,9 @@ def build_case(case, directory, template, peano, env):
     state_init = "".join(f"    {instruction}\n" for register, instruction in STATE_INITIALIZERS
                           if register not in preserve_state)
     prepared_template = template.replace("STATE_INIT", state_init.rstrip())
-    source.write_text(prepared_template.replace("TARGET_BODY", body))
+    generated_source = prepared_template.replace("TARGET_BODY", body)
+    verify_mov_immediate_ranges(generated_source, case.body)
+    source.write_text(generated_source)
     fixture = [0] * WORDS
     require_zero_fixture(fixture)
     (directory / "input.bin").write_bytes(BUFFER_LAYOUT.pack(*fixture))
@@ -453,6 +514,7 @@ def build_case(case, directory, template, peano, env):
     verify_memory_accesses(linked, shared_base=shared_base,
                            vector_exemptions=case.vector_exemptions,
                            initial_pointer_offsets=pointer_offsets)
+    verify_register_aliases(linked, exemptions=case.register_alias_exemptions)
     verify_control_flow(linked)
     exits = [line for line in physical.splitlines() if "aie.masterset" in line]
     if not exits or any("keep_pkt_header = true" not in line for line in exits):

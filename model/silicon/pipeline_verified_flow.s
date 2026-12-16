@@ -64,101 +64,221 @@ test_end:
     timed_end
 .endm
 
-.macro p07_lda_mova d
+.macro p07_lda_mova d, separate=0, reverse=0
     timer_setup
-    movxm r4, #0x11223344
+    mov p5, p3
+    padda [p5], #128
+    movxm r4, #0xA5A55A5A
+    movxm r5, #0x5AA5A55A
     timed_begin
 test_begin:
-    lda r4, [p0, #0]
-    gap \d-1
-    mova r4, #0x246
-test_end:
-    timed_end
-    gap 8
-    st r4, [p1, #12]
-.endm
-
-.macro p07_vlda_vpack d
-    timer_setup
-    mov r4, #0x1234
-    vbcst.16 x0, r4
-    timed_begin
-test_begin:
-    vlda wl0, [p0, #0]
-    gap \d-1
-    vpack.d8.d16 wl0, x0
-test_end:
-    timed_end
-    vst wl0, [p1, #32]
-.endm
-
-// P-07 follow-ups use new values and reverse the instruction order. The
-// separate-destination case records both results as a nonconflicting control.
-.macro p07_lda_mova_rev_alt d
-    timer_setup
-    movxm r5, #0x13579bdf
-    st r5, [p0, #0]
-    movxm r4, #0x357
-    timed_begin
-test_begin:
+    .if \reverse
     mova r4, #0x357
     gap \d-1
-    lda r4, [p0, #0]
-test_end:
-    timed_end
-    gap 8
-    st r4, [p1, #12]
-.endm
-
-.macro p07_lda_mova_separate d
-    timer_setup
-    movxm r5, #0x13579bdf
-    st r5, [p0, #0]
-    timed_begin
-test_begin:
-    lda r4, [p0, #0]
+    lda r4, [p5, #0]
+    .else
+    lda r4, [p5, #0]
     gap \d-1
+    .if \separate
     mova r5, #0x357
+    .else
+    mova r4, #0x357
+    .endif
+    .endif
 test_end:
     timed_end
     gap 8
-    st r4, [p1, #12]
-    st r5, [p1, #16]
+    st r4, [p5, #32]
+    .if \separate
+    st r5, [p5, #36]
+    .endif
 .endm
 
-.macro p07_vlda_vpack_rev_alt d
+.macro p07_vlda_vpack d, separate=0, reverse=0, pack_value=0x34, pack_movxm=0
     timer_setup
-    mov r4, #0x5a6b
-    vbcst.16 x0, r4
-    movxm r5, #0x24682468
-    vbcst.32 x1, r5
-    vst wl1, [p0, #0]
+    mov p5, p3
+    padda [p5], #128
+    .if \pack_movxm
+    movxm r4, #\pack_value
+    .else
+    mov r4, #\pack_value
+    .endif
+    vbcst.16 x4, r4
+    vlda wl0, [p5, #96]
+    gap 8
+    .if \separate
+    vlda wl1, [p5, #64]
+    gap 8
+    .endif
     timed_begin
 test_begin:
-    vpack.d8.d16 wl0, x0
+    .if \reverse
+    vpack.d8.d16 wl0, x4
     gap \d-1
-    vlda wl0, [p0, #0]
+    .if \separate
+    vlda wl1, [p5, #0]
+    .else
+    vlda wl0, [p5, #0]
+    .endif
+    .else
+    .if \separate
+    vlda wl1, [p5, #0]
+    .else
+    vlda wl0, [p5, #0]
+    .endif
+    gap \d-1
+    vpack.d8.d16 wl0, x4
+    .endif
 test_end:
     timed_end
-    vst wl0, [p1, #32]
+    gap 8
+    .if \separate
+    vst wl1, [p5, #32]
+    vst wl0, [p5, #64]
+    .else
+    vst wl0, [p5, #32]
+    .endif
 .endm
 
-.macro p07_vlda_vpack_separate d
+.macro p07_vlda_vsrs d
     timer_setup
-    mov r4, #0x5a6b
-    vbcst.16 x0, r4
-    movxm r5, #0x24682468
-    vbcst.32 x1, r5
-    vst wl1, [p0, #0]
+    mov p5, p3
+    padda [p5], #128
+    mov p6, p3
+    padda [p6], #64
+    mov r4, #-0x1a6
+    vbcst.32 x2, r4
+    vlda.ups.s32.d8 cm0, s0, [p6, #0]
+    gap 12
+    vlda wl0, [p5, #96]
+    gap 8
     timed_begin
 test_begin:
-    vlda wl1, [p0, #0]
+    vlda wl0, [p5, #0]
     gap \d-1
-    vpack.d8.d16 wl0, x0
+    vsrs.d16.s32 x2, cm0, s0
 test_end:
     timed_end
-    vst wl1, [p1, #32]
-    vst wl0, [p1, #64]
+    gap 8
+    vst wl0, [p5, #32]
+    vst wl2, [p5, #64]
+    vst wh2, [p5, #96]
+.endm
+
+.macro p07_vsrs_vpack d, reverse=0, x2_value=-0x1a6, x2_movxm=0, pack_value=0x34, pack_movxm=0
+    timer_setup
+    mov p5, p3
+    padda [p5], #128
+    mov p6, p3
+    padda [p6], #64
+    .if \x2_movxm
+    movxm r4, #\x2_value
+    .else
+    mov r4, #\x2_value
+    .endif
+    vbcst.32 x2, r4
+    .if \pack_movxm
+    movxm r4, #\pack_value
+    .else
+    mov r4, #\pack_value
+    .endif
+    vbcst.16 x4, r4
+    vlda.ups.s32.d8 cm0, s0, [p6, #0]
+    gap 12
+    vlda wl0, [p5, #96]
+    gap 8
+    timed_begin
+test_begin:
+    .if \reverse
+    vpack.d8.d16 wl0, x4
+    gap \d-1
+    vsrs.d16.s32 x2, cm0, s0
+    .else
+    vsrs.d16.s32 x2, cm0, s0
+    gap \d-1
+    vpack.d8.d16 wl0, x4
+    .endif
+test_end:
+    timed_end
+    gap 8
+    vst wl0, [p5, #32]
+    vst wl2, [p5, #64]
+    vst wh2, [p5, #96]
+.endm
+
+.macro p07_vsrs_vlda d
+    timer_setup
+    mov p5, p3
+    padda [p5], #128
+    mov p6, p3
+    padda [p6], #64
+    mov r4, #-0x1a6
+    vbcst.32 x2, r4
+    vlda.ups.s32.d8 cm0, s0, [p6, #0]
+    gap 12
+    vlda wl0, [p5, #96]
+    gap 8
+    timed_begin
+test_begin:
+    vsrs.d16.s32 x2, cm0, s0
+    gap \d-1
+    vlda wl0, [p5, #0]
+test_end:
+    timed_end
+    gap 8
+    vst wl0, [p5, #32]
+    vst wl2, [p5, #64]
+    vst wh2, [p5, #96]
+.endm
+
+.macro p07_vlda_vsrs_overlap d
+    timer_setup
+    mov p5, p3
+    padda [p5], #128
+    mov p6, p3
+    padda [p6], #64
+    vlda wl2, [p5, #96]
+    gap 8
+    vlda wh2, [p5, #64]
+    gap 8
+    vlda.ups.s32.d8 cm0, s0, [p6, #0]
+    gap 12
+    timed_begin
+test_begin:
+    vlda wl2, [p5, #0]
+    gap \d-1
+    vsrs.d16.s32 x2, cm0, s0
+test_end:
+    timed_end
+    gap 8
+    vst wl2, [p5, #32]
+    vst wh2, [p5, #64]
+.endm
+
+.macro p07_vsrs_vpack_overlap d
+    timer_setup
+    mov p5, p3
+    padda [p5], #128
+    mov p6, p3
+    padda [p6], #64
+    vlda wl2, [p5, #96]
+    gap 8
+    vlda wh2, [p5, #64]
+    gap 8
+    mov r4, #0x34
+    vbcst.16 x4, r4
+    vlda.ups.s32.d8 cm0, s0, [p6, #0]
+    gap 12
+    timed_begin
+test_begin:
+    vsrs.d16.s32 x2, cm0, s0
+    gap \d-1
+    vpack.d8.d16 wl2, x4
+test_end:
+    timed_end
+    gap 8
+    vst wl2, [p5, #32]
+    vst wh2, [p5, #64]
 .endm
 
 // P-17: test whether st.tm advances with Core_Processor_Bus disabled.

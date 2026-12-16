@@ -39,6 +39,17 @@ LINK_SAVE_RE = re.compile(r"\bmov\s+(r\d+),\s*lr\b", re.IGNORECASE)
 LINK_RESTORE_RE = re.compile(r"\bmov\s+lr,\s*(r\d+)\b", re.IGNORECASE)
 CONTROL_RE = re.compile(r"\b(?:j|jl|jnzd|jz|jnz|ret)\b", re.IGNORECASE)
 LOOP_WRITE_RE = re.compile(r"\bmovx(?:m)?\s+(ls|le|lc),\s*#(-?(?:0x[0-9a-f]+|\d+))", re.IGNORECASE)
+VECTOR_REGISTER_RE = re.compile(
+    r"\b(?:qwl|qwh|qx|wl|wh|x|y|q|cm|bml|bmh|amll|amlh|amhl|amhh)\d+\b",
+    re.IGNORECASE)
+ALIAS_SELF_TEST_DISASSEMBLY = (
+    Path(__file__).parent / "tests" / "p07_vlda_vpack_5.linked_excerpt.dis")
+MOV_IMMEDIATE_RE = re.compile(
+    r"^\s*mov\s+(?P<register>[a-z][a-z0-9]*)\s*,\s*#(?P<immediate>-?(?:0x[0-9a-f]+|[0-9]+))\b",
+    re.IGNORECASE | re.MULTILINE)
+MOV_PARAMETER_RE = re.compile(
+    r"^\s*mov\s+(?P<register>[a-z][a-z0-9]*)\s*,\s*#\\(?P<parameter>[a-z][a-z0-9]*)\b",
+    re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -61,6 +72,122 @@ def require_zero_fixture(data):
     if any(data):
         raise ProbeCheckError(
             "fixture contains nonzero data; initialize shared buffer with initial_value instead")
+
+
+def _macro_condition(expression, parameters):
+    def replace_parameter(match):
+        value = parameters.get(match.group(1))
+        if value is None:
+            return match.group(0)
+        try:
+            return str(int(value, 0))
+        except ValueError:
+            return match.group(0)
+
+    expression = re.sub(r"\\([a-z][a-z0-9]*)", replace_parameter,
+                        expression, flags=re.IGNORECASE).strip()
+    comparison = re.fullmatch(
+        r"(-?(?:0x[0-9a-f]+|[0-9]+))\s*(==|!=|<=|>=|<|>)\s*"
+        r"(-?(?:0x[0-9a-f]+|[0-9]+))", expression, re.IGNORECASE)
+    if comparison:
+        left, operator, right = comparison.groups()
+        left, right = int(left, 0), int(right, 0)
+        return {
+            "==": left == right, "!=": left != right, "<=": left <= right,
+            ">=": left >= right, "<": left < right, ">": left > right,
+        }[operator]
+    try:
+        return bool(int(expression, 0))
+    except ValueError:
+        return None
+
+
+def _macro_mov_parameters(assembly):
+    macros = {}
+    active_macro = None
+    for line in assembly.splitlines():
+        definition = re.match(r"^\s*\.macro\s+(\w+)(?:\s+(.*))?$", line,
+                              re.IGNORECASE)
+        if definition:
+            name, parameter_text = definition.groups()
+            parameters = []
+            for item in (parameter_text or "").split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                parameter, separator, default = item.partition("=")
+                parameters.append((parameter.strip().lower(),
+                                   default.strip() if separator else None))
+            active_macro = (name.lower(), parameters, [])
+            continue
+        if active_macro is not None and re.match(r"^\s*\.endm\b", line,
+                                                re.IGNORECASE):
+            name, parameters, body = active_macro
+            macros[name] = (parameters, body)
+            active_macro = None
+            continue
+        if active_macro is not None:
+            active_macro[2].append(line)
+    return macros
+
+
+def _verify_macro_mov_ranges(assembly, invocations):
+    macros = _macro_mov_parameters(assembly)
+    for line in invocations.splitlines():
+        call = re.match(r"^\s*(\w+)\s+(.+?)\s*$", line)
+        if not call or call.group(1).lower() not in macros:
+            continue
+        name, argument_text = call.groups()
+        formal, body = macros[name.lower()]
+        values = {parameter: default for parameter, default in formal}
+        for (parameter, _), argument in zip(formal, argument_text.split(",")):
+            values[parameter] = argument.strip()
+
+        conditions = []
+        for body_line in body:
+            directive = re.match(r"^\s*\.if\s+(.+)$", body_line, re.IGNORECASE)
+            if directive:
+                conditions.append((_macro_condition(directive.group(1), values), False))
+                continue
+            if re.match(r"^\s*\.else\b", body_line, re.IGNORECASE):
+                if conditions:
+                    condition, in_else = conditions[-1]
+                    conditions[-1] = (condition, not in_else)
+                continue
+            if re.match(r"^\s*\.endif\b", body_line, re.IGNORECASE):
+                if conditions:
+                    conditions.pop()
+                continue
+            active = all((not condition if in_else else condition)
+                         for condition, in_else in conditions if condition is not None)
+            match = MOV_PARAMETER_RE.match(body_line)
+            if not match or not active:
+                continue
+            parameter = match.group("parameter").lower()
+            value = values.get(parameter)
+            if value is None:
+                continue
+            try:
+                immediate = int(value, 0)
+            except ValueError:
+                continue
+            if not -512 <= immediate <= 511:
+                raise ProbeCheckError(
+                    f"probe.s macro {name}: mov {match.group('register')}, #{value} "
+                    "is outside simm10 [-512, 511]; use movxm for the intended constant")
+
+
+def verify_mov_immediate_ranges(assembly, macro_invocations=""):
+    """Check literal and macro-substituted MOV immediates against ISA §3 simm10."""
+    for match in MOV_IMMEDIATE_RE.finditer(assembly):
+        immediate = int(match.group("immediate"), 0)
+        if not -512 <= immediate <= 511:
+            line = assembly.count("\n", 0, match.start()) + 1
+            register = match.group("register")
+            raise ProbeCheckError(
+                f"probe.s:{line}: mov {register}, #{match.group('immediate')} is outside "
+                "simm10 [-512, 511]; use movxm for the intended constant")
+    _verify_macro_mov_ranges(assembly, macro_invocations)
 
 
 def physical_buffer_bases(physical_mlir):
@@ -153,6 +280,137 @@ def _instructions(packets):
             clean = instruction.strip()
             if clean:
                 yield packet_index, packet, clean
+
+
+def _register_bits(register):
+    """Map an ISA §2.3 register view to its underlying physical bits."""
+    name = register.lower()
+    match = re.fullmatch(r"(wl|wh|x)(\d+)", name)
+    if match:
+        view, index_text = match.groups()
+        index = int(index_text)
+        if view == "x":
+            first, width = index * 512, 512
+        elif view == "wl":
+            first, width = index * 512, 256
+        else:
+            first, width = index * 512 + 256, 256
+        return frozenset(("vector", bit) for bit in range(first, first + width))
+
+    match = re.fullmatch(r"y([2-5])", name)
+    if match:
+        first = (4 + (int(match.group(1)) - 2) * 2) * 512
+        return frozenset(("vector", bit) for bit in range(first, first + 1024))
+
+    match = re.fullmatch(r"q(\d+)", name)
+    if match:
+        first = int(match.group(1)) * 128
+        return frozenset(("mask", bit) for bit in range(first, first + 128))
+
+    match = re.fullmatch(r"qx(\d+)", name)
+    if match:
+        index = int(match.group(1))
+        vector = _register_bits(f"x{index}")
+        mask = _register_bits(f"q{index}")
+        return vector | mask
+
+    match = re.fullmatch(r"q(wl|wh)(\d+)", name)
+    if match:
+        half, index_text = match.groups()
+        index = int(index_text)
+        vector = _register_bits(f"{half}{index}")
+        mask_start = index * 128 + (64 if half == "wh" else 0)
+        mask = frozenset(("mask", bit) for bit in range(mask_start, mask_start + 64))
+        return vector | mask
+
+    match = re.fullmatch(r"(cm|bml|bmh|amll|amlh|amhl|amhh)(\d+)", name)
+    if match:
+        view, index_text = match.groups()
+        index = int(index_text)
+        offsets = {
+            "cm": (0, 1024), "bml": (0, 512), "bmh": (512, 512),
+            "amll": (0, 256), "amlh": (256, 256),
+            "amhl": (512, 256), "amhh": (768, 256),
+        }
+        offset, width = offsets[view]
+        first = index * 1024 + offset
+        return frozenset(("accumulator", bit) for bit in range(first, first + width))
+    return frozenset()
+
+
+def _vector_register_operands(instruction):
+    """Return the vector/accumulator destinations and sources we model."""
+    match = re.match(r"([\w.]+)\s+(.+)$", instruction)
+    if not match:
+        return (), ()
+    opcode, operands_text = match.groups()
+    opcode = opcode.lower()
+    operands = [operand.strip() for operand in operands_text.split(",")]
+    if not operands:
+        return (), ()
+
+    def reg_at(index):
+        if index >= len(operands):
+            return None
+        found = VECTOR_REGISTER_RE.search(operands[index])
+        return found.group(0).lower() if found else None
+
+    destination = reg_at(0)
+    if opcode.startswith(("vst",)):
+        return (), ((destination,) if destination else ())
+    if opcode.startswith(("vadd", "vsub", "vmul", "vmac", "vpack", "vsrs")):
+        sources = tuple(register for register in (reg_at(i) for i in range(1, len(operands)))
+                        if register is not None)
+        return ((destination,) if destination else ()), sources
+    if opcode.startswith(("vlda", "vldb", "vbcst", "vclr", "vmov", "vfloor")):
+        return ((destination,) if destination else ()), ()
+    return (), ()
+
+
+def verify_register_aliases(disassembly, *, exemptions=(),
+                            body_start="probe_body_begin", test_start="test_begin",
+                            test_end="test_end"):
+    """Reject test sources whose setup bits were last written by mixed instructions."""
+    body_label = disassembly.find(f"<{body_start}>:")
+    setup_end = disassembly.find(f"<{test_start}>:")
+    if body_label < 0 or setup_end < 0 or setup_end <= body_label:
+        raise ProbeCheckError(
+            f"linked disassembly is missing {body_start}/{test_start} alias-check bounds")
+    test_region, test_packets = _region_packets(disassembly, test_start, test_end)
+    setup_packets = parse_packets(disassembly[body_label:setup_end])
+    exemptions = set(exemptions)
+    last_writer = {}
+    for packet in setup_packets:
+        for instruction in packet.text.split(";"):
+            clean = instruction.strip()
+            if not clean:
+                continue
+            destinations, _ = _vector_register_operands(clean)
+            for destination in destinations:
+                bits = _register_bits(destination)
+                if not bits:
+                    continue
+                for bit in bits:
+                    last_writer[bit] = clean
+
+    for _, _, instruction in _instructions(test_packets):
+        _, sources = _vector_register_operands(instruction)
+        for source in sources:
+            if (instruction, source) in exemptions:
+                continue
+            bits = _register_bits(source)
+            if not bits:
+                raise ProbeCheckError(f"cannot map vector/accumulator source {source}: {instruction}")
+            missing = bits.difference(last_writer)
+            if missing:
+                raise ProbeCheckError(
+                    f"setup does not initialize every physical bit of source {source}: {instruction}")
+            writers = set(last_writer[bit] for bit in bits)
+            if len(writers) > 1:
+                examples = list(dict.fromkeys(writers))[:2]
+                raise ProbeCheckError(
+                    f"source {source} contains bits last written by multiple setup instructions "
+                    f"({examples[0]} / {examples[1]}): {instruction}")
 
 
 def _accesses(instruction):
@@ -338,6 +596,12 @@ def self_test(real_disassembly_path=None, *, shared_base=None):
     expect_error("misaligned MLIR buffer", lambda: physical_buffer_bases(
         '%shared = aie.buffer(%tile) {address = 16385 : i32, sym_name = "shared"}'))
     expect_error("nonzero objectfifo fixture", lambda: require_zero_fixture(bytes([0, 1])))
+    # Replay the literal out-of-range MOV used by the original P-07 setup.
+    expect_error("historical out-of-range MOV immediate", lambda: verify_mov_immediate_ranges(
+        "mov r4, #0x5a5a\n"))
+    expect_error("out-of-range MOV macro argument", lambda: verify_mov_immediate_ranges(
+        ".macro mov_probe value=0\n    mov r4, #\\value\n.endm\n",
+        "mov_probe 0x5a5a"))
     expect_error("vector access through p0", lambda: verify_memory_accesses(
         "00000000 <control_target>:\n00000000 <probe_body_begin>:\n"
         "00000000: 00 00 00 00 vlda wl0, [p0, #0]\n"
@@ -420,6 +684,13 @@ def self_test(real_disassembly_path=None, *, shared_base=None):
         allowed_words=()))
     expect_error("missing completion marker", lambda: require_completion_marker(
         [0, 0, 0, 0], 0xB10B0001))
+    expect_error("synthetic vector alias partial overwrite", lambda: verify_register_aliases(
+        "00000000 <control_target>:\n00000000 <probe_body_begin>:\n"
+        "00000000: 00 00 00 00 vbcst.16 x0, r4\n"
+        "00000004: 00 00 00 00 vlda wl0, [p5, #0]\n"
+        "00000008 <test_begin>:\n"
+        "00000008: 00 00 00 00 vpack.d8.d16 wl1, x0\n"
+        "0000000c <test_end>:\n00000010 <probe_body_end>:\n"))
 
     if real_disassembly_path is None:
         real_disassembly_path = SELF_TEST_DISASSEMBLY
@@ -441,5 +712,18 @@ def self_test(real_disassembly_path=None, *, shared_base=None):
         checks += 1
     else:
         raise AssertionError("real linked.dis did not reject the unsafe setup vector store")
+
+    alias_disassembly = ALIAS_SELF_TEST_DISASSEMBLY.read_text()
+    try:
+        verify_register_aliases(alias_disassembly)
+    except ProbeCheckError as exc:
+        diagnostic = str(exc)
+        required = ("source x0", "multiple setup instructions", "vbcst.16", "vlda")
+        if not all(item in diagnostic for item in required):
+            raise AssertionError(
+                f"real linked.dis did not report the vector alias hazard: {diagnostic}") from exc
+        checks += 1
+    else:
+        raise AssertionError("real linked.dis did not reject the unsafe vector alias source")
     return checks
 
