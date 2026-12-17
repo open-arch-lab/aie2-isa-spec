@@ -7,18 +7,20 @@ from pathlib import Path
 from fnmatch import fnmatchcase
 import json
 import re
+import struct
 import subprocess
 import sys
 import tempfile
-import time
 from datetime import datetime, timezone
 
+from probe_checks import abi_self_test
+from probe_journal import after_dispatch, journal_cursor, kernel_reports_tdr, self_test as journal_self_test
 from p06_ms_checks import (
     ProbeCheckError, physical_buffer_bases, require_completion_marker, require_environment,
     require_zero_fixture, verify_all_delay_slots, verify_control_flow,
     verify_gate_lock_binding, verify_memory_accesses, verify_register_aliases,
-    verify_sentinel_words, verify_callee_saved_registers, verify_rel_value_after_calls,
-    verify_stack_frames,
+    verify_sentinel_words, verify_rel_value_after_calls,
+    verify_linked_abi,
 )
 from run_pipeline_hazards import BUFFER_LAYOUT, DEVICE, PACKET, WORDS, command
 
@@ -92,14 +94,6 @@ FIELDS = ("dispatch_order", "timestamp_utc", "case", "run", "xrt", "status", "pr
           "srMS0_full", "sequence_errors", "consumer", "timer_start", "timer_end",
           "cycles", "fill_start", "fill_end", "fill_cycles", "marker", "breadcrumbs",
           "health", "kernel_log", "classification")
-MEASUREMENT_TARGET_FUNCTIONS = ("p06_probe",)
-MEASUREMENT_OBSERVER_FUNCTIONS = (
-    "p06_observer_syncpoint", "p06_observer_preflight", "p06_observer_delay",
-    "p06_observer_mutate", "p06_observe")
-LADDER_TARGET_FUNCTIONS = ("p06_ms_ladder_target",)
-LADDER_OBSERVER_FUNCTIONS = (
-    "p06_ms_ladder_preflight", "p06_ms_ladder_delay", "p06_ms_ladder_mutate",
-    "p06_ms_ladder_observe")
 
 
 def emit_design(directory, case):
@@ -360,9 +354,8 @@ def verify_image(directory, case):
     target = (directory / "linked_2.dis").read_text()
     observer = (directory / "linked_3.dis").read_text()
     physical = (directory / "input_with_addresses.mlir").read_text()
-    verify_callee_saved_registers(target, MEASUREMENT_TARGET_FUNCTIONS)
-    verify_callee_saved_registers(observer, MEASUREMENT_OBSERVER_FUNCTIONS)
-    verify_rel_value_after_calls(observer, callee_names=MEASUREMENT_OBSERVER_FUNCTIONS)
+    for linked in (target, observer):
+        verify_linked_abi(__file__, directory / "probe.s", linked)
     verify_no_reset_write(physical)
     verify_test_window(target, vector=vector, distance=distance, stall=stall,
                        mode=mode, j=j)
@@ -436,9 +429,8 @@ def verify_ladder_image(directory, stage):
     observer = (directory / "linked_3.dis").read_text()
     physical = (directory / "input_with_addresses.mlir").read_text()
     if STAGE_IDS[stage] >= 2:
-        verify_callee_saved_registers(target, LADDER_TARGET_FUNCTIONS)
-    verify_callee_saved_registers(observer, LADDER_OBSERVER_FUNCTIONS)
-    verify_rel_value_after_calls(observer, callee_names=LADDER_OBSERVER_FUNCTIONS)
+        verify_linked_abi(__file__, directory / "probe.s", target)
+    verify_linked_abi(__file__, directory / "probe.s", observer)
     verify_no_reset_write(physical)
     verify_core_flow(physical)
     verify_observer_does_not_wait(physical, target, observer)
@@ -771,22 +763,19 @@ def dispatch_ladder_case(directory, stage, run_id, env, ready_file, writer, work
         result = subprocess.run(
             [sys.executable, __file__, "--dispatch-image", str(directory), str(output)],
             capture_output=True, text=True, timeout=60, env=env)
-    except subprocess.TimeoutExpired as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         stop_ladder_after_failure(work, env, ready_file, f"{stage}_{run_id}", cursor,
-                                  SnapshotFailure("XRT dispatch timed out"))
+                                  SnapshotFailure(f"XRT dispatch failed: {exc}"))
     if result.returncode:
         stop_ladder_after_failure(work, env, ready_file, f"{stage}_{run_id}", cursor,
                                   SnapshotFailure(f"XRT dispatch failed: {result.stderr[-300:]}"))
-    log.write_text(result.stdout + result.stderr)
-    time.sleep(2)
-    journal_text, journal_path = read_kernel_delta(work, f"{stage}_{run_id}", cursor)
-    if kernel_reports_tdr(journal_text):
-        raise SnapshotFailure(f"kernel journal reports TDR after {stage}; stop immediately; see {journal_path}")
-    words = list(BUFFER_LAYOUT.unpack(output.read_bytes()))
     try:
+        log.write_text(result.stdout + result.stderr)
+        words = list(BUFFER_LAYOUT.unpack(output.read_bytes()))
         decoded = validate_ladder_snapshot(words, stage)
-    except (SnapshotFailure, ProbeCheckError, ValueError) as exc:
+    except (SnapshotFailure, ProbeCheckError, OSError, struct.error, ValueError) as exc:
         stop_ladder_after_failure(work, env, ready_file, f"{stage}_{run_id}", cursor, exc)
+    journal_path = after_dispatch(work, f"{stage}_{run_id}", cursor, failed=False)
     row = {field: "" for field in FIELDS}
     row.update(decoded)
     row.update({"dispatch_order": dispatch_order,
@@ -799,17 +788,12 @@ def dispatch_ladder_case(directory, stage, run_id, env, ready_file, writer, work
 
 
 def stop_ladder_after_failure(work, env, ready_file, label, cursor, cause):
-    time.sleep(10)
     try:
-        log_text, log_path = read_kernel_delta(work, f"failure_{label}", cursor)
-    except Exception as exc:
-        raise SnapshotFailure(f"{cause}; kernel journal unreadable, stop without recovery: {exc}") from cause
-    if kernel_reports_tdr(log_text):
-        raise SnapshotFailure(f"{cause}; TDR in {log_path}, stop without another device command") from cause
-    try:
-        health, _, _ = run_health_check(work, env, ready_file, f"failure_{label}", cursor)
+        health, _, _ = after_dispatch(
+            work, f"failure_{label}", cursor, failed=True,
+            health=lambda path: run_health_check(work, env, ready_file, f"failure_{label}", path))
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
-        raise SnapshotFailure(f"{cause}; acq_control health check failed: {exc}") from cause
+        raise SnapshotFailure(f"{cause}; {exc}") from cause
     raise SnapshotFailure(f"{cause}; {health}; ladder stopped") from cause
 
 
@@ -846,38 +830,10 @@ def run_ladder_batch(work, env, ready_file, csv_path):
     return 0
 
 
-def journal_cursor():
-    result = subprocess.run(["journalctl", "-k", "-n", "0", "--show-cursor", "--no-pager"],
-                            capture_output=True, text=True, timeout=10)
-    if result.returncode:
-        raise SnapshotFailure(f"cannot read kernel journal cursor: {result.stderr.strip()}")
-    match = re.search(r"-- cursor: (.+)", result.stdout)
-    return match.group(1) if match else ""
-
-
-def read_kernel_delta(work, label, cursor):
-    journal = subprocess.run(["journalctl", "-k", "--no-pager"] +
-                             ([f"--after-cursor={cursor}"] if cursor else ["-n", "100"]),
-                             capture_output=True, text=True, timeout=10)
-    journal_path = work / f"journal_{label}.log"
-    journal_path.write_text(journal.stdout + journal.stderr)
-    if journal.returncode:
-        raise SnapshotFailure(f"cannot read kernel log after {label}; see {journal_path}")
-    return journal.stdout, journal_path
-
-
-def kernel_reports_tdr(log_text):
-    return bool(re.search(
-        r"aie2_tdr|TDR[^\n]*timeout|device isn't making progress|hwctx[^\n]*restart failed",
-        log_text, re.I))
-
-
-def run_health_check(work, env, ready_file, label, cursor):
+def run_health_check(work, env, ready_file, label, journal_path):
+    # Only called through after_dispatch. The standalone health runner
+    # applies its own post-dispatch journal gate, including on failure.
     check_device_ready(ready_file)
-    journal_text, journal_path = read_kernel_delta(work, label, cursor)
-    if kernel_reports_tdr(journal_text):
-        raise SnapshotFailure(f"kernel journal reports TDR after {label}; stop before acq_control; see {journal_path}")
-    health_cursor = journal_cursor()
     health_script = HERE / "run_done_and_lock_limits.py"
     log = work / f"health_{label}.log"
     try:
@@ -891,20 +847,14 @@ def run_health_check(work, env, ready_file, label, cursor):
     if result.returncode:
         raise SnapshotFailure(f"acq_control health check failed after {label}; see {log}")
     check_device_ready(ready_file)
-    health_journal, health_journal_path = read_kernel_delta(work, f"{label}_health", health_cursor)
-    if kernel_reports_tdr(health_journal):
-        raise SnapshotFailure(f"kernel journal reports TDR during acq_control after {label}; see {health_journal_path}")
-    return "acq_control passed; device idle", f"{journal_path}; {health_journal_path}", journal_cursor()
+    return "acq_control passed; device idle", str(journal_path), journal_cursor()
 
 
 def stop_after_health(work, env, ready_file, label, cursor, cause):
-    time.sleep(10)
     try:
-        journal_text, journal_path = read_kernel_delta(work, f"failure_{label}", cursor)
-    except Exception as journal_error:
-        raise SnapshotFailure(f"{cause}; kernel status is unknown, stop without another dispatch: {journal_error}") from cause
-    if kernel_reports_tdr(journal_text):
-        raise SnapshotFailure(f"{cause}; TDR present in {journal_path}; stop without running acq_control") from cause
+        journal_path = after_dispatch(work, f"failure_{label}", cursor, failed=True)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        raise SnapshotFailure(f"{cause}; {exc}") from cause
     raise SnapshotFailure(
         f"{cause}; failure snapshot saved at {journal_path}; stop without another device command") from cause
 
@@ -918,24 +868,21 @@ def dispatch_case(directory, case, run_id, env, ready_file, writer, work, cursor
         result = subprocess.run(
             [sys.executable, __file__, "--dispatch-image", str(directory), str(output)],
             capture_output=True, text=True, timeout=60, env=env)
-    except subprocess.TimeoutExpired as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         stop_after_health(work, env, ready_file, f"{case}_{run_id}", cursor,
-                          SnapshotFailure("XRT dispatch timed out"))
+                          SnapshotFailure(f"XRT dispatch failed: {exc}"))
     if result.returncode:
         stop_after_health(work, env, ready_file, f"{case}_{run_id}", cursor,
                           SnapshotFailure(f"XRT dispatch failed: {result.stderr[-300:]}"))
-    log.write_text(result.stdout + result.stderr)
-    time.sleep(2)
-    journal_text, journal_path = read_kernel_delta(work, f"{case}_{run_id}", cursor)
-    if kernel_reports_tdr(journal_text):
-        raise SnapshotFailure(f"kernel journal reports TDR after {case}; stop immediately; see {journal_path}")
-    words = list(BUFFER_LAYOUT.unpack(output.read_bytes()))
     try:
+        log.write_text(result.stdout + result.stderr)
+        words = list(BUFFER_LAYOUT.unpack(output.read_bytes()))
         decoded = validate_snapshot(words, case)
-    except (SnapshotFailure, ProbeCheckError, ValueError) as exc:
+    except (SnapshotFailure, ProbeCheckError, OSError, struct.error, ValueError) as exc:
         stop_after_health(work, env, ready_file, f"{case}_{run_id}", cursor, exc)
-    health, journal_log, new_cursor = run_health_check(
-        work, env, ready_file, f"{case}_{run_id}", cursor)
+    health, journal_log, new_cursor = after_dispatch(
+        work, f"{case}_{run_id}", cursor, failed=False,
+        health=lambda path: run_health_check(work, env, ready_file, f"{case}_{run_id}", path))
     row = {field: "" for field in FIELDS}
     row.update(decoded)
     row["dispatch_order"] = dispatch_order
@@ -1044,18 +991,9 @@ def run_batch(cases, work, env, ready_file, repeats, csv_path):
 def self_test():
     fixtures = HERE / "tests"
     source = Path(__file__).read_text()
-    for function_name in ("stop_ladder_after_failure", "stop_after_health"):
-        body = source.split(f"def {function_name}(", 1)[1].split("\ndef ", 1)[0]
-        if not re.search(r"time\.sleep\(10\).*?read_kernel_delta", body, re.S):
-            raise AssertionError(f"{function_name} does not wait 10 seconds before reading kernel logs")
-    for function_name in ("dispatch_ladder_case", "dispatch_case"):
-        body = source.split(f"def {function_name}(", 1)[1].split("\ndef ", 1)[0]
-        if not re.search(r"time\.sleep\(2\).*?read_kernel_delta", body, re.S):
-            raise AssertionError(f"{function_name} does not wait 2 seconds before reading kernel logs")
+    journal_self_test()
     if re.search(r"^\s*(?:from|import)\s+run_p06_lock_stall\b", source, re.M):
         raise AssertionError("MS builder imports the concurrently edited lock-stall runner")
-    if re.search(r"^\s*(?:from|import)\s+probe_checks\b", source, re.M):
-        raise AssertionError("MS builder imports the concurrently edited probe checker")
     if "--dispatch-image" not in source or "dispatch_image(Path(sys.argv[2]), Path(sys.argv[3]))" not in source:
         raise AssertionError("MS runner dispatch is not local to its own module")
     if not kernel_reports_tdr("aie2_tdr_dead_fw_detect: TDR timeout detected\n"
@@ -1063,30 +1001,7 @@ def self_test():
         raise AssertionError("kernel TDR fixture was not classified as a stop condition")
     if kernel_reports_tdr("ordinary kernel log entry"):
         raise AssertionError("ordinary kernel log was misclassified as TDR")
-    old_ladder_observer = (fixtures / "p06_ms_old_observer_only_linked.dis").read_text()
-    try:
-        verify_callee_saved_registers(old_ladder_observer, LADDER_OBSERVER_FUNCTIONS)
-    except ProbeCheckError as exc:
-        if "p06_ms_ladder_observe" not in str(exc) or "r16" not in str(exc):
-            raise AssertionError(f"old ladder observer fixture failed for the wrong reason: {exc}") from exc
-    else:
-        raise AssertionError("old observer_only ELF passed the callee-saved check")
-    old_measurement_observer = (fixtures / "p06_ms_old_lda_6_control_observer_linked.dis").read_text()
-    try:
-        verify_callee_saved_registers(old_measurement_observer, MEASUREMENT_OBSERVER_FUNCTIONS)
-    except ProbeCheckError as exc:
-        if "p06_observe" not in str(exc) or "r16" not in str(exc):
-            raise AssertionError(f"old measurement observer fixture failed for the wrong reason: {exc}") from exc
-    else:
-        raise AssertionError("old lda_6_control ELF passed the callee-saved check")
-    bad_stack_direction = (fixtures / "p06_ms_wrong_stack_direction.linked_excerpt.dis").read_text()
-    try:
-        verify_stack_frames(bad_stack_direction, ("p06_probe",))
-    except ProbeCheckError as exc:
-        if "p06_probe" not in str(exc) or "positive" not in str(exc):
-            raise AssertionError(f"wrong stack-direction fixture failure: {exc}") from exc
-    else:
-        raise AssertionError("wrong-direction i29azexi stack frame was accepted")
+    abi_self_test()
     valid_rel = """00000000 <main>:
 00000000: 4d 76 3c 08 24 00  mova r16, #0x1
 00000006: 15 01 00 20 00 00  jl #0x20

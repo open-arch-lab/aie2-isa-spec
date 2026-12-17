@@ -18,6 +18,8 @@ from aie.iron.device import Tile
 from aie.utils.trace import TraceConfig, parse_trace
 import numpy as np
 
+from probe_checks import verify_linked_abi
+
 HERE = Path(__file__).resolve().parent
 INPUT_WORDS = 160
 OUTPUT_WORDS = 4240
@@ -161,7 +163,39 @@ def fixture(case):
     return words
 
 
-def execute(case, mode="core", assembly_object=""):
+def checked_design(mode, obj, trace_config=None):
+    """Compile the exact tensor specialization before the first JIT dispatch."""
+    sizes = {"pipeline": (352, 1264), "cascade": (64, 384), "events": (8, 8)}
+    inputs, outputs = sizes[mode]
+    options = ({"halves_object": str(obj)} if mode == "cascade" else
+               {"pipeline_object": str(obj)})
+    if mode == "events":
+        options.update(kernel_symbol="aie2_event_probe", trace_config=trace_config, single_shot=True)
+    design = (run_cascade if mode == "cascade" else run_probe).specialize(
+        a_in=np.ndarray[(inputs,), np.dtype[np.int32]],
+        b_out=np.ndarray[(outputs,), np.dtype[np.int32]], **options)
+    xclbin, _ = design.compile()
+    elfs = sorted(xclbin.parent.glob("elfs_main_core_*/*.elf"))
+    if len(elfs) != (2 if mode == "cascade" else 1):
+        raise RuntimeError(f"missing linked core ELF for {mode} in {xclbin.parent}")
+    objdump = Path(os.environ["PEANO_INSTALL_DIR"]) / "bin/llvm-objdump"
+    for elf in elfs:
+        linked = subprocess.check_output([objdump, "-dr", elf], text=True, timeout=30)
+        verify_linked_abi(__file__, HERE / obj.with_suffix(".s").name, linked, case=mode)
+    return design
+
+
+def compile_assembly(mode, directory):
+    name = "cascade_halves" if mode == "cascade" else mode
+    obj = directory / f"{name}.o"
+    clang = Path(os.environ["PEANO_INSTALL_DIR"]) / "bin/clang"
+    subprocess.run([clang, "--target=aie2", "-c", HERE / f"{name}.s", "-o", obj], check=True)
+    config = (TraceConfig(trace_size=4096, trace_file=str(directory / "events.txt"))
+              if mode == "events" else None)
+    return checked_design(mode, obj, config), config
+
+
+def execute(case, mode="core", design=None):
     words = fixture(case)
     if mode == "cascade":
         words = words[32:96].copy()
@@ -235,10 +269,7 @@ def execute(case, mode="core", assembly_object=""):
         output_words = OUTPUT_WORDS
     input_buffer = iron.tensor(words, device="npu")
     output_buffer = iron.tensor(np.full(output_words, -1, dtype=np.int32), device="npu")
-    if mode == "cascade":
-        run_cascade(input_buffer, output_buffer, halves_object=assembly_object)
-    else:
-        run_probe(input_buffer, output_buffer, pipeline_object=assembly_object if mode == "pipeline" else "")
+    (design or run_probe)(input_buffer, output_buffer)
     return words.tobytes(), np.asarray(output_buffer).copy().tobytes()
 
 
@@ -250,7 +281,19 @@ def main():
     parser.add_argument("--capture-shuffle", type=Path,
                         help="write byte selections from three independently labelled input sets")
     parser.add_argument("--capture-events", type=Path, help="verify and record all four EVENT selectors and DONE")
+    parser.add_argument("--compile-only", action="store_true",
+                        help="build and inspect the assembly images offline")
     args = parser.parse_args()
+    if args.compile_only:
+        from aie.iron.device import NPU1Col1
+        modes = ("pipeline", "cascade", "events") if args.mode == "all" else (args.mode,)
+        if args.mode == "core":
+            parser.error("core uses only C++, select an assembly mode")
+        with iron.set_current_device(NPU1Col1()), tempfile.TemporaryDirectory() as directory:
+            for mode in modes:
+                compile_assembly(mode, Path(directory))
+                print(f"{mode}: linked ABI checks passed")
+        return
     if args.model is None and args.capture_shuffle is None and args.capture_events is None:
         parser.error("supply --model, --capture-shuffle, or --capture-events")
     if not Path("/dev/accel/accel0").exists():
@@ -269,24 +312,11 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "input.bin"
             modes = ("core", "pipeline", "cascade") if args.mode == "all" else (args.mode,)
-            pipeline_object = Path(directory) / "pipeline.o"
-            cascade_object = Path(directory) / "cascade_halves.o"
-            clang = Path(os.environ["PEANO_INSTALL_DIR"]) / "bin/clang"
-            if "pipeline" in modes and args.model:
-                subprocess.run([clang, "--target=aie2", "-c", HERE / "pipeline.s", "-o", pipeline_object],
-                               check=True)
-            if "cascade" in modes and args.model:
-                subprocess.run([clang, "--target=aie2", "-c", HERE / "cascade_halves.s", "-o", cascade_object],
-                               check=True)
             if args.capture_events:
-                events_object = Path(directory) / "events.o"
-                subprocess.run([clang, "--target=aie2", "-c", HERE / "events.s", "-o", events_object],
-                               check=True)
-                config = TraceConfig(trace_size=4096, trace_file=str(Path(directory) / "events.txt"))
+                events, config = compile_assembly("events", Path(directory))
                 trace_input = iron.tensor(np.zeros(8, dtype=np.int32), device="npu")
                 trace_output = iron.tensor(np.full(8, -1, dtype=np.int32), device="npu")
-                run_probe(trace_input, trace_output, pipeline_object=str(events_object),
-                          kernel_symbol="aie2_event_probe", trace_config=config, single_shot=True)
+                events(trace_input, trace_output)
                 if np.any(np.asarray(trace_output)):
                     raise ValueError("event trace probe did not write the expected output")
                 mlir = Path(config.physical_mlir_path).read_text()
@@ -307,9 +337,9 @@ def main():
                 args.capture_events.write_text(json.dumps(observed + disabled, indent=2) + "\n")
                 print(f"Captured {len(observed)} instruction events and one core disable", flush=True)
             for mode in (modes if args.model else ()):
-                assembly_object = cascade_object if mode == "cascade" else pipeline_object
+                design = compile_assembly(mode, Path(directory))[0] if mode != "core" else None
                 for case in range(40 if mode == "core" else 16):
-                    fixture_bytes, actual = execute(case, mode, str(assembly_object))
+                    fixture_bytes, actual = execute(case, mode, design)
                     path.write_bytes(fixture_bytes)
                     command = [args.model.resolve(), path]
                     if mode != "core":

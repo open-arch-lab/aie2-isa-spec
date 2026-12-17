@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+from probe_checks import verify_linked_abi
+
 from run_pipeline_hazards import BUFFER_LAYOUT, DEVICE, PACKET, WORDS, command, dispatch_image
 
 
@@ -156,6 +158,8 @@ def emit_design(directory, case):
 
 
 def verify_image(directory, case):
+    for row in (TARGET_ROW, TARGET_ROW + 1):
+        verify_linked_abi(__file__, directory / "probe.s", (directory / f"linked_{row}.dis").read_text())
     target = (directory / "linked_3.dis").read_text()
     region = target.split("<address_begin>:", 1)[1].split("<address_end>:", 1)[0]
     packets = [match[1] for line in region.splitlines() if (match := PACKET.match(line))]

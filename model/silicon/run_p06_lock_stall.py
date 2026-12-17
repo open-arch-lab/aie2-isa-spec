@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from probe_checks import (
+    verify_linked_abi,
     LOCK_DECL_RE,
     ProbeCheckError,
     physical_buffer_bases,
@@ -391,6 +392,7 @@ def verify_image(directory, case, *, diag_early_start=False):
     vector, stall, distance = case_shape(case)
     for row, symbol in ((2, "p06_probe"), (3, "p06_observe")):
         disassembly = (directory / f"linked_{row}.dis").read_text()
+        verify_linked_abi(__file__, directory / "probe.s", disassembly)
         if f"<{symbol}>:" not in disassembly:
             raise RuntimeError(f"missing linked function {symbol}")
     disassembly = (directory / "linked_2.dis").read_text()

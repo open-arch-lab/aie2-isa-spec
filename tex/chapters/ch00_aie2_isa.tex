@@ -174,7 +174,7 @@ AIE2 的上一代是 AIE1，后一代是 XDNA2 使用的 AIE2P（\isacode{\_\all
 \end{longtable}
 \endgroup
 
-依据与待定事项：
+依据与说明：
 
 \begin{enumerate}
   \item 上表取自工具链实际生成的机器码。mlir-aie \isacode{AIETargetModel} 给出 AIE2 的 S/W/N/E 基址 \isacode{0x40000/\allowbreak{}0x50000/\allowbreak{}0x60000/\allowbreak{}0x70000}，其链接脚本把本核 \isacode{.data} 与栈放在 \isacode{0x70000} 起；Peano \isacode{aiev2intrin.h} 的 \isacode{read\_\allowbreak{}tm}/\isacode{write\_\allowbreak{}tm} 默认 TM 基址为 \isacode{0x80000}。

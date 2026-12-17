@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+from probe_checks import verify_linked_abi
+
 HERE = Path(__file__).resolve().parent
 BUILD = Path("/tmp/aie2_pipeline_probes_build")
 DEVICE = Path("/dev/accel/accel0")
@@ -258,6 +260,8 @@ def build_case(case, directory, template, peano, env):
         log = directory / name
         if command([peano / "llvm-objdump", "-dr", binary], log, env, timeout=20):
             raise RuntimeError(f"disassembly failed; see {log}")
+        if name != "probe.dis":
+            verify_linked_abi(__file__, source, log.read_text())
 
     linked = (directory / "linked.dis").read_text()
     obj_packets = packets((directory / "probe.dis").read_text())

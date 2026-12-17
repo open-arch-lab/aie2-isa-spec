@@ -1,0 +1,389 @@
+[
+  {
+    "runner": "run_address_windows_p01b",
+    "function": "address_probe_p01b",
+    "reason": "Timer/status reads use p7 as scratch. The calling main does not consume p7 after the call.",
+    "cases": [
+      "p01b_edge_north_high_s32",
+      "p01b_edge_north_high_s32_write",
+      "p01b_edge_north_high_v256",
+      "p01b_edge_north_low_s32",
+      "p01b_edge_south_high_s32",
+      "p01b_edge_south_high_v256",
+      "p01b_edge_south_low_s32",
+      "p01b_edge_west_high_s32",
+      "p01b_edge_west_high_v256",
+      "p01b_edge_west_low_s32",
+      "p01b_load_a_q128_b0",
+      "p01b_load_a_q128_b1",
+      "p01b_load_a_q128_b2",
+      "p01b_load_a_q128_b3",
+      "p01b_load_a_s16_b0",
+      "p01b_load_a_s16_b1",
+      "p01b_load_a_s16_b2",
+      "p01b_load_a_s16_b3",
+      "p01b_load_a_s32_b0",
+      "p01b_load_a_s32_b1",
+      "p01b_load_a_s32_b2",
+      "p01b_load_a_s32_b3",
+      "p01b_load_a_s8_b0",
+      "p01b_load_a_s8_b1",
+      "p01b_load_a_s8_b2",
+      "p01b_load_a_s8_b3",
+      "p01b_load_a_v128_b0",
+      "p01b_load_a_v128_b1",
+      "p01b_load_a_v128_b2",
+      "p01b_load_a_v128_b3",
+      "p01b_load_a_v256_b0",
+      "p01b_load_a_v256_b1",
+      "p01b_load_a_v256_b2",
+      "p01b_load_a_v256_b3",
+      "p01b_load_b_gather_4x64_b0",
+      "p01b_load_b_gather_4x64_b1",
+      "p01b_load_b_gather_4x64_b2",
+      "p01b_load_b_gather_4x64_b3",
+      "p01b_load_b_v128_b0",
+      "p01b_load_b_v128_b1",
+      "p01b_load_b_v128_b2",
+      "p01b_load_b_v128_b3",
+      "p01b_load_b_v256_b0",
+      "p01b_load_b_v256_b1",
+      "p01b_load_b_v256_b2",
+      "p01b_load_b_v256_b3",
+      "p01b_store_st_q128_b0",
+      "p01b_store_st_q128_b1",
+      "p01b_store_st_q128_b2",
+      "p01b_store_st_q128_b3",
+      "p01b_store_st_s16_b0",
+      "p01b_store_st_s16_b1",
+      "p01b_store_st_s16_b2",
+      "p01b_store_st_s16_b3",
+      "p01b_store_st_s32_b0",
+      "p01b_store_st_s32_b1",
+      "p01b_store_st_s32_b2",
+      "p01b_store_st_s32_b3",
+      "p01b_store_st_s8_b0",
+      "p01b_store_st_s8_b1",
+      "p01b_store_st_s8_b2",
+      "p01b_store_st_s8_b3",
+      "p01b_store_st_v128_b0",
+      "p01b_store_st_v128_b1",
+      "p01b_store_st_v128_b2",
+      "p01b_store_st_v128_b3",
+      "p01b_store_st_v256_b0",
+      "p01b_store_st_v256_b1",
+      "p01b_store_st_v256_b2",
+      "p01b_store_st_v256_b3",
+      "p01b_tail_a_v256",
+      "p01b_tail_b_v256"
+    ],
+    "writes": {
+      "p7": [
+        "movxm p7, #0xb2004",
+        "movxm p7, #0xb4200",
+        "movxm p7, #0xb4204",
+        "movxm p7, #0xb4208",
+        "movxm p7, #0xb420c",
+        "movxm p7, #0xb2004",
+        "movxm p7, #0xb4200",
+        "movxm p7, #0xb4204",
+        "movxm p7, #0xb4208",
+        "movxm p7, #0xb420c"
+      ]
+    }
+  },
+  {
+    "runner": "run_control_flow",
+    "function": "control_target",
+    "reason": "The nested call under test replaces lr. The target can loop after publishing its markers. Only the independent observer snapshot is measured.",
+    "cases": [
+      "p05_jl_ret_target",
+      "p05b_jl_off14",
+      "p05b_jl_off4",
+      "p05b_jl_off8"
+    ],
+    "writes": {
+      "lr": [
+        "jl #target"
+      ]
+    }
+  },
+  {
+    "runner": "run_control_flow",
+    "function": "control_target",
+    "reason": "The nested call under test replaces lr. The target can loop after publishing its markers. Only the independent observer snapshot is measured.",
+    "cases": [
+      "p05b_jlp_off14",
+      "p05b_jlp_off2"
+    ],
+    "writes": {
+      "lr": [
+        "jl p5"
+      ]
+    }
+  },
+  {
+    "runner": "run_p06_lock_stall",
+    "function": "p06_probe",
+    "reason": "p6/p7 address the result and timer blocks. main tail-jumps to the probe with no continuation.",
+    "cases": [
+      "p06_control_lda_6",
+      "p06_control_lda_7",
+      "p06_control_vlda_6",
+      "p06_control_vlda_7",
+      "p06_lock_lda_6",
+      "p06_lock_lda_7",
+      "p06_lock_vlda_6",
+      "p06_lock_vlda_7",
+      "p06_ss_control_lda_6",
+      "p06_ss_control_lda_7",
+      "p06_ss_control_vlda_6",
+      "p06_ss_control_vlda_7",
+      "p06_ss_lda_6",
+      "p06_ss_lda_7",
+      "p06_ss_vlda_6",
+      "p06_ss_vlda_7",
+      "p06_stage_control_lock_lda_1",
+      "p06_stage_control_ss_lda_1",
+      "p06_stage_lock_lda_0",
+      "p06_stage_lock_lda_1",
+      "p06_stage_lock_lda_2",
+      "p06_stage_lock_lda_3",
+      "p06_stage_lock_lda_4",
+      "p06_stage_lock_lda_5",
+      "p06_stage_lock_lda_6",
+      "p06_stage_lock_lda_7",
+      "p06_stage_lock_lda_8",
+      "p06_stage_lock_vlda_1",
+      "p06_stage_lock_vlda_2",
+      "p06_stage_lock_vlda_3",
+      "p06_stage_lock_vlda_4",
+      "p06_stage_lock_vlda_5",
+      "p06_stage_lock_vlda_6",
+      "p06_stage_lock_vlda_7",
+      "p06_stage_lock_vlda_8",
+      "p06_stage_ss_lda_1",
+      "p06_stage_ss_lda_2",
+      "p06_stage_ss_lda_3",
+      "p06_stage_ss_lda_4",
+      "p06_stage_ss_lda_5",
+      "p06_stage_ss_lda_6",
+      "p06_stage_ss_lda_7",
+      "p06_stage_ss_lda_8",
+      "p06_stage_ss_vlda_1",
+      "p06_stage_ss_vlda_2",
+      "p06_stage_ss_vlda_3",
+      "p06_stage_ss_vlda_4",
+      "p06_stage_ss_vlda_5",
+      "p06_stage_ss_vlda_6",
+      "p06_stage_ss_vlda_7",
+      "p06_stage_ss_vlda_8",
+      "p06_straddle_control_lock_lda_j3_d6",
+      "p06_straddle_control_lock_lda_j3_d7",
+      "p06_straddle_control_ss_lda_j5_d6",
+      "p06_straddle_control_ss_lda_j5_d7",
+      "p06_straddle_lock_lda_j2_d6",
+      "p06_straddle_lock_lda_j3_d6",
+      "p06_straddle_lock_lda_j3_d7",
+      "p06_straddle_lock_vlda_j3_d6",
+      "p06_straddle_lock_vlda_j3_d7",
+      "p06_straddle_ss_lda_j4_d6",
+      "p06_straddle_ss_lda_j5_d6",
+      "p06_straddle_ss_lda_j5_d7",
+      "p06_straddle_ss_vlda_j5_d6",
+      "p06_straddle_ss_vlda_j5_d7",
+      "p06_tlast_0",
+      "p06_tlast_1"
+    ],
+    "writes": {
+      "p6": [
+        "mov p6, p5",
+        "padda [p6], #128"
+      ],
+      "p7": [
+        "mov p7, p5",
+        "padda [p7], #160"
+      ]
+    }
+  },
+  {
+    "runner": "run_pipeline_verified_flow",
+    "function": "control_target",
+    "reason": "The UPS load uses p6 as its source pointer. main does not consume p6 after the call.",
+    "cases": [
+      "p07_vlda_vsrs_2",
+      "p07_vlda_vsrs_3",
+      "p07_vlda_vsrs_4",
+      "p07_vlda_vsrs_overlap_2",
+      "p07_vlda_vsrs_overlap_3",
+      "p07_vlda_vsrs_overlap_4",
+      "p07_vpack_vsrs_rev_1",
+      "p07_vpack_vsrs_rev_2",
+      "p07_vpack_vsrs_rev_3",
+      "p07_vsrs_vlda_rev_2",
+      "p07_vsrs_vlda_rev_3",
+      "p07_vsrs_vlda_rev_4",
+      "p07_vsrs_vpack_1",
+      "p07_vsrs_vpack_2",
+      "p07_vsrs_vpack_3",
+      "p07_vsrs_vpack_overlap_1",
+      "p07_vsrs_vpack_overlap_2",
+      "p07_vsrs_vpack_overlap_3",
+      "p07_vsrs_vpack_srcmark_2",
+      "p07_vsrs_vpack_x2mark_2"
+    ],
+    "writes": {
+      "p6": [
+        "mov p6, p3",
+        "padda [p6], #64"
+      ]
+    }
+  },
+  {
+    "runner": "run_spec_p08_p11",
+    "function": "spec_probe",
+    "reason": "The encoding probe stages operands in r16-r23 and restores lr/p6/p7 via r9/r18/r19. main uses p6 in return-marker variants and r16 for rel. See measured return markers before inferring completion.",
+    "cases": [
+      "p08b_alu_nopx_baseline",
+      "p08b_alu_nopx_sbz_b19",
+      "p08b_lda_padda3d_baseline",
+      "p08b_lda_padda3d_baseline_c",
+      "p08b_lda_padda3d_sbz_b4",
+      "p08b_lda_padda3d_sbz_b4_c",
+      "p08b_lda_padda3d_sbz_b8",
+      "p08b_lda_padda3d_sbz_b8_c",
+      "p08b_ldb_paddb_baseline",
+      "p08b_ldb_paddb_sbz_b3",
+      "p08b_ldb_paddb_sbz_b4",
+      "p08b_lng_nopxm_baseline",
+      "p08b_lng_nopxm_sbz_b41",
+      "p08b_mv_vbcst64_baseline",
+      "p08b_mv_vbcst64_sbz_b10",
+      "p08b_mv_vbcst64_sbz_b11",
+      "p08b_st_padds_baseline",
+      "p08b_st_padds_sbz_b4",
+      "p08b_st_padds_sbz_b8",
+      "p08b_st_vfloor_baseline",
+      "p08b_st_vfloor_baseline_c",
+      "p08b_st_vfloor_sbz_b2",
+      "p08b_st_vfloor_sbz_b2_c",
+      "p08b_vec_vaddf_baseline",
+      "p08b_vec_vaddf_baseline_c",
+      "p08b_vec_vaddf_sbz_b13",
+      "p08b_vec_vaddf_sbz_b13_c"
+    ],
+    "writes": {
+      "lr": [
+        "mov lr, r29",
+        "mov lr, r9"
+      ],
+      "r16": [
+        "mov r16, #0x1"
+      ],
+      "r17": [
+        "mov r17, #0x0"
+      ],
+      "r18": [
+        "mov r18, p6"
+      ],
+      "r19": [
+        "mov r19, p7"
+      ],
+      "p6": [
+        "mov p6, p2",
+        "mov p6, r18"
+      ],
+      "p7": [
+        "mov p7, p2",
+        "mov p7, r19"
+      ]
+    }
+  },
+  {
+    "runner": "run_spec_p08_p11",
+    "function": "spec_probe",
+    "reason": "The encoding probe stages operands in r16-r23 and restores lr/p6/p7 via r9/r18/r19. main uses p6 in return-marker variants and r16 for rel. See measured return markers before inferring completion.",
+    "cases": [
+      "p08b_alu_nopx_baseline_c",
+      "p08b_alu_nopx_sbz_b19_c",
+      "p08b_lng_nopxm_baseline_c",
+      "p08b_lng_nopxm_sbz_b41_c"
+    ],
+    "writes": {
+      "lr": [
+        "mov lr, r29",
+        "mov lr, r9"
+      ],
+      "r16": [
+        "mov r16, #0x1"
+      ],
+      "r17": [
+        "mov r17, #0x0"
+      ],
+      "r18": [
+        "mov r18, p6"
+      ],
+      "r19": [
+        "mov r19, p7"
+      ],
+      "r20": [
+        "mov r20, #0x20"
+      ],
+      "r21": [
+        "mov r21, #0x21"
+      ],
+      "r22": [
+        "mov r22, #0x22"
+      ],
+      "r23": [
+        "mov r23, #0x23"
+      ],
+      "p6": [
+        "mov p6, p2",
+        "mov p6, r18"
+      ],
+      "p7": [
+        "mov p7, p2",
+        "mov p7, r19"
+      ]
+    }
+  },
+  {
+    "runner": "run_silicon_verify",
+    "function": "aie2_pipeline_probe",
+    "reason": "Inner call saves lr in r29. Vector tests preserve r16 and r17 via r11 and r14 for the next FIFO iteration.",
+    "cases": [
+      "pipeline"
+    ],
+    "writes": {
+      "lr": [
+        "jl #target",
+        "mov lr, r29"
+      ],
+      "r16": [
+        "mov r16, #0x0",
+        "mov r16, r11",
+        "lda r16, [p0, #124]",
+        "mov r16, r11"
+      ],
+      "r17": [
+        "vlt.d16 r17, x0, x1",
+        "vlt.d16 r17, x0, x1",
+        "mov r17, r14"
+      ]
+    }
+  },
+  {
+    "runner": "run_spec_p08_p11",
+    "function": "spec_probe",
+    "cases": [
+      "p08_load_sbz"
+    ],
+    "writes": {
+      "sp": [
+        "vlda wl2, [sp, #-0x1bd00]"
+      ]
+    },
+    "reason": "The deliberately toggled reserved bit decodes as a stack-relative load. This is the test packet itself, not a save slot."
+  }
+]

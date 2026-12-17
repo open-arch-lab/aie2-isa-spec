@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+from probe_checks import verify_linked_abi
+
 HERE = Path(__file__).resolve().parent
 DEVICE_NODE = Path("/dev/accel/accel0")
 WORDS = 128
@@ -106,6 +108,7 @@ def verify_case(directory, case):
         raise RuntimeError(f"linked disassembly failed for {case.name}")
 
     text = disassembly_path.read_text()
+    verify_linked_abi(__file__, directory / "probe.s", text)
     packets = [re.sub(r"\s+", " ", packet).strip()
                for _, _, packet in disassembly_packets(text)]
     matches = []

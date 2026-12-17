@@ -8,10 +8,13 @@ from fnmatch import fnmatchcase
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 
+from probe_checks import verify_linked_abi
+from probe_journal import after_dispatch, journal_cursor
 from run_pipeline_hazards import BUFFER_LAYOUT, DEVICE, PACKET, WORDS, command, dispatch_image
 
 
@@ -124,6 +127,8 @@ def emit_design(directory, case):
 
 
 def verify_image(directory, case):
+    for filename in ("linked_2.dis", "linked_3.dis"):
+        verify_linked_abi(__file__, directory / "probe.s", (directory / filename).read_text())
     disassembly = (directory / "linked_2.dis").read_text()
     test = disassembly.split("<done_lock_begin>:", 1)[1].split("<done_lock_end>:", 1)[0]
     packets = [match[1] for line in test.splitlines() if (match := PACKET.match(line))]
@@ -284,10 +289,16 @@ def run_case(images, output, case, repeat, env, ready_file, writer, csv_file):
                run_id=repeat, status="OK")
     try:
         check_device(ready_file)
-        if command([sys.executable, __file__, "--dispatch-image", images, file], log, env, timeout=60):
-            raise RuntimeError(f"XRT dispatch failed, see {log}")
-        decode(case, row, BUFFER_LAYOUT.unpack(file.read_bytes()))
-    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        cursor = journal_cursor()
+        try:
+            if command([sys.executable, __file__, "--dispatch-image", images, file], log, env, timeout=60):
+                raise RuntimeError(f"XRT dispatch failed, see {log}")
+            decode(case, row, BUFFER_LAYOUT.unpack(file.read_bytes()))
+        except (OSError, RuntimeError, ValueError, struct.error, subprocess.TimeoutExpired):
+            after_dispatch(output, file.stem, cursor, failed=True)
+            raise
+        after_dispatch(output, file.stem, cursor, failed=False)
+    except (OSError, RuntimeError, ValueError, struct.error, subprocess.TimeoutExpired) as exc:
         row.update(status="ERROR", check=str(exc))
         raise
     finally:

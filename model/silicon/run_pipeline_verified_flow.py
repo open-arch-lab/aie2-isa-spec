@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 from probe_checks import (
+    verify_linked_abi,
     ProbeCheckError,
     require_environment,
     require_completion_marker,
@@ -500,6 +501,8 @@ def build_case(case, directory, template, peano, env):
         log = directory / name
         if command([peano / "llvm-objdump", "-dr", binary], log, env, timeout=20):
             raise RuntimeError(f"disassembly failed; see {log}")
+        if name != "probe.dis":
+            verify_linked_abi(__file__, source, log.read_text())
 
     physical = (directory / "input_with_addresses.mlir").read_text()
     buffer_bases = physical_buffer_bases(physical)
@@ -676,7 +679,7 @@ def main():
                 parser.error(f"missing physical MLIR next to {args.self_test_disassembly}")
             bases = physical_buffer_bases(physical_path.read_text())
             shared_base = bases["shared"]
-        print(f"probe checks self-test passed ({run_probe_check_self_test(args.self_test_disassembly, shared_base=shared_base)} negative cases)")
+        print(f"probe checks self-test passed ({run_probe_check_self_test(args.self_test_disassembly, shared_base=shared_base)} checks)")
         return 0
     if args.repeat < 1:
         parser.error("--repeat must be positive")

@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+from probe_checks import verify_linked_abi
+
 HERE = Path(__file__).resolve().parent
 DEVICE = Path("/dev/accel/accel0")
 WORDS = 128
@@ -299,7 +301,7 @@ def patch_object(directory, case, peano):
         object_path.write_bytes(data)
         command([peano / "llvm-objdump", "-dr", object_path], directory / "probe_patched.dis", os.environ,
                 timeout=20)
-        return
+        return address, len(raw)
     if not case.name.endswith("_sbz"):
         return
     dis = (directory / "probe.dis").read_text()
@@ -333,6 +335,26 @@ def patch_object(directory, case, peano):
     # Keep its partial disassembly as evidence and let the linker test the image.
     command([peano / "llvm-objdump", "-dr", object_path], directory / "probe_patched.dis", os.environ,
             timeout=20)
+    return address, len(raw)
+
+
+def disassemble_around_reserved_packet(elf, log, patch, peano, env):
+    # llvm-objdump can abort on deliberate invalid packets. Keep the crash
+    # log, then decode both sides of just that packet in the linked image.
+    offset, size = patch
+    symbols = subprocess.check_output([peano / "llvm-nm", elf], env=env, text=True, timeout=20)
+    entry = re.search(r"^([0-9a-f]+) T spec_probe$", symbols, re.M)
+    if entry is None:
+        raise RuntimeError("missing spec_probe symbol")
+    start = int(entry[1], 16) + offset
+    log.rename(log.with_suffix(".partial"))
+    parts = []
+    for option in (f"--stop-address={start}", f"--start-address={start + size}"):
+        parts.append(subprocess.check_output([peano / "llvm-objdump", "-dr", option, elf],
+                                             env=env, text=True, timeout=20))
+    # --start-address repeats the containing function label. Keep its true entry.
+    parts[1] = parts[1].split("<spec_probe>:", 1)[-1]
+    log.write_text(f"\nReserved test packet at {start:#x} ({size} bytes) omitted\n".join(parts))
 
 
 def build_case(directory, case, peano, env):
@@ -357,7 +379,7 @@ def build_case(directory, case, peano, env):
         raise RuntimeError(f"assembly failed for {case.name}")
     if command([peano / "llvm-objdump", "-dr", directory / "probe.o"], directory / "probe.dis", env, timeout=20):
         raise RuntimeError("object disassembly failed")
-    patch_object(directory, case, peano)
+    patch = patch_object(directory, case, peano)
     design = directory / "probe.mlir"
     if command([sys.executable, __file__, "--emit-design", directory, case.name], design, env, timeout=30):
         raise RuntimeError("MLIR generation failed")
@@ -369,8 +391,12 @@ def build_case(directory, case, peano, env):
         elf, = (directory / "probe.mlir.prj").glob(f"elfs_main_core_{case.column}_{row}/*.elf")
         status = command([peano / "llvm-objdump", "-dr", elf], directory / f"linked_{row}.dis", env,
                          timeout=20)
-        if status and not case.name.endswith("_sbz") and case.kind != 12:
-            raise RuntimeError("linked disassembly failed")
+        log = directory / f"linked_{row}.dis"
+        if status:
+            if not patch:
+                raise RuntimeError("linked disassembly failed")
+            disassemble_around_reserved_packet(elf, log, patch, peano, env)
+        verify_linked_abi(__file__, source, log.read_text())
     physical = (directory / "input_with_addresses.mlir").read_text()
     exits = [line for line in physical.splitlines() if "aie.masterset" in line]
     if not exits or any("keep_pkt_header = true" not in line for line in exits):
@@ -475,6 +501,11 @@ def main():
         for case in selected:
             build_case(work / case.name, case, peano, env)
             print(f"{case.name}: compiled", flush=True)
+    else:
+        for case in selected:
+            directory = work / case.name
+            for row in (case.row, case.row + 1):
+                verify_linked_abi(__file__, directory / "probe.s", (directory / f"linked_{row}.dis").read_text())
     if args.compile_only:
         return 0
     csv_path = args.csv or work / "results.csv"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import os
 import re
@@ -14,6 +15,198 @@ class ProbeCheckError(ValueError):
 
 
 PACKET_RE = re.compile(r"^\s*([0-9a-f]+): ((?:[0-9a-f]{2} )+)\s*(.*?)\s*$")
+
+# llvm/lib/Target/AIE/aie2/AIE2CallingConv.td defines CSR_AIE2.
+AIE2_CALLEE_SAVED = ("lr", *(f"r{index}" for index in range(16, 24)), "p6", "p7")
+
+
+def _function_regions(disassembly, function_names):
+    # Do not stop at an inner ret. In mixed C++/assembly images, linked
+    # call targets also delimit compiled functions surrounding the asm.
+    labels = {m[1]: m.start() for m in re.finditer(r"^[ \t]*[0-9a-f]+ <([^>]+)>:", disassembly, re.M)}
+    boundaries = set(function_names) | {"_main_init", "main"}
+    # A generated main may also invoke a C++ kernel beside the assembly.
+    if "main" in labels:
+        main_end = min((labels[n] for n in boundaries if n in labels and
+                        labels[n] > labels["main"]), default=len(disassembly))
+        main_body = disassembly[labels["main"]:main_end]
+        calls = re.findall(r"\bjl\s+#[^\n]*\n\s*[0-9a-f]+:\s+R_AIE_\d+\s+([\w.$]+)", main_body)
+        boundaries.update(name for name in calls if not name.startswith("."))
+    starts = sorted(labels[n] for n in boundaries if n in labels)
+    result = {}
+    for name in function_names:
+        if name not in labels:
+            raise ProbeCheckError(f"linked disassembly is missing function {name}")
+        start = labels[name]
+        end = next((pos for pos in starts if pos > start), len(disassembly))
+        result[name] = disassembly[start:end]
+    return result
+
+
+def _packet_instructions(region):
+    for line in region.splitlines():
+        match = PACKET_RE.match(line)
+        if match:
+            yield from (part.strip() for part in match.group(3).split(";") if part.strip())
+
+
+def _written_registers(instruction):
+    """Include implicit LR and post-increment pointer writes."""
+    opcode, _, operands = " ".join(instruction.lower().split()).partition(" ")
+    if opcode == "jl":
+        yield "lr"
+        return
+    if opcode.startswith(("padda", "paddb", "padds", "lda", "ldb", "st", "vld", "vst")):
+        update = re.search(r"\[(p\d+)\],", operands)
+        if update:
+            yield update[1]
+    if opcode.split(".")[0] in {"st", "vst", "rel", "acq", "j", "jz", "jnz", "ret"}:
+        return
+    dest = operands.partition(",")[0]
+    if re.fullmatch(r"(?:r\d+|p\d+|lr)(?::r\d+)?", dest):
+        yield from dest.split(":")
+
+
+def _stack_slots(instructions, opcode, register):
+    pattern = re.compile(
+        rf"\b{opcode}\s+{re.escape(register)}\s*,\s*\[sp,\s*#(-?(?:0x[0-9a-f]+|\d+))\]",
+        re.I)
+    return [(index, int(match.group(1), 0))
+            for index, instruction in enumerate(instructions)
+            if (match := pattern.search(instruction))]
+
+
+def verify_stack_frames(disassembly, function_names, *, baseline=None, context=()):
+    """Peano grows SP upwards. Each save must be inside an active frame."""
+    adjust = re.compile(r"padd[ab]\s+\[sp\],\s*#(-?(?:0x[0-9a-f]+|\d+))", re.I)
+    slot = re.compile(r"\[sp,\s*#(-?(?:0x[0-9a-f]+|\d+))\]", re.I)
+    for function, region in _function_regions(disassembly, function_names).items():
+        frame = 0
+        unframed = []
+        for instruction in _packet_instructions(region):
+            if match := adjust.fullmatch(instruction):
+                amount = int(match[1], 0)
+                if frame:
+                    if amount != -frame:
+                        raise ProbeCheckError(f"{function} exit SP adjustment must be {-frame}, found {amount}")
+                    frame = 0
+                elif amount <= 0 or amount % 32:
+                    raise ProbeCheckError(f"{function} SP allocation must be a positive multiple of 32, found {amount}")
+                else:
+                    frame = amount
+            elif match := slot.search(instruction):
+                offset = int(match[1], 0)
+                if not frame:
+                    unframed.append(" ".join(instruction.split()))
+                elif not -frame <= offset < 0:
+                    raise ProbeCheckError(f"{function} SP slot offset {offset} outside {-frame}..-1")
+            elif re.search(r"\[sp\b|^\w+\s+sp,", instruction, re.I):
+                raise ProbeCheckError(f"{function} unsupported SP operation: {instruction}")
+        if frame:
+            raise ProbeCheckError(f"{function} unbalanced SP adjustments, missing {-frame}")
+        if unframed and (baseline or {}).get((*context, function, "sp")) != tuple(unframed):
+            raise ProbeCheckError(f"{function} SP access outside a frame: {unframed}")
+
+
+def _csr_violations(disassembly, function_names, callee_saved):
+    """Require modified AIE2 callee-saved registers to be saved and restored."""
+    for function, region in _function_regions(disassembly, function_names).items():
+        instructions = list(_packet_instructions(region))
+        writes = {register: [] for register in callee_saved}
+        for index, instruction in enumerate(instructions):
+            for register in _written_registers(instruction):
+                if register in writes:
+                    writes[register].append(index)
+        for register, write_positions in writes.items():
+            if not write_positions:
+                continue
+            saves = _stack_slots(instructions, "st", register)
+            restores = _stack_slots(instructions, "lda", register)
+            valid = any(
+                save_pos < write_positions[0] and restore_pos >= write_positions[-1]
+                and save_offset == restore_offset
+                for save_pos, save_offset in saves
+                for restore_pos, restore_offset in restores
+            )
+            if not valid:
+                # Absolute call destinations differ across tiles.
+                writes_to_reg = (" ".join(instructions[i].split()) for i in write_positions)
+                yield function, register, tuple(re.sub(r"^jl #0x[0-9a-f]+$", "jl #target", ins)
+                                                for ins in writes_to_reg)
+
+
+_ABI_REPAIR = "改用 r0–r15/p0–p5，或入口 padda [sp], #N 保存、出口恢复"
+
+
+def verify_callee_saved_registers(disassembly, function_names, callee_saved=AIE2_CALLEE_SAVED,
+                                  *, baseline=None, context=()):
+    verify_stack_frames(disassembly, function_names, baseline=baseline, context=context)
+    errors = []
+    for function, register, writes in _csr_violations(disassembly, function_names, callee_saved):
+        if baseline and baseline.get((*context, function, register)) == writes:
+            continue
+        errors.append(f"function {function} modifies callee-saved register {register} "
+                      "without matching entry save and exit restore")
+    if errors:
+        raise ProbeCheckError("\n".join(errors))
+
+
+def verify_rel_value_after_calls(disassembly, *, main_name="main", callee_names=()):
+    """Ensure lock-release operands stay intact across all calls in observer main."""
+    regions = _function_regions(disassembly, (main_name, *callee_names))
+    instructions = list(_packet_instructions(regions[main_name]))
+    last_call = max((index for index, item in enumerate(instructions)
+                     if re.match(r"jl\b", item, re.I)), default=-1)
+    for index, instruction in enumerate(instructions):
+        match = re.match(r"rel\s+#(?:0x[0-9a-f]+|\d+)\s*,\s*(r\d+)\b", instruction, re.I)
+        if match and last_call >= 0:
+            register = match.group(1).lower()
+            if any(register in _written_registers(item)
+                   for item in instructions[last_call + 1:index]):
+                raise ProbeCheckError(
+                    f"main lock release register {register} is overwritten after its last jl")
+
+
+def assembly_functions(assembly, disassembly):
+    """Match typed or exported symbols against this ELF (.if can omit functions)."""
+    declared = re.findall(
+        r"^\s*\.(?:type\s+([\w.$]+)\s*,\s*[@%]function|glob(?:l|al)\s+([\w.$]+))",
+        assembly, re.M)
+    linked = set(re.findall(r"^\s*[0-9a-f]+ <([^>]+)>:", disassembly, re.M))
+    names = tuple(dict.fromkeys(a or b for a, b in declared if (a or b) in linked))
+    if not names:
+        raise ProbeCheckError("no hand-written function found in linked disassembly")
+    return names
+
+
+@lru_cache(maxsize=1)
+def _abi_baseline():
+    entries = json.loads((Path(__file__).parent / "tests" / "abi_baseline.json").read_text())
+    baseline = {}
+    for entry in entries:
+        for case in entry["cases"]:
+            for reg, writes in entry["writes"].items():
+                key = (entry["runner"], case, entry["function"], reg)
+                if key in baseline or not entry["reason"].strip():
+                    raise ProbeCheckError(f"invalid ABI baseline entry {key}")
+                baseline[key] = tuple(writes)
+    return baseline
+
+
+def verify_linked_abi(runner, source, disassembly, *, case=None):
+    """Check all hand-written functions, including copies linked on other tiles."""
+    runner = Path(runner).stem
+    source = Path(source)
+    case = case or source.parent.name
+    names = assembly_functions(source.read_text(), disassembly)
+    baseline = _abi_baseline()
+    try:
+        verify_callee_saved_registers(disassembly, names, baseline=baseline, context=(runner, case))
+        verify_rel_value_after_calls(disassembly, callee_names=names)
+    except ProbeCheckError as exc:
+        raise ProbeCheckError(f"{runner}/{case}: {exc}. {_ABI_REPAIR}") from exc
+
+
 BUFFER_ADDRESS_RE = re.compile(r"\baddress = (\d+) : i32")
 BUFFER_NAME_RE = re.compile(r'\bsym_name = "([^"]+)"')
 LOCAL_WINDOW_BASE = 0x70000
@@ -951,9 +1144,42 @@ def require_completion_marker(words, marker, *, word=3):
         raise ProbeCheckError(f"completion marker missing: observed 0x{words[word]:08x}")
 
 
+def abi_self_test():
+    """Replay the same linked-ELF gate as a real build, without a device."""
+    root = Path(__file__).parent
+    tests = root / "tests"
+    bad = (
+        ("p06_ms_old_observer_only_linked.dis", "p06_ms_ladder.s", "p06_ms_ladder_observe", "r16"),
+        ("p06_ms_old_lda_6_control_observer_linked.dis", "p06_ms_full.s", "p06_observe", "r16"),
+        ("p06_ms_wrong_stack_direction.linked_excerpt.dis", "p06_ms_full.s", "p06_probe", "positive"),
+    )
+    for fixture, source, function, reason in bad:
+        try:
+            verify_linked_abi("run_p06_ms_full", root / source, (tests / fixture).read_text())
+        except ProbeCheckError as exc:
+            if not any(function in line and reason in line for line in str(exc).splitlines()):
+                raise AssertionError(f"unexpected rejection for {fixture}: {exc}") from exc
+        else:
+            raise AssertionError(f"accepted {fixture}")
+    # Identical legacy writes are allowed only for the exact runner/case.
+    key = ("test_runner", "known")
+    legacy = {(*key, "example", "r16"): ("mov r16, #0",)}
+    code = "00000000 <example>:\n 0: 99 06 00 1c  mov r16, #0\n"
+    verify_callee_saved_registers(code, ("example",), baseline=legacy, context=key)
+    for context, text in ((("test_runner", "new"), code),
+                          (key, code + " 4: 99 06 00 1c  mov r16, #0\n")):
+        try:
+            verify_callee_saved_registers(text, ("example",), baseline=legacy, context=context)
+        except ProbeCheckError:
+            continue
+        raise AssertionError("ABI baseline masked a new violation")
+    return len(bad) + 2
+
+
 def self_test(real_disassembly_path=None, *, shared_base=None):
     """Replay synthetic hazards and one failure from a checked-in linked excerpt."""
-    checks = 0
+    from probe_journal import self_test as journal_self_test
+    checks = abi_self_test() + journal_self_test()
 
     def expect_error(label, function):
         nonlocal checks

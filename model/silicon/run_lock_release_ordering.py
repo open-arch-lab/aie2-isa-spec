@@ -9,6 +9,8 @@ import re
 import subprocess
 import sys
 import tempfile
+
+from probe_checks import verify_linked_abi
 from typing import NamedTuple
 
 from run_pipeline_hazards import (
@@ -178,6 +180,7 @@ def build_case(directory, template, peano, env, consumer, kind, distance, load_d
         if command([peano / "llvm-objdump", "-dr", elf], log, env, timeout=20):
             raise RuntimeError(f"disassembly failed; see {log}")
         disassemblies[row] = log.read_text()
+        verify_linked_abi(__file__, source, disassemblies[row])
 
     verify_producer(packets(disassemblies[2], "producer_begin", "producer_end"), kind, distance)
     a_before = packets(disassemblies[2], "producer_timer", "producer_begin")

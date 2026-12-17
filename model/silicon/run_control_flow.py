@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+from probe_checks import verify_linked_abi
+
 os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 sys.dont_write_bytecode = True
 from run_pipeline_hazards import BUFFER_LAYOUT, DEVICE, WORDS, command
@@ -857,6 +859,7 @@ def compile_design(directory, env):
         if command([peano / "llvm-objdump", "-dr", elf], linked, env, timeout=20):
             raise RuntimeError(f"linked disassembly failed; see {linked}")
         disassembly = linked.read_text()
+        verify_linked_abi(__file__, directory / "control_flow_probe.s", disassembly)
         function = "control_target" if role == "target" else "control_observer"
         if not re.search(rf"R_AIE_\d+\s+{function}\b", disassembly):
             raise RuntimeError(f"linked call to {function} is missing in {role} core")
@@ -1197,6 +1200,12 @@ def main():
             peano = Path(os.environ["PEANO_INSTALL_DIR"]).resolve() / "bin"
             for case in selected:
                 build_case(case, work, peano, env)
+        else:
+            for case in selected:
+                directory = work / case.name
+                for role in ("target", "observer"):
+                    verify_linked_abi(__file__, directory / "control_flow_probe.s",
+                                      (directory / f"linked_{role}.dis").read_text())
         if args.compile_only:
             return 0
         csv_path = args.csv.resolve() if args.csv else work / "results.csv"

@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+from probe_checks import verify_linked_abi
+
 from run_pipeline_hazards import DEVICE, command
 
 
@@ -211,6 +213,9 @@ def emit_design(directory, case):
 
 
 def verify_image(directory, case):
+    for col, row in (case.target, case.observer):
+        linked = directory / f"linked_{col}_{row}.dis"
+        verify_linked_abi(__file__, directory / "probe.s", linked.read_text())
     pe = directory / f"linked_{case.target[0]}_{case.target[1]}.dis"
     observer_dis = directory / f"linked_{case.observer[0]}_{case.observer[1]}.dis"
     target_text = pe.read_text()
