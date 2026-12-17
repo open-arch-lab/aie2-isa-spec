@@ -61,9 +61,12 @@ inline void step_3d(State& state, unsigned pointer, unsigned dimension) {
 // Data-memory windows used by the toolchain (mlir-aie AIETargetModel, Peano linker
 // script): the S/W/N/E memory modules start at 0x40000/0x50000/0x60000/0x70000 and
 // the core's own (east) module is E. AM020 instead lists an AGU range of
-// 0x00000..0x3FFFF; whether hardware aliases that range is unverified (spec probe
-// P-01). The model holds only the local module: it accepts the E window and, for
-// compatibility with existing callers, plain module offsets 0x00000..0x0FFFF.
+// 0x00000..0x3FFFF; measured on 8845HS silicon, that range aliases the windows above
+// (address A accesses A ^ 0x40000) and sets DM_ADDRESS_OUT_OF_RANGE (spec 1.2.1).
+// The model holds only the local module: it accepts the E window and, for
+// compatibility with existing callers, plain module offsets 0x00000..0x0FFFF. That
+// second path is a model convenience, not hardware behavior: on silicon
+// 0x00000..0x0FFFF reaches the south module, and the local alias is 0x30000..0x3FFFF.
 constexpr uint32_t memory_module_size = 0x10000;
 constexpr uint32_t local_memory_base = 0x70000;
 
