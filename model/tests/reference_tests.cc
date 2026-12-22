@@ -157,6 +157,12 @@ void agu_steps() {
     require(inner.count.value() == 0 && outer.count.value() == 0, "3D counters reset");
     inner = {0, 0, 12};
     require(step_2d(32, 100, inner).value() == 44, "2D limit zero selects wrap increment");
+    inner = {5, 3, 12};
+    require(step_2d(32, 100, inner).value() == 44 && inner.count.value() == 0,
+            "8845HS treats a count above its limit as full");
+    inner = {uint32_t(-1), 3, 12};
+    require(step_2d(32, 100, inner).value() == 44 && inner.count.value() == 0,
+            "the limit comparison is unsigned");
 
     std::array<std::byte, 16> compressed{};
     write_element(std::span(compressed), 0, uint64_t{0x4153});

@@ -20,7 +20,8 @@ struct Dimension {
 };
 
 constexpr bool advance_dimension(Dimension& dimension) {
-    if (dimension.count.value() == dimension.limit.value()) {
+    // Legal programs keep count <= limit. Above it 8845HS silicon also wraps (section 5.1.2).
+    if (dimension.count.value() >= dimension.limit.value()) {
         dimension.count = 0;
         return true;
     }
