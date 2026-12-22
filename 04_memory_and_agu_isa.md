@@ -307,6 +307,8 @@ Slot: ldb (16-bit) | Format: VLDB.COMPR (Row 1, smode=00) & VLDB.SPARSE (Row 2, 
 
 压缩与稀疏加载的软件可见规则是：`reset` 之后，须先用 `fill`（及 `reset` 自身的预取）让缓冲中有足够数据，`peek`/`pop` 才能产出有效结果；`srCompr_uf` 的置位条件见上表。两类流的 `reset`、`fill` 都不清除 `srCompr_uf` 和 `srSparse_of`。[UG1583](https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html) 给出的初始化流程是 `reset` 后再发 4～5 次 `fill`。
 
+`dp` 的增量只反映累计消耗的字节数。软件改写 `dp` 不改变解压缓冲中下一次读取的位置，换流须用 `reset`。8845HS 实测覆盖未执行 `reset` 的稀疏加载。压缩加载按共用解压缓冲推断，同一序列中先 `reset` 再改写 `dp` 的行为尚未验证。
+
 > [!NOTE]
 > 实现说明（非规范性）：8845HS 实测解压缓冲是 320B 的环形缓冲。`fill`、`peek`、`pop` 在本条消费前检查余量，余量不超过 288B 时才取一块并将指针加 32。本条 `pop` 腾出的空间从下一条起才能使用。余量不足时，`pop` 仍按上表公式推进 `dp`，缺的字节读到环中原位置的旧内容。此后继续 `pop` 的结果尚未验证。参考模型采用上述容量和预取条件，余量不足时返回未定。软件不应依赖缓冲容量或旧内容。
 
