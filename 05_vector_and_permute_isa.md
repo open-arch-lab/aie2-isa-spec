@@ -273,7 +273,7 @@ Slot: mv (22-bit) | Format: AIE2_mv_w_srs1_inst_mv (VSRSM — MV-Slot BM->W SRS!
 | 助记符家族 | 所属槽 | 编码区分位 | 目的 ← 源寄存器 | 控制/状态寄存器 | 延迟 | 架构行为与特殊时序说明 |
 |---|---|---|---|---|---:|---|
 | `vunpack.{d8.d4, s8.s4, d16.d8, s16.s8} $x, $w` | `ldb` | `sgn=0(d)/1(s), sz=0/1` | `x0..11 ← wl/wh` | `crUnpackSign` | 7 拍 | `$w` 在 `E7` 读取，`$x` 在 `E7` 写回（对 `E1` 读者 RAW 距离为 7，见 §3.4.1） |
-| `vpack.{d4.d8, s4.s8, d8.d16, s8.s16} $w, $x` | `st` | `sgn=0(d)/1(s), sz=0/1` | `wl/wh ← x0..11` | `crSat, crPackSign` | 2 拍 | 将 512b 窄化饱和打包为 256b |
+| `vpack.{d4.d8, s4.s8, d8.d16, s8.s16} $w, $x` | `st` | `sgn=0(d)/1(s), sz=0/1` | `wl/wh ← x0..11` | `crSat, crPackSign` | 2 拍 | 将 512b 窄化打包为 256b。`d` 形式由 `crPackSign` 同时指定源与目标的符号，`s` 形式两者均有符号。`crSat = 3` 对有符号目标使用对称下限（§2.5.2）。不改变 `srSRS_of` |
 | `vups.s32.{d8,s8} $cm, $w, $s` | `mv` | `[12:11]=11, md=0, sgn=0/1` | `cm0..8 ← wl/wh` | `crSat, crUPSSign`, `srUPS_of` | 3 拍 | 32×`8b` 左移 `s` 位升精度至 `v32acc32` |
 | `vups.s64.{d16,s16} $cm, $w, $s` | `mv` | `[12:11]=11, md=1, sgn=0/1` | `cm0..8 ← wl/wh` | `crSat, crUPSSign`, `srUPS_of` | 3 拍 | 16×`16b` 左移 `s` 位升精度至 `v16acc64` |
 | `vups.s32.{d16,s16} $bm, $w, $s` | `mv` | `[12:11]=01, md=0, sgn=0/1` | `bm0..8 ← wl/wh` | `crSat, crUPSSign`, `srUPS_of` | 3 拍 | 16×`16b` 升至 512b `bm` (`v16acc32`) |
