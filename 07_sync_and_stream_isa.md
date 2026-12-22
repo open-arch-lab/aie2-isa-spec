@@ -29,9 +29,11 @@ Slot: alu (20-bit) | Format: AIE2_acquire / release[_cond]_inst_alu
 | 助记符与语法 | `mode[1:0]` | 隐式寄存器 | 执行级 | 语义（`L` 为锁当前值，`$mRy` 为请求/增量） |
 |---|---:|---|---|---|
 | `acq $id/$mRx, $mRy` | `0b01` | — | `E2..E5` | 取有符号 `v = SInt(mRy[6:0])`：若 `v >= 0`（`acquire_equal`），阻塞至 `L == v`，不修改 `L`；若 `v < 0`（`acquire_greater_equal`），阻塞至 `L >= -v` 并原子扣减 `L -= (-v)` |
-| `acq.cond $id/$mRx, $mRy, r26` | `0b11` | 读 `r26` | `E2..E5` | 条件获取：`r26 != 0` 时执行 `acq`；`r26 == 0` 时为空操作 |
+| `acq.cond $id/$mRx, $mRy, r26` | `0b11` | 读 `r26` | `E2..E5` | 条件获取：`r26[0] == 1` 时执行 `acq`；`r26[0] == 0` 时为空操作 |
 | `rel $id/$mRx, $mRy` | `0b00` | — | `E2..E5` | 向锁模块提交有符号修正量 `delta = SInt(mRy[6:0])`：`L = (L + delta) & 0x3F`（`L + delta > 63` 或 `< 0` 时置位 `Locks_Overflow` / `Locks_Underflow`，见 [AM025](https://docs.amd.com/r/en-US/am025-versal-aie-ml-register-reference)） |
-| `rel.cond $id/$mRx, $mRy, r26` | `0b10` | 读 `r26` | `E2..E5` | 条件释放：`r26 != 0` 时执行 `rel(id, mRy)`；`r26 == 0` 时不修改锁 |
+| `rel.cond $id/$mRx, $mRy, r26` | `0b10` | 读 `r26` | `E2..E5` | 条件释放：`r26[0] == 1` 时执行 `rel(id, mRy)`；`r26[0] == 0` 时不修改锁 |
+
+`r26` 为 2、`0x80000000` 时，条件锁指令均不执行（8845HS 实测）。比较指令的结果只有 0 和 1，可直接用作条件。若要按计数或掩码是否非零决定是否执行，须先将其规整为 0 或 1。
 
 锁值的合法范围与边界行为：
 
@@ -46,7 +48,7 @@ Slot: alu (20-bit) | Format: AIE2_acquire / release[_cond]_inst_alu
 // 生产者: acq(0, -1) [acquire_greater_equal(0,1): 等待 L>=1 并减1] -> 写 SRAM -> rel(1, +1)
 // 消费者: acq(1, -1) [acquire_greater_equal(1,1): 等待 L>=1 并减1] -> 读 SRAM -> rel(0, +1)
 void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) {
-    if (is_cond && r26_val == 0) return;
+    if (is_cond && (r26_val & 1) == 0) return;
     int v = SExt(val_reg & 0x7F, 32); // 负数 -k 对应 acquire_greater_equal(k)；非负数 k 对应 acquire_equal(k)
     if (v < 0) {
         wait_until(Lock[lock_id] >= (uint32_t)(-v));
