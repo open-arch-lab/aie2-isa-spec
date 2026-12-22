@@ -220,8 +220,8 @@ inline std::array<std::byte, 32> vldb_4x(std::span<const std::byte> memory,
 
 inline void compression_fill(State& state, Word20& pointer) {
     constexpr size_t block_size = 32;
-    // Implementation parameter measured on 8845HS silicon (fill stops once 320 B are
-    // buffered); the ISA only guarantees the reset/fill/peek/pop protocol.
+    // Capacity and refill condition from section 5.5.2, measured on 8845HS silicon:
+    // a 32 B block is fetched only while at most 288 B are buffered.
     constexpr size_t buffer_capacity = 320;
     if (state.decompression.size() + block_size > buffer_capacity) {
         return;
