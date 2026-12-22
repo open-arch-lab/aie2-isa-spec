@@ -106,6 +106,8 @@ Slot: st (21-bit) | Format: AIE2_mv_mcd_inst_st (VMOV MCD, $src — 512b Write)
 | `vmov.hi $dst, SCD` | `lda` | `hilo = 1`, `$dst ∈ cm0..8` | `crSCDEn` (`E5` 采样) | 7 拍 | 512b 写入 `$dst` 高半 `bmh`，低半 `bml` 清零。使能的作用同 `vmov $dst, SCD`，关闭时整个 `cm` 写 0 |
 | `vmov MCD, $src` | `st` | `$src`: `OP_mMvBMXDst` (`bm0..8` 或 `x0..11`) | `crMCDEn` (`E1` 采样) | `E1 读` | `crMCDEn==1`：`$src` 推入下游 FIFO；`crMCDEn==0`：丢弃 |
 
+`crSCDEn` 的采样时刻决定后续改写是否影响本次读取。8845HS 实测，`vmov $dst, SCD` 之后第 1～3 个包写 `crSCDEn` 仍影响这次读取，第 4 个包起不影响，与 `E5` 采样一致。测试时缓冲中已有数据，`vmov.lo`、`vmov.hi` 未单独测。
+
 ---
 
 ## 8.3 AXI-Stream
