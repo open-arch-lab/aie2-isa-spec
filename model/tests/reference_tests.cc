@@ -173,6 +173,28 @@ void agu_steps() {
             state.status.compression_underflow, "a buffered mask advances DP even on payload underflow");
 }
 
+void gather_addresses() {
+    std::array<std::byte, 96> memory{};
+    for (size_t i = 0; i < memory.size(); ++i) {
+        memory[i] = std::byte(i);
+    }
+    const std::array<Word20, 8> addresses{0x7001f, 0x7001f, 0x70010, 0x70010, 63, 63, 32, 32};
+    auto check = [&](GatherElement element, bool high, std::array<unsigned, 4> offsets) {
+        const auto bytes = vldb_4x(memory, addresses, element, high);
+        for (size_t lane = 0; lane < offsets.size(); ++lane) {
+            for (size_t i = 0; i < 8; ++i) {
+                const auto expected = (offsets[lane] & 15u) + i < 16
+                    ? memory[offsets[lane] + i] : std::byte{};
+                require(bytes[8 * lane + i] == expected, "gather lane address and zero padding");
+            }
+        }
+    };
+    check(GatherElement::bits16, false, {14, 30, 8, 24});
+    check(GatherElement::bits32, false, {12, 28, 8, 24});
+    check(GatherElement::bits64, false, {8, 24, 8, 24});
+    check(GatherElement::bits16, true, {46, 62, 32, 48});
+}
+
 void vector_arithmetic() {
     const std::array<int8_t, 3> a{127, -128, -1}, b{1, 1, 2};
     require(vadd(a, b)[0] == -128 && vsub(a, b)[1] == 127, "vector wrapping lane arithmetic");
@@ -386,6 +408,7 @@ int main() {
         registers_and_memory();
         integer_scalar();
         agu_steps();
+        gather_addresses();
         vector_arithmetic();
         dynamic_pack_unpack();
         conversions();

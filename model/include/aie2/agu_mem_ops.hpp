@@ -200,8 +200,8 @@ inline std::array<std::byte, 32> vldb_4x(std::span<const std::byte> memory,
     std::array<std::byte, 32> result{};
     for (unsigned lane = 0; lane < 4; ++lane) {
         const auto address = unsigned(local_memory_offset(addresses[(high ? 4 : 0) + lane]));
-        const unsigned aligned = address & ~15u;
-        const unsigned byte_offset = 8 * (lane & 1u) + ((address >> 1) & (8u - unsigned(element)));
+        const unsigned aligned = (address & ~31u) + 16 * (lane & 1u);
+        const unsigned byte_offset = (address & 31u & ~(2 * unsigned(element) - 1)) >> 1;
         const unsigned count = std::min(8u, 16u - byte_offset);
         if (aligned + byte_offset + count > memory.size()) {
             throw std::out_of_range("AIE2 gather outside modeled tile SRAM");
