@@ -90,7 +90,7 @@ Slot: alu (20-bit) | Format: AIE2_select_r_rr_inst_alu (SEL.EQZ / SEL.NEZ)
 
 | 助记符与语法 | 格式类 | 子操作码 | 隐式寄存器 | 延迟 | 精确行为说明 |
 |---|---|---:|---|---:|---|
-| `clb $mRx, $mRx0` | `alu_r_r` | `op = 0000` | — | 1 拍 | 统计前导冗余符号位数（Count Leading Sign Bits，输入 `0` 或 `-1` 返回 `32`） |
+| `clb $mRx, $mRx0` | `alu_r_r` | `op = 0000` | — | 1 拍 | 从最高位起统计连续等于符号位的位数，含符号位（Count Leading Sign Bits，输入 `0` 或 `-1` 返回 `32`） |
 | `clz $mRx, $mRx0` | `alu_r_r` | `op = 0001` | — | 1 拍 | 统计前导零位数（Count Leading Zeros，输入 `0` 返回 `32`） |
 | `extend.s8 $mRx, $mRx0` | `alu_r_r` | `op = 0010` | — | 1 拍 | `mRx = SExt(mRx0[7:0], 32)` |
 | `extend.s16 $mRx, $mRx0` | `alu_r_r` | `op = 0011` | — | 1 拍 | `mRx = SExt(mRx0[15:0], 32)` |

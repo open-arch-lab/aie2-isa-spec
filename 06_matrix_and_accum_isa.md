@@ -30,7 +30,7 @@ Register: conf ($c in r0..r31, 32-bit Matrix & Accumulator Control Word)
 2. `conf[2:1]`（`amode`）：累加器通道位宽。`0` = `v32acc32`（32×32b 整数）；`1` = `v16acc64`（16×64b 整数/复数）；`2` = `v16accfloat`（16×FP32）。
 3. `conf[4:3]`（`bmode`）：输入元素位宽组合。`0` = 窄乘（如 `8b×4b` 或 `32b×16b`）；`1` = `8b×8b`；`2` = `16b×8b`；`3` = `16b×16b`（含 `bf16×bf16`）。
 4. `conf[7:5]`（`variant`）：在给定 `(amode, bmode)` 下选择收缩方式：2D GEMM、卷积 `conv`、逐通道点积 `elem` 或 2:4 稀疏，见 §7.1.2。
-5. `conf[8]`（`sgn_y`）、`conf[9]`（`sgn_x`）：分别为 B（`$s2`）和 A（`$s1`）的符号位，`1` = 有符号，`0` = 无符号。四种符号组合均支持。
+5. `conf[8]`（`sgn_y`）、`conf[9]`（`sgn_x`）：分别为 B（`$s2`）和 A（`$s1`）的符号位，`1` = 有符号，`0` = 无符号。整数模式支持四种符号组合，浮点模式忽略这两位。
 6. `conf[10]`（`shift16`）：置 `1` 时先计算 `acc1 << 16` 再加本拍乘积，用于以两拍 `16b×16b` 合成 `32b×16b` 或 `32b×32b` 乘法。浮点乘加也使用 `shift16`。置位时将 `acc1` 各通道的 32 位数据左移 16 位，丢弃移出的高位，再将所得位模式按 `fp32` 解释。
 7. `conf[11]`（`sub0` / `sub_mul`）、`conf[12]`（`sub1` / `sub_acc1`）、`conf[13]`（`sub2` / `sub_acc2`）：运行时取负位，分别作用于乘积 `A×B`、`acc1`、`acc2`。
 8. `conf[31:16]`（`sub_mask`）：16-bit 复数逐项符号掩码（工具链 `aiev2_compute_control` 以 `sub_mask << 16` 打包，不截断）。`aiev2_core.h` 预定义的取值都只用到低 8 位：复数乘 `(ar+j·ai)(br+j·bi)` 用 `OP_TERM_NEG_COMPLEX = 0x0A`，共轭 X 用 `0xA0`，共轭 Y 用 `0x50`，同时共轭用 `0xFA`，蝶形用 `0x9C`/`0xC6`。高 8 位 `conf[31:24]` 目前没有已知语义，软件应写 `0`，非零时的行为未定义。
@@ -55,7 +55,7 @@ Register: conf ($c in r0..r31, 32-bit Matrix & Accumulator Control Word)
 | `v32acc32` (`0`) | `1` | `4` | `conv_32x8` | `x`: `v64(u)int8` | `x`: `v64(u)int8` | 32 点 × 8 抽头 1D/2D 深度可分离卷积（256 MAC） |
 | `v32acc32` (`0`) | `1` | `5` | `4x16_16x8` (稀疏) | `x`: `v64(u)int8` | `qx`: `v128(u)int8_sparse` | 2:4 稀疏 INT8 GEMM：等效 $4 \times 16 \times 8 = 512\text{ MAC}$ |
 | `v32acc32` (`0`) | `2` | `0` | `4x4_4x8` | `x`: `v32(u)int16` | `x`: `v64(u)int8` | 混合精度 INT16×INT8：$4 \times 4 \times 8 = 128\text{ MAC}$ |
-| `v32acc32` (`0`) | `2` | `1` | `4x4_4x4_2ch` | `x`: `v32(u)int16` | `x`: `v64(u)int8` | 双通道 $4 \times 4 \times 4$ INT16×INT8 乘加 |
+| `v32acc32` (`0`) | `2` | `1` | `4x4_4x4_2ch` | `x`: `v32(u)int16` | `x`: `v64(u)int8` | 双通道 $4 \times 4 \times 4$ INT16×INT8 乘加。两通道逐元素交织，两个输入和输出的下标均为 `2*i + 通道号`（通道号为 0、1） |
 | `v32acc32` (`0`) | `3` | `0` | `4x2_2x8` | `x`: `v32(u)int16` | `x`: `v32(u)int16` | 稠密 INT16×INT16 (acc32)：$4 \times 2 \times 8 = 64\text{ MAC}$ |
 | `v32acc32` (`0`) | `3` | `1` | `elem_32` | `x`: `v32(u)int16` | `x`: `v32(u)int16` | 32 通道 INT16 逐元素对位乘法（Element-wise，32 MAC） |
 | `v16acc64` (`1`) | `0` | `0` | `4x2_2x4` | `x`: `v16(u)int32` | `x`: `v32(u)int16` | 高精 INT32×INT16：$4 \times 2 \times 4 = 32\text{ MAC}$ |
@@ -174,7 +174,11 @@ for (int m = 0; m < 4; ++m) {
    - 每列沿 `K` 维每 4 行为一组。压缩数据 `x` 按行排布，组号为 `g` 的槽 `s` 在第 `n` 列的下标为 `(2*g + s)*N + n`。选中两个位置时按行号递增使用槽 0、1。只选中一个位置时，组内位置 0、1 使用槽 0，位置 2、3 使用槽 1。选中超过两个时该组贡献为零。
    - `int4` 以字节为单位套用上述 8 位规则，此时 `N = 4`。每字节装同一行相邻两列，低 4 位为偶数列，高 4 位为奇数列。
    - 浮点宽稀疏模式下，未选中的位置不产生乘积项，也不参与异常判定。选中且权重为零的位置仍执行乘法。
-4. `bfloat16` 归约与异常状态（[AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) / [XAPP1406](https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation)）：每输出通道将本拍 $K$ 个 `bf16×bf16` 精确乘积项与输入 `fp32` 累加项统一取最大指数，将各尾数就近偶舍入对齐至共同 23-bit 小数位后一次定点求和、归一化并按近偶舍入写回 `bm`（次正规输出刷零置 `Zero|Tiny`，上溢置 `Inf|Huge`，`Inf*0` 或 `NaN` 置 `Invalid`，在 `E7` 按 `(flags & crFPMask)` 黏滞或入 `srFPFlags`）。在 8845HS 上的实测（本次位值：Zero = `0x01`、Inf = `0x02`、Invalid = `0x04`、Tiny = `0x08`、Huge = `0x10`）：
+4. `bfloat16` 归约与异常状态（[AM020](https://docs.amd.com/r/en-US/am020-versal-aie-ml) / [XAPP1406](https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation)）：每个输出通道独立归约。各通道标志按位或后在 `E7` 与 `crFPMask` 按位与，再按位或入 `srFPFlags`。
+   - `bf16` 乘积按精确值计算，次正规输入不刷零，无穷乘非零次正规数得无穷。对齐时乘积的指数取两个因子的指数之和，无须先归一化乘积。从参与求和的非零乘积项和非零 `fp32` 累加项中取最大指数，将各尾数按就近偶舍入对齐到共同的 23 位小数，一次定点求和后归一化，按就近偶舍入写回 `bm`。
+   - 精确结果为零时得 `+0`。下溢时写入带符号的零，负值下溢得 `-0`。结果为零置 `Zero`，下溢还置 `Tiny`。结果为无穷置 `Inf`，有限值上溢还置 `Huge`。
+   - NaN 输入、无穷乘零或正负无穷相加置 `Invalid`。NaN 的位模式为 `符号位 | 0x7f800000 | 尾数 | 1`。符号和尾数取自上述定点和的归一化结果，仅当归一化指数在 `−126..127` 时保留尾数，超出此区间时尾数清零。定点和为零时得 `0x7f800001`。
+   - 在 8845HS 上的实测（本次位值：Zero = `0x01`、Inf = `0x02`、Invalid = `0x04`、Tiny = `0x08`、Huge = `0x10`）。
    - `bf16` `vmul.f`、`crFPMask = 31`、`srFPFlags` 初值 0：Inf × 0 置 Invalid（`0x04`）；上溢（`0x7F7F × 0x7F7F`）置 Inf 与 Huge（`0x12`）；正规数相乘下溢（`0x0080 × 0x0080`）置 Zero 与 Tiny（`0x09`）；结果恰为零（`0 × 1.0`）只置 Zero（`0x01`）；次正规输入（`0x0001 × 0x0001`）得 `0x09`；正常输入不置位。
    - `crFPMask` 逐位过滤：只有掩码打开的位会被置上（例如上溢时掩码 `0x02` 只得 `0x02`、`0x10` 只得 `0x10`）。
 
@@ -210,6 +214,8 @@ Slot: vec (26-bit) | Format: Floating-Point VACC.F (Row 1) & VNEG.F / VCLR_BF (R
 ```
 
 ### 7.3.2 纯累加器指令变体表
+
+浮点加减与取负（`.f`）固定按 16 个 `fp32` 通道计算，忽略 `amode`。`zero_acc` 置位时先将 `acc1` 视作零。`sub1`、`sub2` 置位时分别反转本条指令对 `acc1`、`acc2` 指定的加减极性。对齐、舍入和异常标志的条件与 §7.2.3 的浮点矩阵乘加相同。
 
 | 助记符与语法 | 目标域 | 精确 26-bit 编码公式 `{vec[25:0]}` | 延迟 | 逐通道运算语义 |
 |---|---|---|---:|---|

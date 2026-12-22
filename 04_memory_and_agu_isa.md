@@ -14,12 +14,14 @@
 
 ### 5.1.1 三套通用 AGU 子字段逐 bit 编码总表
 
+汇编语法中的 `$imm` 是字节数。对普通变址、后自增和 §5.2 的指针步进，记编码中经符号扩展、尚未缩放的数为 `field`，则 `$imm = field * scale`。立即数变址取 `EA = ptr + field * scale`，栈帧偏移另见表下注。
+
 | 寻址模式与语法 | `ag_all`（13-bit：`lda`/`st` 常规访存） | `ag_nospill`（9-bit：`ldb` / 子字 / `UPS` / `SRS` / `PACK`） | `ag_no_imm`（8-bit：`vldb.128` / `vldb.unpack`） | 立即数缩放步长（Scale） |
 |---|---|---|---|---|
 | 寄存器变址 `[$ptr, $dj]` | `{ptr[2:0], dj[2:0], 3'b100, 4'b0010}` | `{ptr[2:0], dj[2:0], 3'b100}` | `{ptr[2:0], dj[2:0], 2'b00}` | 字节偏移 `EA = ptr + dj`（`ptr` 不变） |
 | 立即数变址 `[$ptr, $imm]` | `{ptr[2:0], imm[5:0], 4'b1010}` (`6b`) | `{ptr[2:0], imm[2:0], 3'b011}` (`3b`) | 不支持 | 32b标量:`×4`; 128b`q`:`×16`; 256b向量:`×32`; 8b/16b:`×1` |
 | 1D 寄存器后自增 `[$ptr], $mod` | `{ptr[2:0], mod[2:0], 3'b010, 4'b0010}` | `{ptr[2:0], mod[2:0], 3'b010}` | `{ptr[2:0], mod[2:0], 2'b01}` | `EA = ptr`; 随后 `ptr += m[mod]` |
-| 1D 立即数后自增 `[$ptr], $imm` | `{ptr[2:0], imm[6:0], 3'b110}` (`7b`) | `{ptr[2:0], imm[3:0], 2'b01}` (`4b`) | 不支持 | 同变址缩放：`EA = ptr`; `ptr += imm * scale` |
+| 1D 立即数后自增 `[$ptr], $imm` | `{ptr[2:0], imm[6:0], 3'b110}` (`7b`) | `{ptr[2:0], imm[3:0], 2'b01}` (`4b`) | 不支持 | 同变址缩放：`EA = ptr`; `ptr += field * scale` |
 | 2D 后自增 `.2d [$ptr], $d` | `{ptr[2:0], mod[2:0], 3'b110, 4'b0010}` | `{ptr[2:0], mod[2:0], 3'b110}` | `{ptr[2:0], mod[2:0], 2'b10}` | `d0..d7` (`mod=0..7`)，见 §5.1.2 伪代码 |
 | 3D 后自增 `.3d [$ptr], $d` | `{ptr[2:0], 1'b0, mod[1:0], 3'b000, 4'b0010}` | `{ptr[2:0], 1'b0, mod[1:0], 3'b000}` | `{ptr[2:0], 1'b0, mod[1:0], 2'b11}` | `d0..d3` (`mod=0..3`)，见 §5.1.2 伪代码 |
 | 栈帧偏移 `[sp, $imm]` | `{imm[11:0], 1'b1}` (`12b`) | 不支持 | 不支持 | 标量 `imm12x4`(`×4`); `q` 掩码 `imm12x16_neg`(`-65536..-16`); 256b `imm12x32_neg`(`-131072..-32`) |
@@ -96,8 +98,8 @@ Slot: ldb (16-bit) | Format: AIE2_ldb_ptr_inc_inst_ldb
 | 完整助记符与语法 | `ag_standalone[18:0]`（`padda` / `padds`） | `agb_standalone[15:0]`（`paddb`） | 语义说明 |
 |---|---|---|---|
 | `padda` / `paddb` / `padds` `[$ptr], $mod` | `{ptr[2:0], mod[2:0], 3'b010, 4'bxxxx, 2'b11, 2'bxx, 2'b01}` | `{ptr[2:0], mod[2:0], 3'b010, 2'b11, 3'bxxx, 2'b01}` | `ptr += m[mod]` |
-| `padda` / `paddb` / `padds` `[$ptr], $imm` | `{ptr[2:0], imm10[9:0], 2'b11, 2'bxx, 2'b11}` (`imm10x4`) | `{ptr[2:0], imm9[8:3], 2'b11, imm9[2:0], 2'b10}` (`imm9x4`) | `ptr += imm * 4` |
-| `padda [sp], $imm` / `paddb [sp], $imm` | 仅 `padda`: `{imm13[12:0], 2'b11, 2'bxx, 2'b10}` (`imm13x32`) | `{imm12[11:3], 2'b11, imm12[2:0], 2'b00}` (`imm12x32`) | `sp += imm * 32`（无 `padds [sp]`） |
+| `padda` / `paddb` / `padds` `[$ptr], $imm` | `{ptr[2:0], imm10[9:0], 2'b11, 2'bxx, 2'b11}` (`imm10x4`) | `{ptr[2:0], imm9[8:3], 2'b11, imm9[2:0], 2'b10}` (`imm9x4`) | `ptr += field * 4` |
+| `padda [sp], $imm` / `paddb [sp], $imm` | 仅 `padda`: `{imm13[12:0], 2'b11, 2'bxx, 2'b10}` (`imm13x32`) | `{imm12[11:3], 2'b11, imm12[2:0], 2'b00}` (`imm12x32`) | `sp += field * 32`（无 `padds [sp]`） |
 | `padda.2d` / `paddb.2d` / `padds.2d` `[$ptr], $d` | `{ptr[2:0], mod[2:0], 3'b110, 4'bxxxx, 2'b11, 2'bxx, 2'b01}` | `{ptr[2:0], mod[2:0], 5'b10011, 3'bxxx, 2'b01}` | 执行 `agu_step_2d(ptr, d)` |
 | `padda.3d` / `paddb.3d` / `padds.3d` `[$ptr], $d` | `{ptr[2:0], 1'b0, mod[1:0], 3'b000, 4'bxxxx, 2'b11, 2'bxx, 2'b01}` | `{ptr[2:0], 1'b0, mod[1:0], 5'b11011, 3'bxxx, 2'b01}` | 执行 `agu_step_3d(ptr, d)` |
 
@@ -280,6 +282,8 @@ Slot: ldb (16-bit) | Format: VLDB.COMPR (Row 1, smode=00) & VLDB.SPARSE (Row 2, 
 
 ### 5.5.2 变体与语义表
 
+压缩与稀疏加载补充数据时从 `$ptr & ~31` 起读 32B。即使指针未对齐，成功补充后也对原指针加 32，保留原来的低 5 位。
+
 | 助记符家族 | 关键位编码 | 寄存器操作数 | 隐式控制/状态 | 延迟 | 精确硬件行为 |
 |---|---|---|---|---:|---|
 | `vldb.4x{16,32,64}.{lo,hi} $dst, $src` | `sz=00(16b),01(32b),10(64b)`; `off=0(lo),1(hi)` | `$dst, $src ∈ wl/wh` | 不得与 `lda` 槽访存同包（§3.4.2） | 7 拍 | 按 `lo`/`hi` 取 `$src` 低/高 4 个 32 位地址，各取低 20 位为 `v`。第 `k` 路（`k = 0..3`）从 `EA_k = (v & ~31) \| (((v & 31) & ~(2*elemB - 1)) >> 1) \| (16 * (k & 1))` 起取 8B，超出所在 16B 行的部分补零（实测）。`elemB` 为 2、4 或 8，四路依次拼接 |
@@ -363,7 +367,7 @@ Slot: st (21-bit) | Format: AIE2_dmw_sts_pack_inst_st (VST.PACK)
 | `vst[.2d/.3d].srs.{d16,s16}.s64` | `st` | `(1, 0/1)` | `$src ∈ cm0..8` (`v16acc64`) → `16×i16/u16` | `crRnd, crSat, crSRSSign`(`d16`), 写 `srSRS_of` | 访存级 `E7`（写） |
 | `vst[.2d/.3d].srs.{d16,s16}.s32` | `st` | `(0, 0/1)` | `$src ∈ bm0..8` (`v16acc32`) → `16×i16/u16` | `crRnd, crSat, crSRSSign`(`d16`), 写 `srSRS_of` | 访存级 `E7`（写） |
 | `vst[.2d/.3d].srs.{d32,s32}.s64` | `st` | `(1, 0/1)` | `$src ∈ bm0..8` (`v8acc64`) → `8×i32/u32` | `crRnd, crSat, crSRSSign`(`d32`), 写 `srSRS_of` | 访存级 `E7`（写） |
-| `vst[.2d/.3d].conv.bf16.fp32` | `st` | `100 / 111` | `$src ∈ bm0..8` (`16×fp32`) → `16×bf16`。NaN 取高 16 位，尾数变为 0 时将最低位置 1（沿用 §6.4.2，存储形式尚未单独验证） | `crRnd, crF2FMask`, 写 `srF2FFlags` | 访存级 `E7`（写） |
+| `vst[.2d/.3d].conv.bf16.fp32` | `st` | `100 / 111` | `$src ∈ bm0..8` (`16×fp32`) → `16×bf16`。NaN 取高 16 位，尾数变为 0 时将最低位置 1（舍入方向与标志规则见 §6.4.2） | `crRnd, crF2FMask`, 写 `srF2FFlags` | 访存级 `E7`（写） |
 | `vst[.2d/.3d].pack.{d4.d8, s4.s8}` | `st` | `sz=0, sgn=0/1` | `$src ∈ x0..11` (`64×i8/u8`) → `64×i4/u4` (32B) | `crSat`, `crPackSign`（`d4` 同时指定源和目标的符号，`0` 均无符号，`1` 均有符号）。对称下限同 `vpack`，不改变 `srSRS_of` | 访存级 `E5`（写） |
 | `vst[.2d/.3d].pack.{d8.d16, s8.s16}` | `st` | `sz=1, sgn=0/1` | `$src ∈ x0..11` (`32×i16/u16`) → `32×i8/u8` (32B) | `crSat`, `crPackSign`（`d8` 同时指定源和目标的符号，`0` 均无符号，`1` 均有符号）。对称下限同 `vpack`，不改变 `srSRS_of` | 访存级 `E5`（写） |
 
