@@ -60,11 +60,13 @@ inline bool stream_write_nb(State& state, StreamWord word, bool ready) {
 
 inline bool stream_read(State& state, StreamWord& word) {
     if (state.stream.empty()) {
-        state.status.ss0 = 0;
+        word = state.stream_last;
+        state.status.ss0 = word.last;
         return false;
     }
     word = state.stream.front();
     state.stream.pop_front();
+    state.stream_last = word;
     state.status.ss0 = 2 | word.last;
     return true;
 }

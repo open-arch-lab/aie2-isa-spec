@@ -446,6 +446,17 @@ void matrix_and_stream() {
             "a nonblocking write on a backpressured port leaves the queue unchanged");
     require(stream_write_nb(state, {5, true}, true) && state.status.ms0 && state.stream.front().last,
             "a successful nonblocking write records success and TLAST");
+    StreamWord word{};
+    require(stream_read(state, word) && word.value == 5 && word.last && state.status.ss0 == 3,
+            "a successful read consumes a word with TLAST");
+    word = {0xdeadbeef, false};
+    require(!stream_read(state, word) && word.value == 5 && word.last && state.status.ss0 == 1,
+            "an empty read repeats the last word and TLAST without reporting success");
+    stream_write(state, {42, false});
+    require(stream_read(state, word) && state.status.ss0 == 2, "a new word clears the saved TLAST");
+    word = {0, true};
+    require(!stream_read(state, word) && word.value == 42 && !word.last && state.status.ss0 == 0,
+            "an empty read uses the most recently consumed word");
     require(packet_header(18, 5, 1, 3) == 0x00235012 &&
             control_packet_header(0, 3, 2, 29) == 0x9da00000,
             "stream headers include tile fields and odd parity");

@@ -113,6 +113,7 @@ struct State {
     std::deque<std::byte> decompression{};
     bool decompression_position_known = true;
     std::deque<StreamWord> stream{};
+    StreamWord stream_last{};
     std::deque<std::array<std::byte, 64>> cascade{};
 };
 

@@ -159,12 +159,12 @@ Slot: st (21-bit) | Format: MOV.PH (Row 1, lsb=100) & MOV.CPH (Row 2, lsb=000) P
 | 助记符 | 槽 | 操作数 | 状态更新 | 延迟 | 行为 |
 |---|---|---|---|---:|---|
 | `mov $mRa, SS` | `lda` | `nb=0`, `$mRa ∈ r0..31` | 写 `srSS0` (`E8`) | 7 拍 | 阻塞读 32-bit，`E7` 写回 `mRa`（`srSS0 = 2 \| tlast`） |
-| `mov.nb $mRa, SS` | `lda` | `nb=1`, `$mRa ∈ r0..31` | 写 `srSS0` (`E8`) | 7 拍 | 非阻塞读：流空时 `srSS0[1] = 0`，成功时 `srSS0 = 2 \| tlast` |
+| `mov.nb $mRa, SS` | `lda` | `nb=1`, `$mRa ∈ r0..31` | 写 `srSS0` (`E8`) | 7 拍 | 非阻塞读：流空时 `srSS0[1] = 0`（目的寄存器见下文），成功时 `srSS0 = 2 \| tlast` |
 | `mov[.nb][.tlast] ms, $src[, r28]` | `st` | `$src ∈ OP_mSclMS` (`r/p/m/dj/dn/dc`) | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 32-bit 字写入 `MS`。`m`、`dj` 符号扩展到 32 位，`p`、`dn`、`dc` 零扩展到 32 位 |
 | `mov.ph[.nb][.tlast] ms, $id, $pcktType[, r28]` | `st` | `$id ∈ r0..31` (`[4:0]` 为 5b 流 ID), `$pcktType ∈ imm3` | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 组装数据包头，`[31]` 为奇校验：`{odd_parity[31], 3'b0, src_col[6:0], src_row[4:0], 1'b0, pcktType[2:0], 7'b0, id[4:0]}` |
 | `mov.cph[.nb][.tlast] ms, $addr, $nw, $op, $id[, r28]` | `st` | `$addr ∈ m0..7`, `$nw ∈ imm2`, `$op ∈ imm2`, `$id ∈ eR` | `.nb` 写 `srMS0` (`E3`) | `E1 读` | 组装控制包头，`[31]` 为奇校验：`{odd_parity[31], 2'b0, id[4:0], op[1:0], nw[1:0], addr[19:0]}`（`nw` = 字数 - 1） |
 
-`mov.nb $mRa, SS` 流空时，`srSS0` 的 `bit 1` 为 `0`，`bit 0` 等于该输入端口上一个字的 `TLAST`（8845HS 实测）。这个状态在核复位后仍保留在端口一侧，不表示本次读到了什么。判断是否读到数据只看 `bit 1`。
+`mov.nb $mRa, SS` 流空时，`srSS0` 的 `bit 1` 为 `0`，`bit 0` 等于该输入端口上一个字的 `TLAST`（8845HS 实测）。这个状态在核复位后仍保留在端口一侧，不表示本次读到了什么。判断是否读到数据只看 `bit 1`。流空时，目的寄存器写入该端口上一个字的内容，不保持原值（8845HS 实测）。软件不应使用这个值。端口从未收到过字时的读回值尚未验证。
 
 阻塞 `mov $mRa, SS` 之后 1～5 个包内发射的 load，可能在停顿生效之前读存储，读不到发送方在发流之前写入的数据（8845HS 实测），见 §1.2 第 3 条。
 
