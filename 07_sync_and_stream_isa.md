@@ -199,5 +199,5 @@ Slot: alu (20-bit) | Format: AIE2_done_inst_alu (DONE)
 
 ### 8.4.2 语义
 
-1. `event $val`（`$val ∈ {0, 1, 2, 3}`）：向本 Tile 的事件逻辑（Event Trace Unit）发出单周期事件脉冲，对应事件号 `0 → 33 INSTR_EVENT_0`、`1 → 34 INSTR_EVENT_1`、`2 → 68 INSTR_WARNING`、`3 → 69 INSTR_ERROR`。延迟 1 周期，不修改寄存器。
+1. `event $val`（`$val ∈ {0, 1, 2, 3}`）：向本 Tile 的事件逻辑（Event Trace Unit）发出单周期事件脉冲，对应事件号 `0 → 33 INSTR_EVENT_0`、`1 → 34 INSTR_EVENT_1`、`2 → 68 INSTR_WARNING`、`3 → 69 INSTR_ERROR`。延迟 1 周期，不修改寄存器。连续的包各发一次同一事件时，每次都单独计数（8845HS 实测 3 次计 3）。
 2. `done`：表示本次内核任务完成，使核心停止（Core Disabled / Done 状态位置 1；实测 Trace 在 `done` 后记录到一次 `DISABLED` 转换）。工具链调度模型中 `done` 在 `E4..E6` 生效，按此推算其后最多 5 个包可能已经发射。实测：`done` 之后紧跟的第 1～4 个包中的存储写入可见，第 5 个包起不可见，用 `nop` 填充的对照全部可见；该结果只说明存储写入的可见性，不能据此断言内部提交了几个包。另实测 `done` 之后第 1～3 个包中单拍 `alu` 指令的寄存器写回、第 1 个包中 `mul` 的写回都保留（由其后的存储读出）。软件应在 `done` 之后放至少 5 个无副作用的包（如 `nop`）。

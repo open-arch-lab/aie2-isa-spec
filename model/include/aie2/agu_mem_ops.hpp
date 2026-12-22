@@ -140,7 +140,14 @@ constexpr uint32_t tile_register_offset(Word20 address) {
 }
 
 inline uint32_t lda_tm(const State& state, Word20 address) {
-    return state.tile_registers.at(tile_register_offset(address));
+    const auto offset = tile_register_offset(address);
+    if (offset == 0x340f8) {
+        return static_cast<uint32_t>(state.tile_counter);
+    }
+    if (offset == 0x340fc) {
+        return static_cast<uint32_t>(state.tile_counter >> 32);
+    }
+    return state.tile_registers.at(offset);
 }
 
 inline void st_tm(State& state, Word20 address, uint32_t value) {

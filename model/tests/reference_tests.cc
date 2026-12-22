@@ -126,6 +126,22 @@ void integer_scalar() {
     require(state.pc.value() == 48, "return uses the saved link after the delay packets");
 }
 
+void tile_timer_reads() {
+    State state;
+    state.tile_counter = 0x12345678ffffffffULL;
+    state.tile_registers[0x340f8] = 7;
+    state.tile_registers[0x340fc] = 8;
+    state.tile_registers[0x31520] = 9;
+    require(lda_tm(state, 0xb40f8) == 0xffffffff && lda_tm(state, 0xb40fc) == 0x12345678,
+            "tile timer registers reflect the low and high counter words");
+    ScalarPipeline pipeline(state);
+    pipeline.issue({{ScalarOpcode::move_counter, 16}});
+    require(state.r[16] == 0xffffffff && state.r[17] == 0x12345678 &&
+            lda_tm(state, 0xb40f8) == 0 && lda_tm(state, 0xb40fc) == 0x12345679,
+            "the mapped timer follows the same counter across a carry");
+    require(lda_tm(state, 0xb1520) == 9, "ordinary mapped registers keep their own values");
+}
+
 void agu_steps() {
     require(step_1d(0, 0xffffffffu).value() == 0xfffff, "negative 20-bit wrap");
     require(step_1d(0xfffff, 1).value() == 0, "positive 20-bit wrap");
@@ -488,6 +504,7 @@ int main() {
     try {
         registers_and_memory();
         integer_scalar();
+        tile_timer_reads();
         agu_steps();
         gather_addresses();
         vector_arithmetic();
