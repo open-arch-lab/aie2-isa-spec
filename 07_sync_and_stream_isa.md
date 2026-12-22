@@ -101,9 +101,9 @@ Slot: st (21-bit) | Format: AIE2_mv_mcd_inst_st (VMOV MCD, $src — 512b Write)
 
 | 助记符与语法 | 槽 | 操作数 | 控制寄存器 | 延迟 | 行为 |
 |---|---|---|---|---:|---|
-| `vmov $dst, SCD` | `lda` | `$dst`: `OP_mMvBMXDst` (`bm0..8` 或 `x0..11`) | `crSCDEn` (`E5` 采样) | 7 拍 | `crSCDEn==1`：从 FIFO 弹出 512b 写入 `bm`/`x`；`crSCDEn==0`：写全 `0` |
-| `vmov.lo $dst, SCD` | `lda` | `hilo = 0`, `$dst ∈ cm0..8` | `crSCDEn` (`E5` 采样) | 7 拍 | 512b 写入 `$dst` 低半 `bml`，高半 `bmh` 清零 |
-| `vmov.hi $dst, SCD` | `lda` | `hilo = 1`, `$dst ∈ cm0..8` | `crSCDEn` (`E5` 采样) | 7 拍 | 512b 写入 `$dst` 高半 `bmh`，低半 `bml` 清零 |
+| `vmov $dst, SCD` | `lda` | `$dst`: `OP_mMvBMXDst` (`bm0..8` 或 `x0..11`) | `crSCDEn` (`E5` 采样) | 7 拍 | `crSCDEn==1`：从 FIFO 弹出 512b 写入 `bm`/`x`；`crSCDEn==0`：写全 `0`，不弹出，缓冲中的值留给下一次读取 |
+| `vmov.lo $dst, SCD` | `lda` | `hilo = 0`, `$dst ∈ cm0..8` | `crSCDEn` (`E5` 采样) | 7 拍 | 512b 写入 `$dst` 低半 `bml`，高半 `bmh` 清零。使能的作用同 `vmov $dst, SCD`，关闭时整个 `cm` 写 0 |
+| `vmov.hi $dst, SCD` | `lda` | `hilo = 1`, `$dst ∈ cm0..8` | `crSCDEn` (`E5` 采样) | 7 拍 | 512b 写入 `$dst` 高半 `bmh`，低半 `bml` 清零。使能的作用同 `vmov $dst, SCD`，关闭时整个 `cm` 写 0 |
 | `vmov MCD, $src` | `st` | `$src`: `OP_mMvBMXDst` (`bm0..8` 或 `x0..11`) | `crMCDEn` (`E1` 采样) | `E1 读` | `crMCDEn==1`：`$src` 推入下游 FIFO；`crMCDEn==0`：丢弃 |
 
 ---
