@@ -288,11 +288,11 @@ Slot: ldb (16-bit) | Format: VLDB.COMPR (Row 1, smode=00) & VLDB.SPARSE (Row 2, 
 | `vldb[.2d/.3d].unpack.d8.d4` | `sgn=0, sz=0` | `$dst ∈ x0..11` | 读 `crUnpackSign` (`E7`) | 7 拍 | 按 `crUnpackSign`（`1`=有符号，`0`=零扩展）将 64×`4b` 解包为 64×`8b` |
 | `vldb[.2d/.3d].unpack.d16.d8` | `sgn=0, sz=1` | `$dst ∈ x0..11` | 读 `crUnpackSign` (`E7`) | 7 拍 | 按 `crUnpackSign` 将 32×`8b` 解包为 32×`16b` |
 | `vldb.compr.{reset,fill} [$ptr]` | `smode=00`, `op=10(reset),00(fill)` | `$ptr ∈ p0..7` | 读写 `dp` (`E6`) | 6 拍 | 从 `$ptr & ~31` 预取 32B 入解压缓冲（缓冲未满时 `$ptr += 32`）；`reset` 清空 FIFO、置 `dp = orig_ptr` 并丢弃首行低 `orig_ptr & 31` 字节 |
-| `vldb.compr.{peek,pop} $w, [$ptr]` | `smode=00`, `op=11(peek),01(pop)` | `$w ∈ wl/wh` | 写 `srCompr_uf`, `dp` | 7 拍 | 同样尝试从 `$ptr` 补充 32B（未满时 `$ptr += 32`）；按 32b 掩码解压产出 32B（`peek` 保持 `dp`；`pop` 推进 `dp += (4 + popcnt(mask) + 3) & ~3`，发射前余量不足置 `srCompr_uf`） |
-| `vldb.sparse.{reset,fill}.{4,8,16} [$ptr]` | `smode=01(4b),10(8b),11(16b)`; `op=10/00` | `$ptr ∈ p0..7` | 读写 `dp`, `srSparse_of` | 6 拍 | 同上初始化/预取 32B 入解压缓冲（未满时 `$ptr += 32`），面向 2:4 稀疏流 |
-| `vldb.sparse.{peek,pop}.{4,8,16} $qw, [$ptr]` | `smode=01/10/11`, `op=11/01` | `$qw ∈ qwl0..3, qwh0..3` | 写 `srSparse_of, srCompr_uf, dp` | 7 拍 | 尝试补充 32B 后解析 64b 掩码 + 非零数据装入 320b `qwl/qwh`（`pop` 推进 `dp += (8 + popcnt(mask) + 3) & ~3`；4 选 >2 置 `srSparse_of`；`.16` 每元素占 2 位掩码） |
+| `vldb.compr.{peek,pop} $w, [$ptr]` | `smode=00`, `op=11(peek),01(pop)` | `$w ∈ wl/wh` | 写 `srCompr_uf`, `dp` | 7 拍 | 同样尝试从 `$ptr` 补充 32B（未满时 `$ptr += 32`）；按 32b 掩码解压产出 32B（`peek` 保持 `dp`；`pop` 推进 `dp += (4 + popcnt(mask) + 3) & ~3`。本条补充前的余量小于该记录长度时，`peek`、`pop` 均置 `srCompr_uf`） |
+| `vldb.sparse.{reset,fill}.{4,8,16} [$ptr]` | `smode=01(4b),10(8b),11(16b)`; `op=10/00` | `$ptr ∈ p0..7` | 读写 `dp` | 6 拍 | 同上初始化/预取 32B 入解压缓冲（未满时 `$ptr += 32`），面向 2:4 稀疏流 |
+| `vldb.sparse.{peek,pop}.{4,8,16} $qw, [$ptr]` | `smode=01/10/11`, `op=11/01` | `$qw ∈ qwl0..3, qwh0..3` | 写 `srSparse_of, srCompr_uf, dp` | 7 拍 | 尝试补充 32B 后解析 64b 掩码 + 非零数据装入 320b `qwl/qwh`（`pop` 推进 `dp += (8 + popcnt(mask) + 3) & ~3`；每组选中超过 2 个时该组数据为零，置 `srSparse_of`，`dp` 的增量仍按原掩码计算。`.16` 每元素占 2 位掩码。本条补充前的余量不超过 64B 时，`peek`、`pop` 均置 `srCompr_uf`） |
 
-压缩与稀疏加载的软件可见规则是：`reset` 之后，须先用 `fill`（及 `reset` 自身的预取）让缓冲中有足够数据，`peek`/`pop` 才能产出有效结果；发射前缓冲余量不足时置 `srCompr_uf`；`dp` 按上表公式推进。[UG1583](https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html) 给出的初始化流程是 `reset` 后再发 4～5 次 `fill`。
+压缩与稀疏加载的软件可见规则是：`reset` 之后，须先用 `fill`（及 `reset` 自身的预取）让缓冲中有足够数据，`peek`/`pop` 才能产出有效结果；`srCompr_uf` 的置位条件见上表。两类流的 `reset`、`fill` 都不清除 `srCompr_uf` 和 `srSparse_of`。[UG1583](https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html) 给出的初始化流程是 `reset` 后再发 4～5 次 `fill`。
 
 > [!NOTE]
 > 实现说明（非规范性）：解压缓冲容量是实现参数，公开文档没有给出。8845HS 实测：从同一对齐地址连续发射 `fill`，缓冲中积累到 320 B 后停止预取（`$ptr` 不再前进），腾出一个 32 B 块后恢复。参考模型按 320 B 建模。软件不应依赖该容量。
