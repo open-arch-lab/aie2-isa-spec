@@ -15,8 +15,9 @@ constexpr ScalarResult add(uint32_t a, uint32_t b, bool carry = false) {
     return {uint32_t(sum), bool(sum >> 32)};
 }
 
-constexpr ScalarResult sub(uint32_t a, uint32_t b, bool carry = true) {
-    return add(a, ~b, carry);
+constexpr ScalarResult sub(uint32_t a, uint32_t b, bool borrow = false) {
+    const uint64_t rhs = uint64_t(b) + borrow;
+    return {uint32_t(a - rhs), a < rhs};
 }
 
 constexpr uint32_t mul(uint32_t a, uint32_t b) { return a * b; }
@@ -85,7 +86,7 @@ struct DecrementBranch {
 };
 
 constexpr DecrementBranch jnzd(uint32_t counter) {
-    return {sub(counter, 1), counter != 0};
+    return {add(counter, 0xffffffffu), counter != 0};
 }
 
 enum class BranchKind { jump, call, return_to_link };

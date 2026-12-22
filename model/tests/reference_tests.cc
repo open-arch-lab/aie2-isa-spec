@@ -55,8 +55,19 @@ void integer_scalar() {
     const auto overflow = add(0xffffffffu, 1);
     require(overflow.value == 0 && overflow.carry, "add carry");
     require(add(0xffffffffu, 2, true).value == 2, "adc carry-in");
-    require(sub(1, 2).value == 0xffffffffu && !sub(1, 2).carry, "sub borrow");
-    require(sub(3, 2, false).value == 0, "subtract with borrow-in");
+    require(sub(1, 2).value == 0xffffffffu && sub(1, 2).carry, "sub borrow");
+    require(sub(3, 2, true).value == 0 && !sub(3, 2, true).carry, "subtract with borrow-in");
+    require(sub(0xffffffffu, 0xffffffffu, true).carry, "33 位比较保留借位");
+    State chain;
+    chain.r[1] = 1;
+    chain.r[2] = 3;
+    chain.status.carry = true;
+    ScalarPipeline subtract(chain);
+    subtract.issue({{ScalarOpcode::sub, 4, 0, 1}});
+    require(chain.status.carry, "低字产生借位");
+    subtract.issue({{ScalarOpcode::sbc, 5, 2, 1}});
+    require(((uint64_t(chain.r[5]) << 32) | chain.r[4]) == 0x300000000ull - 0x100000001ull &&
+            !chain.status.carry, "64 位减法的高字使用低字借位");
     require(abs_scalar(0x80000000u).value == 0x80000000u && abs_scalar(0x80000000u).carry &&
             !abs_scalar(0).carry, "scalar absolute minimum wraps and carry records the sign");
     require(clz(0) == 32 && clb(0) == 32 && clb(0xffffffffu) == 32, "leading zero and sign runs");

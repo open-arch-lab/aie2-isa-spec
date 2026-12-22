@@ -77,7 +77,7 @@ class ScalarPipeline {
             } else if (operation.opcode == add || operation.opcode == adc) {
                 result = aie2::add(lhs, rhs, operation.opcode == adc && state_.status.carry);
             } else {
-                result = aie2::sub(lhs, rhs, operation.opcode == sub || state_.status.carry);
+                result = aie2::sub(lhs, rhs, operation.opcode == sbc && state_.status.carry);
             }
             value = result.value;
             write.carry = result.carry;

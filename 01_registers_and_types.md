@@ -163,7 +163,7 @@ Register: Accumulator HWEncoding (6-bit AM / 5-bit BM / 4-bit CM)
 | 控制 (`cr*`) | `crSat` | `0b1001` (`9`) | 2b / `0` | 全局饱和模式：`0`=不饱和截断(`clr_sat`), `1`=二补数饱和(`set_sat`), `3`=对称饱和(`set_symsat`)；`2` 未定义 |
 | 控制 (`cr*`) | `crUPSSign` | `0b1010` (`10`) | 1b / `0` | 动态 `UPS` 指令（`vups.*.d*` / `vlda.ups.*.d*`）输入有符号标志（`0`=零扩展, `1`=符号扩展） |
 | 控制 (`cr*`) | `crUnpackSign` | `0b1011` (`11`) | 1b / `0` | 动态解包指令（`vunpack.d*` / `vldb.unpack.d*`）源数据符号扩展控制（`0`=无符号, `1`=有符号） |
-| 状态 (`sr*`) | `srCarry` | `0b0000` (`0`) | 1b / — | 标量 `add`/`adc`/`sub`/`sbc`/`abs`/`jnzd` 产生的进位/借位标志 |
+| 状态 (`sr*`) | `srCarry` | `0b0000` (`0`) | 1b / — | `add`、`adc` 置 1 表示有进位，`sub`、`sbc` 置 1 表示有借位（8845HS 实测）。`abs`、`jnzd` 的写入规则见第 4 章 |
 | 状态 (`sr*`) | `srCompr_uf` | `0b0001` (`1`) | 1b / — | 压缩/稀疏加载欠载标志 |
 | 状态 (`sr*`) | `srF2FFlags` | `0b0010` (`2`) | 5b / — | `fp32 → bf16` 转换异常粘滞标志 |
 | 状态 (`sr*`) | `srF2IFlags` | `0b0011` (`3`) | 5b / — | `bf16 → s32` 转换异常粘滞标志 |

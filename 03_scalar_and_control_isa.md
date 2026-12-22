@@ -34,9 +34,9 @@ Slot: alu (20-bit) | Format: AIE2_add_r_ri_inst_alu (ADD Immediate)
 |---|---|---:|---|---|---:|---|
 | `add $mRx, $mRx0, $c7s` | `add_r_ri` | — (`[2:0]=110`) | — | `srCarry` | 1 拍 | `{srCarry, dst} = UInt(a) + UInt(SExt(c7s, 32))` |
 | `add $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0000` | — | `srCarry` | 1 拍 | `{srCarry, dst} = UInt(a) + UInt(b)` |
-| `sub $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0001` | — | `srCarry` | 1 拍 | `dst = a - b`；`srCarry = (UInt(a) >= UInt(b))` |
+| `sub $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0001` | — | `srCarry` | 1 拍 | `dst = a - b`；`srCarry = (UInt(a) < UInt(b))`（8845HS 实测） |
 | `adc $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0010` | `srCarry` | `srCarry` | 1 拍 | `{srCarry, dst} = UInt(a) + UInt(b) + srCarry` |
-| `sbc $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0011` | `srCarry` | `srCarry` | 1 拍 | `dst = a - b - (1 - srCarry)`（带借位减法） |
+| `sbc $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0011` | `srCarry` | `srCarry` | 1 拍 | 设 `bin` 为旧 `srCarry`，`dst = a - b - bin`，`srCarry = (UInt(a) < UInt(b) + bin)`，比较和右侧加法按 33 位无符号数计算（8845HS 实测） |
 | `and $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0100` | — | — | 1 拍 | `dst = a & b` |
 | `or $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0101` | — | — | 1 拍 | `dst = a \| b`（当 `mRy == mRx0` 时等价于寄存器拷贝） |
 | `xor $mRx, $mRx0, $mRy` | `alu_r_rr` | `0b0110` | — | — | 1 拍 | `dst = a ^ b` |
