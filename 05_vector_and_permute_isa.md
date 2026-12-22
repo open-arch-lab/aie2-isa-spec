@@ -288,5 +288,7 @@ Slot: mv (22-bit) | Format: AIE2_mv_w_srs1_inst_mv (VSRSM — MV-Slot BM->W SRS!
 | `vsrs.{d32,s32}.s64 $x, $cm, $s` | `st` | `mv_x_srs: md=1, sgn=0/1` | `x0..11 ← cm0..8` | `crRnd, crSat, crSRSSign` | 4 拍 | `v16acc64` 量化至 512b `x` (`16×i32/u32`, 低 4 位为 `0010`) |
 | `vsrsm.{d16.s32, s16.s32, d32.s64, s32.s64}` | `mv` | `mv_w_srs1: md=0/1, sgn=0/1` | `wl/wh ← bm0..8` | `crRnd, crSat, crSRSSign` | 4 拍 | `st` 槽被 `vst` 占用时，由 `mv` 槽执行 `bm→w` SRS |
 | `vconv.fp32.bf16 $bm, $w` | `mv` | `{dst5, 6'b0, src5, 4'b1111, 2'b10}` | `bm0..8 ← wl/wh` | — | 2 拍 | 16×`bf16` 左移 16 位转 16×`fp32` |
-| `vconv.bf16.fp32 $w, $bm` | `st` | `{dst5, 8'b00000000, src5, 3'b111}` | `wl/wh ← bm0..8` | `crRnd, crF2FMask`, `srF2FFlags` | 2 拍 | 16×`fp32` 舍入转 16×`bf16` |
+| `vconv.bf16.fp32 $w, $bm` | `st` | `{dst5, 8'b00000000, src5, 3'b111}` | `wl/wh ← bm0..8` | `crRnd, crF2FMask`, `srF2FFlags` | 2 拍 | 16×`fp32` 舍入转 16×`bf16`，NaN 处理见下文 |
 | `vfloor.s32.bf16 $x, $src, $s` | `st` | `{dst4, is_am, 4'b0000, shft2, 2'b00, src6, 2'b01}` | `x0..11 ← am` 或 `w` | `crF2IMask`, `srF2IFlags` | 2 拍 | 16×`bf16` 按 `$s` 定点缩放后向下取整为 16×`int32` |
+
+`vconv.bf16.fp32` 对 NaN 取输入的高 16 位。若保留下来的 7 位尾数全为 0，则将最低位置 1，避免变成无穷。8845HS 实测此行为与舍入模式无关。保留的尾数为非零偶数且被丢弃位非零时，最低位是否也会置 1 尚待验证。

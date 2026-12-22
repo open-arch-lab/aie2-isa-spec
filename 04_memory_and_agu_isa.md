@@ -361,7 +361,7 @@ Slot: st (21-bit) | Format: AIE2_dmw_sts_pack_inst_st (VST.PACK)
 | `vst[.2d/.3d].srs.{d16,s16}.s64` | `st` | `(1, 0/1)` | `$src ∈ cm0..8` (`v16acc64`) → `16×i16/u16` | `crRnd, crSat, crSRSSign`(`d16`), 写 `srSRS_of` | 访存级 `E7`（写） |
 | `vst[.2d/.3d].srs.{d16,s16}.s32` | `st` | `(0, 0/1)` | `$src ∈ bm0..8` (`v16acc32`) → `16×i16/u16` | `crRnd, crSat, crSRSSign`(`d16`), 写 `srSRS_of` | 访存级 `E7`（写） |
 | `vst[.2d/.3d].srs.{d32,s32}.s64` | `st` | `(1, 0/1)` | `$src ∈ bm0..8` (`v8acc64`) → `8×i32/u32` | `crRnd, crSat, crSRSSign`(`d32`), 写 `srSRS_of` | 访存级 `E7`（写） |
-| `vst[.2d/.3d].conv.bf16.fp32` | `st` | `100 / 111` | `$src ∈ bm0..8` (`16×fp32`) → `16×bf16` | `crRnd, crF2FMask`, 写 `srF2FFlags` | 访存级 `E7`（写） |
+| `vst[.2d/.3d].conv.bf16.fp32` | `st` | `100 / 111` | `$src ∈ bm0..8` (`16×fp32`) → `16×bf16`。NaN 取高 16 位，尾数变为 0 时将最低位置 1（沿用 §6.4.2，存储形式尚未单独验证） | `crRnd, crF2FMask`, 写 `srF2FFlags` | 访存级 `E7`（写） |
 | `vst[.2d/.3d].pack.{d4.d8, s4.s8}` | `st` | `sz=0, sgn=0/1` | `$src ∈ x0..11` (`64×i8`) → `64×i4/u4` (32B) | `crSat`, `crPackSign`(`d4`) | 访存级 `E5`（写） |
 | `vst[.2d/.3d].pack.{d8.d16, s8.s16}` | `st` | `sz=1, sgn=0/1` | `$src ∈ x0..11` (`32×i16`) → `32×i8/u8` (32B) | `crSat`, `crPackSign`(`d8`) | 访存级 `E5`（写） |
 

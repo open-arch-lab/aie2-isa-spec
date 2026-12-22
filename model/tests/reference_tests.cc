@@ -283,6 +283,17 @@ void conversions() {
     vst_srs<uint16_t>(state, 32, signed_load, 0);
     require(load_agu<uint16_t>(state, 32) == 0xfffe && state.status.srs_overflow,
             "signed VST.SRS preserves in-range bits and sticky overflow");
+    constexpr std::array<uint32_t, 7> nan_inputs{
+        0x7f800001, 0x7f80ffff, 0x7f810000, 0x7fc00000, 0x7fffffff, 0xff800001, 0xffc12345};
+    constexpr std::array<uint16_t, 7> nan_outputs{0x7f81, 0x7f81, 0x7f81, 0x7fc0, 0x7fff, 0xff81, 0xffc1};
+    for (auto mode : modes) {
+        for (size_t i = 0; i < nan_inputs.size(); ++i) {
+            const auto lane = fp32_to_bfloat_with_status(nan_inputs[i], mode);
+            require(lane.value == nan_outputs[i] && lane.flags == fp_invalid, "NaN 转换保留非零尾数");
+        }
+        require(fp32_to_bfloat(0x7f800000u, mode) == 0x7f80 &&
+                fp32_to_bfloat(0xff800000u, mode) == 0xff80, "无穷保持不变");
+    }
     const auto tiny = fp32_to_bfloat_with_status(1, Rounding::nearest_even);
     require(tiny.value == 0 && tiny.flags == (fp_zero | fp_tiny), "an FP32 subnormal can round to BF16 zero");
     const auto huge = fp32_to_bfloat_with_status(0x7f7fffff, Rounding::nearest_even);

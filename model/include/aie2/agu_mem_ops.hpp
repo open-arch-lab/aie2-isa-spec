@@ -417,7 +417,9 @@ constexpr int64_t rounded_shift(int64_t value, unsigned shift, Rounding mode) {
 constexpr uint16_t fp32_to_bfloat(uint32_t bits, Rounding rounding) {
     const auto magnitude = bits & 0x7fffffffu;
     if (magnitude >= 0x7f800000u) {
-        return uint16_t(bits >> 16);
+        const auto high = uint16_t(bits >> 16);
+        // NaN 截断后必须保留非零尾数，无穷保持原值。
+        return magnitude > 0x7f800000u && (high & 0x7f) == 0 ? uint16_t(high | 1) : high;
     }
     const bool negative = (bits >> 31) != 0;
     const auto type_signed_bits = negative ? -int64_t(magnitude) : int64_t(magnitude);
