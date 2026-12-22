@@ -69,12 +69,14 @@ AIE2 用机器指令完成片上同步与核间通信。\isacode{alu} 槽的 \is
 \midrule
 \endhead
 \isacode{acq \$id/\allowbreak{}\$mRx,\allowbreak{} \$mRy} & \isacode{0b01} & — & \isacode{E2..E5} & 取有符号 \isacode{v = SInt(mRy[6:0])}：若 \isacode{v >= 0}（\isacode{acquire\_\allowbreak{}equal}），阻塞至 \isacode{L == v}，不修改 \isacode{L}；若 \isacode{v < 0}（\isacode{acquire\_\allowbreak{}greater\_\allowbreak{}equal}），阻塞至 \isacode{L >= -v} 并原子扣减 \isacode{L -= (-v)} \\
-\isacode{acq.cond \$id/\allowbreak{}\$mRx,\allowbreak{} \$mRy,\allowbreak{} r26} & \isacode{0b11} & 读 \isacode{r26} & \isacode{E2..E5} & 条件获取：\isacode{r26 != 0} 时执行 \isacode{acq}；\isacode{r26 == 0} 时为空操作 \\
+\isacode{acq.cond \$id/\allowbreak{}\$mRx,\allowbreak{} \$mRy,\allowbreak{} r26} & \isacode{0b11} & 读 \isacode{r26} & \isacode{E2..E5} & 条件获取：\isacode{r26[0] == 1} 时执行 \isacode{acq}；\isacode{r26[0] == 0} 时为空操作 \\
 \isacode{rel \$id/\allowbreak{}\$mRx,\allowbreak{} \$mRy} & \isacode{0b00} & — & \isacode{E2..E5} & 向锁模块提交有符号修正量 \isacode{delta = SInt(mRy[6:0])}：\isacode{L = (L + delta) \& 0x3F}（\isacode{L + delta > 63} 或 \isacode{< 0} 时置位 \isacode{Locks\_\allowbreak{}Overflow} / \isacode{Locks\_\allowbreak{}Underflow}，见 \href{https://docs.amd.com/r/en-US/am025-versal-aie-ml-register-reference}{AM025}） \\
-\isacode{rel.cond \$id/\allowbreak{}\$mRx,\allowbreak{} \$mRy,\allowbreak{} r26} & \isacode{0b10} & 读 \isacode{r26} & \isacode{E2..E5} & 条件释放：\isacode{r26 != 0} 时执行 \isacode{rel(id,\allowbreak{} mRy)}；\isacode{r26 == 0} 时不修改锁 \\
+\isacode{rel.cond \$id/\allowbreak{}\$mRx,\allowbreak{} \$mRy,\allowbreak{} r26} & \isacode{0b10} & 读 \isacode{r26} & \isacode{E2..E5} & 条件释放：\isacode{r26[0] == 1} 时执行 \isacode{rel(id,\allowbreak{} mRy)}；\isacode{r26[0] == 0} 时不修改锁 \\
 \bottomrule
 \end{longtable}
 \endgroup
+
+\isacode{r26} 为 2、\isacode{0x80000000} 时，条件锁指令均不执行（8845HS 实测）。比较指令的结果只有 0 和 1，可直接用作条件。若要按计数或掩码是否非零决定是否执行，须先将其规整为 0 或 1。
 
 锁值的合法范围与边界行为：
 
@@ -91,7 +93,7 @@ AIE2 用机器指令完成片上同步与核间通信。\isacode{alu} 槽的 \is
 // 生产者: acq(0, -1) [acquire_greater_equal(0,1): 等待 L>=1 并减1] -> 写 SRAM -> rel(1, +1)
 // 消费者: acq(1, -1) [acquire_greater_equal(1,1): 等待 L>=1 并减1] -> 读 SRAM -> rel(0, +1)
 void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) {
-    if (is_cond && r26_val == 0) return;
+    if (is_cond && (r26_val & 1) == 0) return;
     int v = SExt(val_reg & 0x7F, 32); // 负数 -k 对应 acquire_greater_equal(k)；非负数 k 对应 acquire_equal(k)
     if (v < 0) {
         wait_until(Lock[lock_id] >= (uint32_t)(-v));
@@ -243,14 +245,14 @@ void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) 
 \subsection{Cascade 读写变体表}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{20.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{11.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{37.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{20.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{46.4mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{10.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{35.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{19.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{52.3mm}@{}}
 \toprule
 {\sffamily 助记符与语法} & {\sffamily 槽} & {\sffamily 操作数} & {\sffamily 控制寄存器} & {\sffamily 延迟} & {\sffamily 行为} \\
 \midrule
 \endhead
-\isacode{vmov \$dst,\allowbreak{} SCD} & \isacode{lda} & \isacode{\$dst}: \isacode{OP\_\allowbreak{}mMvBMXDst} (\isacode{bm0..8} 或 \isacode{x0..11}) & \isacode{crSCDEn} (\isacode{E5} 采样) & 7 拍 & \isacode{crSCDEn==1}：从 FIFO 弹出 512b 写入 \isacode{bm}/\isacode{x}；\isacode{crSCDEn==0}：写全 \isacode{0} \\
-\isacode{vmov.lo \$dst,\allowbreak{} SCD} & \isacode{lda} & \isacode{hilo = 0}, \isacode{\$dst \ensuremath{\in} cm0..8} & \isacode{crSCDEn} (\isacode{E5} 采样) & 7 拍 & 512b 写入 \isacode{\$dst} 低半 \isacode{bml}，高半 \isacode{bmh} 清零 \\
-\isacode{vmov.hi \$dst,\allowbreak{} SCD} & \isacode{lda} & \isacode{hilo = 1}, \isacode{\$dst \ensuremath{\in} cm0..8} & \isacode{crSCDEn} (\isacode{E5} 采样) & 7 拍 & 512b 写入 \isacode{\$dst} 高半 \isacode{bmh}，低半 \isacode{bml} 清零 \\
+\isacode{vmov \$dst,\allowbreak{} SCD} & \isacode{lda} & \isacode{\$dst}: \isacode{OP\_\allowbreak{}mMvBMXDst} (\isacode{bm0..8} 或 \isacode{x0..11}) & \isacode{crSCDEn} (\isacode{E5} 采样) & 7 拍 & \isacode{crSCDEn==1}：从 FIFO 弹出 512b 写入 \isacode{bm}/\isacode{x}；\isacode{crSCDEn==0}：写全 \isacode{0}，不弹出，缓冲中的值留给下一次读取 \\
+\isacode{vmov.lo \$dst,\allowbreak{} SCD} & \isacode{lda} & \isacode{hilo = 0}, \isacode{\$dst \ensuremath{\in} cm0..8} & \isacode{crSCDEn} (\isacode{E5} 采样) & 7 拍 & 512b 写入 \isacode{\$dst} 低半 \isacode{bml}，高半 \isacode{bmh} 清零。使能的作用同 \isacode{vmov \$dst,\allowbreak{} SCD}，关闭时整个 \isacode{cm} 写 0 \\
+\isacode{vmov.hi \$dst,\allowbreak{} SCD} & \isacode{lda} & \isacode{hilo = 1}, \isacode{\$dst \ensuremath{\in} cm0..8} & \isacode{crSCDEn} (\isacode{E5} 采样) & 7 拍 & 512b 写入 \isacode{\$dst} 高半 \isacode{bmh}，低半 \isacode{bml} 清零。使能的作用同 \isacode{vmov \$dst,\allowbreak{} SCD}，关闭时整个 \isacode{cm} 写 0 \\
 \isacode{vmov MCD,\allowbreak{} \$src} & \isacode{st} & \isacode{\$src}: \isacode{OP\_\allowbreak{}mMvBMXDst} (\isacode{bm0..8} 或 \isacode{x0..11}) & \isacode{crMCDEn} (\isacode{E1} 采样) & \isacode{E1 读} & \isacode{crMCDEn==1}：\isacode{\$src} 推入下游 FIFO；\isacode{crMCDEn==0}：丢弃 \\
 \bottomrule
 \end{longtable}
@@ -457,15 +459,17 @@ void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) 
 \midrule
 \endhead
 \isacode{mov \$mRa,\allowbreak{} SS} & \isacode{lda} & \isacode{nb=0}, \isacode{\$mRa \ensuremath{\in} r0..31} & 写 \isacode{srSS0} (\isacode{E8}) & 7 拍 & 阻塞读 32-bit，\isacode{E7} 写回 \isacode{mRa}（\isacode{srSS0 = 2 |\allowbreak{} tlast}） \\
-\isacode{mov.nb \$mRa,\allowbreak{} SS} & \isacode{lda} & \isacode{nb=1}, \isacode{\$mRa \ensuremath{\in} r0..31} & 写 \isacode{srSS0} (\isacode{E8}) & 7 拍 & 非阻塞读：流空时 \isacode{srSS0[1] = 0}，成功时 \isacode{srSS0 = 2 |\allowbreak{} tlast} \\
-\isacode{mov[.nb][.tlast] ms,\allowbreak{} \$src[,\allowbreak{} r28]} & \isacode{st} & \isacode{\$src \ensuremath{\in} OP\_\allowbreak{}mSclMS} (\isacode{r/\allowbreak{}p/\allowbreak{}m/\allowbreak{}dj/\allowbreak{}dn/\allowbreak{}dc}) & \isacode{.nb} 写 \isacode{srMS0} (\isacode{E3}) & \isacode{E1 读} & 32-bit 字写入 \isacode{MS} \\
+\isacode{mov.nb \$mRa,\allowbreak{} SS} & \isacode{lda} & \isacode{nb=1}, \isacode{\$mRa \ensuremath{\in} r0..31} & 写 \isacode{srSS0} (\isacode{E8}) & 7 拍 & 非阻塞读：流空时 \isacode{srSS0[1] = 0}（目的寄存器见下文），成功时 \isacode{srSS0 = 2 |\allowbreak{} tlast} \\
+\isacode{mov[.nb][.tlast] ms,\allowbreak{} \$src[,\allowbreak{} r28]} & \isacode{st} & \isacode{\$src \ensuremath{\in} OP\_\allowbreak{}mSclMS} (\isacode{r/\allowbreak{}p/\allowbreak{}m/\allowbreak{}dj/\allowbreak{}dn/\allowbreak{}dc}) & \isacode{.nb} 写 \isacode{srMS0} (\isacode{E3}) & \isacode{E1 读} & 32-bit 字写入 \isacode{MS}。\isacode{m}、\isacode{dj} 符号扩展到 32 位，\isacode{p}、\isacode{dn}、\isacode{dc} 零扩展到 32 位 \\
 \isacode{mov.ph[.nb][.tlast] ms,\allowbreak{} \$id,\allowbreak{} \$pcktType[,\allowbreak{} r28]} & \isacode{st} & \isacode{\$id \ensuremath{\in} r0..31} (\isacode{[4:0]} 为 5b 流 ID), \isacode{\$pcktType \ensuremath{\in} imm3} & \isacode{.nb} 写 \isacode{srMS0} (\isacode{E3}) & \isacode{E1 读} & 组装数据包头，\isacode{[31]} 为奇校验：\isacode{\{\allowbreak{}odd\_\allowbreak{}parity[31],\allowbreak{} 3'b0,\allowbreak{} src\_\allowbreak{}col[6:0],\allowbreak{} src\_\allowbreak{}row[4:0],\allowbreak{} 1'b0,\allowbreak{} pcktType[2:0],\allowbreak{} 7'b0,\allowbreak{} id[4:0]\}} \\
 \isacode{mov.cph[.nb][.tlast] ms,\allowbreak{} \$addr,\allowbreak{} \$nw,\allowbreak{} \$op,\allowbreak{} \$id[,\allowbreak{} r28]} & \isacode{st} & \isacode{\$addr \ensuremath{\in} m0..7}, \isacode{\$nw \ensuremath{\in} imm2}, \isacode{\$op \ensuremath{\in} imm2}, \isacode{\$id \ensuremath{\in} eR} & \isacode{.nb} 写 \isacode{srMS0} (\isacode{E3}) & \isacode{E1 读} & 组装控制包头，\isacode{[31]} 为奇校验：\isacode{\{\allowbreak{}odd\_\allowbreak{}parity[31],\allowbreak{} 2'b0,\allowbreak{} id[4:0],\allowbreak{} op[1:0],\allowbreak{} nw[1:0],\allowbreak{} addr[19:0]\}}（\isacode{nw} = 字数 - 1） \\
 \bottomrule
 \end{longtable}
 \endgroup
 
-\isacode{mov.nb \$mRa,\allowbreak{} SS} 流空时，\isacode{srSS0} 的 \isacode{bit 1} 为 \isacode{0}，\isacode{bit 0} 等于该输入端口上一个字的 \isacode{TLAST}（8845HS 实测）。这个状态在核复位后仍保留在端口一侧，不表示本次读到了什么。判断是否读到数据只看 \isacode{bit 1}。
+\isacode{mov.ph} 和 \isacode{mov.cph} 的奇校验包含 bit 31，整个 32 位字中 1 的个数为奇数。\isacode{mov.ph} 的 \isacode{src\_\allowbreak{}col}、\isacode{src\_\allowbreak{}row} 取自本核的 \isacode{CORE\_\allowbreak{}ID}，8845HS 实测列号比 MLIR 列号大 1，见 §2.1.2。
+
+\isacode{mov.nb \$mRa,\allowbreak{} SS} 流空时，\isacode{srSS0} 的 \isacode{bit 1} 为 \isacode{0}，\isacode{bit 0} 等于该输入端口上一个字的 \isacode{TLAST}（8845HS 实测）。这个状态在核复位后仍保留在端口一侧，不表示本次读到了什么。判断是否读到数据只看 \isacode{bit 1}。流空时，目的寄存器写入该端口上一个字的内容，不保持原值（8845HS 实测）。软件不应使用这个值。端口从未收到过字时的读回值尚未验证。
 
 阻塞 \isacode{mov \$mRa,\allowbreak{} SS} 之后 1～5 个包内发射的 load，可能在停顿生效之前读存储，读不到发送方在发流之前写入的数据（8845HS 实测），见 §1.2 第 3 条。
 
@@ -553,6 +557,6 @@ void exec_acq(uint6_t lock_id, int32_t val_reg, bool is_cond, uint32_t r26_val) 
 \subsection{语义}
 
 \begin{enumerate}
-  \item \isacode{event \$val}（\isacode{\$val \ensuremath{\in} \{\allowbreak{}0,\allowbreak{} 1,\allowbreak{} 2,\allowbreak{} 3\}}）：向本 Tile 的事件逻辑（Event Trace Unit）发出单周期事件脉冲，对应事件号 \isacode{0 \ensuremath{\rightarrow} 33 INSTR\_\allowbreak{}EVENT\_\allowbreak{}0}、\isacode{1 \ensuremath{\rightarrow} 34 INSTR\_\allowbreak{}EVENT\_\allowbreak{}1}、\isacode{2 \ensuremath{\rightarrow} 68 INSTR\_\allowbreak{}WARNING}、\isacode{3 \ensuremath{\rightarrow} 69 INSTR\_\allowbreak{}ERROR}。延迟 1 周期，不修改寄存器。
+  \item \isacode{event \$val}（\isacode{\$val \ensuremath{\in} \{\allowbreak{}0,\allowbreak{} 1,\allowbreak{} 2,\allowbreak{} 3\}}）：向本 Tile 的事件逻辑（Event Trace Unit）发出单周期事件脉冲，对应事件号 \isacode{0 \ensuremath{\rightarrow} 33 INSTR\_\allowbreak{}EVENT\_\allowbreak{}0}、\isacode{1 \ensuremath{\rightarrow} 34 INSTR\_\allowbreak{}EVENT\_\allowbreak{}1}、\isacode{2 \ensuremath{\rightarrow} 68 INSTR\_\allowbreak{}WARNING}、\isacode{3 \ensuremath{\rightarrow} 69 INSTR\_\allowbreak{}ERROR}。延迟 1 周期，不修改寄存器。连续的包各发一次同一事件时，每次都单独计数（8845HS 实测 3 次计 3）。
   \item \isacode{done}：表示本次内核任务完成，使核心停止（Core Disabled / Done 状态位置 1；实测 Trace 在 \isacode{done} 后记录到一次 \isacode{DISABLED} 转换）。工具链调度模型中 \isacode{done} 在 \isacode{E4..E6} 生效，按此推算其后最多 5 个包可能已经发射。实测：\isacode{done} 之后紧跟的第 1～4 个包中的存储写入可见，第 5 个包起不可见，用 \isacode{nop} 填充的对照全部可见；该结果只说明存储写入的可见性，不能据此断言内部提交了几个包。另实测 \isacode{done} 之后第 1～3 个包中单拍 \isacode{alu} 指令的寄存器写回、第 1 个包中 \isacode{mul} 的写回都保留（由其后的存储读出）。软件应在 \isacode{done} 之后放至少 5 个无副作用的包（如 \isacode{nop}）。
 \end{enumerate}

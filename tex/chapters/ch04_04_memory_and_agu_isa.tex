@@ -479,7 +479,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \isacode{lda[.2d/\allowbreak{}.3d] \$q,\allowbreak{} ...} & \isacode{lda} & \isacode{[5:0] = 000011} & \isacode{q0..q3} (128-bit) & \isacode{ag\_\allowbreak{}all} (\isacode{×16B}) & \isacode{7 拍} / \isacode{E5 读} & 16B 对齐加载 128-bit 稀疏掩码至 \isacode{q0..q3} \\
 \isacode{st[.2d/\allowbreak{}.3d] \$src,\allowbreak{} ...} & \isacode{st} & \isacode{lsb = 0} & \isacode{OP\_\allowbreak{}mSclSt} & \isacode{ag\_\allowbreak{}all} (全 7 种) & \isacode{1 拍读} / \isacode{E5 写} & 4B 对齐写出 32 位。\isacode{dj}、\isacode{m} 符号扩展，\isacode{p}、\isacode{dn}、\isacode{dc}、\isacode{lr} 等其余 20 位源零扩展，32 位源原样写出（§4.3.2） \\
 \isacode{st[.2d/\allowbreak{}.3d].\{\allowbreak{}s8,\allowbreak{}s16\}} \isacode{\$mRv,\allowbreak{} ...} & \isacode{lda} & \isacode{op=0/\allowbreak{}1} & \isacode{\$mRv \ensuremath{\in} eR} & \isacode{ag\_\allowbreak{}nospill} & \isacode{E7} 读 \isacode{r} / 访存级 \isacode{E5} 读、\isacode{E11} 写 & 占 \isacode{lda} 槽；读改写同一 32-bit 字中的低 8/16b 所在字节，保留其他字节（实测）。发射窗口约束见 §3.4.2 第 4 条 \\
-\isacode{st.tm \$src,\allowbreak{} [\$ptr]} & \isacode{st} & \isacode{[17:8]=100111\_\allowbreak{}1000} & \isacode{mSclSt} & 仅 \isacode{[\$ptr]} & \isacode{E1} 读源 & 写本 Tile 存储映射寄存器（TM 窗口，同上）；与 \isacode{lda.tm} 不得同包；与 \isacode{lda.tm} 使用同一条处理器总线；该位为 0 时核心停在该指令，之后再置位该位，停住的 \isacode{st.tm} 继续执行，后续指令正常执行（实测） \\
+\isacode{st.tm \$src,\allowbreak{} [\$ptr]} & \isacode{st} & \isacode{[17:8]=100111\_\allowbreak{}1000} & \isacode{mSclSt} & 仅 \isacode{[\$ptr]} & \isacode{E1} 读源 & 写本 Tile 存储映射寄存器（TM 窗口，同上），20 位源扩展到 32 位的规则同 \isacode{st}；与 \isacode{lda.tm} 不得同包；与 \isacode{lda.tm} 使用同一条处理器总线；该位为 0 时核心停在该指令，之后再置位该位，停住的 \isacode{st.tm} 继续执行，后续指令正常执行（实测） \\
 \isacode{st[.2d/\allowbreak{}.3d] \$q,\allowbreak{} ...} & \isacode{st} & \isacode{[5:0] = 101010} & \isacode{q0..q3} (128-bit) & \isacode{ag\_\allowbreak{}all} (\isacode{×16B}) & \isacode{E2 读 q} / \isacode{E5 写} & 16B 对齐写出 128-bit 掩码寄存器 \\
 \bottomrule
 \end{longtable}
@@ -876,6 +876,8 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \endgroup
 
 压缩与稀疏加载的软件可见规则是：\isacode{reset} 之后，须先用 \isacode{fill}（及 \isacode{reset} 自身的预取）让缓冲中有足够数据，\isacode{peek}/\isacode{pop} 才能产出有效结果；\isacode{srCompr\_\allowbreak{}uf} 的置位条件见上表。两类流的 \isacode{reset}、\isacode{fill} 都不清除 \isacode{srCompr\_\allowbreak{}uf} 和 \isacode{srSparse\_\allowbreak{}of}。\href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html}{UG1583} 给出的初始化流程是 \isacode{reset} 后再发 4～5 次 \isacode{fill}。
+
+\isacode{dp} 的增量只反映累计消耗的字节数。软件改写 \isacode{dp} 不改变解压缓冲中下一次读取的位置，换流须用 \isacode{reset}。8845HS 实测覆盖未执行 \isacode{reset} 的稀疏加载。压缩加载按共用解压缓冲推断，同一序列中先 \isacode{reset} 再改写 \isacode{dp} 的行为尚未验证。
 
 \begin{isanote}{说明}
 实现说明（非规范性）：8845HS 实测解压缓冲是 320B 的环形缓冲。\isacode{fill}、\isacode{peek}、\isacode{pop} 在本条消费前检查余量，余量不超过 288B 时才取一块并将指针加 32。本条 \isacode{pop} 腾出的空间从下一条起才能使用。余量不足时，\isacode{pop} 仍按上表公式推进 \isacode{dp}，缺的字节读到环中原位置的旧内容。此后继续 \isacode{pop} 的结果尚未验证。参考模型采用上述容量和预取条件，余量不足时返回未定。软件不应依赖缓冲容量或旧内容。

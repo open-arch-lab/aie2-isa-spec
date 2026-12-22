@@ -92,7 +92,7 @@ AIE2 的标量控制面由 32-bit 通用整数域、6-bit 移位量域与 20-bit
   \item 32-bit 向量比较掩码目标子集 \isacode{eRS8}（\isacode{r16..r23}）与动态索引子集 \isacode{eRS4}（\isacode{r16..r19}）：16-bit / 32-bit / \isacode{bf16} 向量比较与极值指令（如 \isacode{vlt.s16}、\isacode{vsel.32}）强制只能读写 \isacode{r16..r23}（3-bit 编码为 \isacode{reg - 16}）；\isacode{vextract} 的动态通道索引寄存器强制限定在 \isacode{r16..r19}（2-bit 编码为 \isacode{reg - 16}）。
   \item 五枚指令级隐式固定操作数寄存器：
 \begin{itemize}
-  \item \isacode{r26}（\isacode{eR26}）：条件锁指令 \isacode{acq.cond} / \isacode{rel.cond} 的隐式条件输入寄存器（\isacode{r26 != 0} vs \isacode{r26 == 0}）。
+  \item \isacode{r26}（\isacode{eR26}）：条件锁指令 \isacode{acq.cond} / \isacode{rel.cond} 的隐式条件输入寄存器（只看最低位 \isacode{r26[0]}，1 执行，0 不执行）。
   \item \isacode{r27}（\isacode{eR27}）：标量条件选择指令 \isacode{sel.eqz} / \isacode{sel.nez} 的隐式选择控制寄存器。
   \item \isacode{r28}（\isacode{eR28}）：AXI-Stream 主端口动态包尾指令 \isacode{mov ms,\allowbreak{} \$src,\allowbreak{} r28} 的隐式 \isacode{TLAST} 标志寄存器（取最低位 \isacode{r28[0]}）。
   \item \isacode{r29}（\isacode{eR29}）：向量标量插入 \isacode{vinsert.*} 与广播混洗 \isacode{vbcstshfl.*} 的隐式通道索引/混洗控制寄存器。
@@ -115,10 +115,10 @@ AIE2 的标量控制面由 32-bit 通用整数域、6-bit 移位量域与 20-bit
 \isacode{lr} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0100\_\allowbreak{}111} (\isacode{0x27}) & 子程序返回链接寄存器，\isacode{jl} 在 \isacode{E4} 拍写入返回地址，\isacode{ret lr} 读取跳转 &  \\
 \isacode{ls} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0000\_\allowbreak{}111} (\isacode{0x07}) & 零开销硬件循环（ZOL）循环体起始字节 PC 地址 &  \\
 \isacode{le} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 1000\_\allowbreak{}111} (\isacode{0x47}) & 零开销硬件循环循环体末尾指令包字节 PC 地址 &  \\
-\isacode{dp} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0010\_\allowbreak{}111} (\isacode{0x17}) & 硬件稀疏/权重流解压引擎内部比特流游标指针 &  \\
+\isacode{dp} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0010\_\allowbreak{}111} (\isacode{0x17}) & 压缩流和稀疏流的消耗位置，\isacode{pop} 按消耗的字节数累加，改写 \isacode{dp} 不移动解压缓冲内部的读取位置（见 §5.5.2） &  \\
 \isacode{lc} & 1 × 32b & \isacode{eLC} (独立 32b 类) & \isacode{7b: 1010\_\allowbreak{}111} (\isacode{0x57}) & 零开销硬件循环剩余迭代计数器（独立于 \isacode{eSpecial20}，支持 \isacode{mov}/\isacode{mova}/\isacode{movx}/\isacode{movxm}/\isacode{add.nc}） &  \\
 \isacode{CORE\_\allowbreak{}ID} & 1 × 20b (只读) & 仅源端 \isacode{mMvSclSrc} & \isacode{7b: 0110\_\allowbreak{}111} (\isacode{0x37}) & 当前 Compute Tile 的坐标标识（只读，对应 intrinsic \isacode{get\_\allowbreak{}coreid()}）。在 8845HS 上全部 16 个 Compute Tile（MLIR 坐标列 0～3、行 2～5）实测读数为 `((列 + 1) << 16) & 行\isacode{，例如 (0,\allowbreak{} 2) 读 }0x00010002\isacode{、(3,\allowbreak{} 5) 读 }0x00040005\isacode{；bit 5～15 与 bit 23～31 均读 0。AIE API（}tile.hpp\isacode{）按 bit 4:0 取行号、bit 22:16 取列号。表中的 20b 是工具链寄存器类 }eSpecial20\isacode{ 的宽度，不是字段宽度。列号比 MLIR 列号大 1：在 1～4 列的不同分区下 (0,\allowbreak{} 2) 都读到 }0x00010002`，但只在单个硬件上下文下测得，不能区分“固定加 1”与“分区起始列”；高位读 0 也不能证明更大阵列上这些位不用 \\
-\isacode{cntr} & 1 × 64b (只读) & \isacode{tile\_\allowbreak{}cntr} & 专用 \isacode{mov r奇:r偶,\allowbreak{} cntr} & Tile 自由运行 64-bit 核心时钟周期计数器（\isacode{E1} 单拍读入 \isacode{r17:r16..r31:r30}） &  \\
+\isacode{cntr} & 1 × 64b (只读) & \isacode{tile\_\allowbreak{}cntr} & 专用 \isacode{mov r奇:r偶,\allowbreak{} cntr} & Tile 自由运行 64-bit 核心时钟周期计数器（\isacode{E1} 单拍读入 \isacode{r17:r16..r31:r30}），与 TM 窗口的 \isacode{Timer\_\allowbreak{}Low}（偏移 \isacode{0x340F8}）、\isacode{Timer\_\allowbreak{}High}（偏移 \isacode{0x340FC}）是同一个计数器 &  \\
 \bottomrule
 \end{longtable}
 \endgroup
