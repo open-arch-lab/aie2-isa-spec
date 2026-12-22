@@ -94,16 +94,16 @@ AIE2 的标量与控制流指令分布在 \isacode{alu}（20-bit）、\isacode{l
 \subsection{助记符变体、\isacode{op[3:0]} 编码与标志位影响表}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{22.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{44.2mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{18.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{47.9mm}@{}}
 \toprule
 {\sffamily 助记符与语法} & {\sffamily 格式类} & {\sffamily \isacode{op[3:0]}} & {\sffamily 隐式读 (\isacode{Uses})} & {\sffamily 隐式写 (\isacode{Defs})} & {\sffamily 延迟} & {\sffamily 精确行为表达式（\isacode{dst = mRx,\allowbreak{} a = mRx0,\allowbreak{} b = mRy}）} \\
 \midrule
 \endhead
 \isacode{add \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$c7s} & \isacode{add\_\allowbreak{}r\_\allowbreak{}ri} & — (\isacode{[2:0]=110}) & — & \isacode{srCarry} & 1 拍 & \isacode{\{\allowbreak{}srCarry,\allowbreak{} dst\} = UInt(a) + UInt(SExt(c7s,\allowbreak{} 32))} \\
 \isacode{add \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0000} & — & \isacode{srCarry} & 1 拍 & \isacode{\{\allowbreak{}srCarry,\allowbreak{} dst\} = UInt(a) + UInt(b)} \\
-\isacode{sub \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0001} & — & \isacode{srCarry} & 1 拍 & \isacode{dst = a - b}；\isacode{srCarry = (UInt(a) >= UInt(b))} \\
+\isacode{sub \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0001} & — & \isacode{srCarry} & 1 拍 & \isacode{dst = a - b}；\isacode{srCarry = (UInt(a) < UInt(b))}（8845HS 实测） \\
 \isacode{adc \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0010} & \isacode{srCarry} & \isacode{srCarry} & 1 拍 & \isacode{\{\allowbreak{}srCarry,\allowbreak{} dst\} = UInt(a) + UInt(b) + srCarry} \\
-\isacode{sbc \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0011} & \isacode{srCarry} & \isacode{srCarry} & 1 拍 & \isacode{dst = a - b - (1 - srCarry)}（带借位减法） \\
+\isacode{sbc \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0011} & \isacode{srCarry} & \isacode{srCarry} & 1 拍 & 设 \isacode{bin} 为旧 \isacode{srCarry}，\isacode{dst = a - b - bin}，\isacode{srCarry = (UInt(a) < UInt(b) + bin)}，比较和右侧加法按 33 位无符号数计算（8845HS 实测） \\
 \isacode{and \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0100} & — & — & 1 拍 & \isacode{dst = a \& b} \\
 \isacode{or \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0101} & — & — & 1 拍 & \isacode{dst = a |\allowbreak{} b}（当 \isacode{mRy == mRx0} 时等价于寄存器拷贝） \\
 \isacode{xor \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{0b0110} & — & — & 1 拍 & \isacode{dst = a \textasciicircum{} b} \\
@@ -846,7 +846,7 @@ R[31] = ((uint32_t)R[31] << 1) | (ge ? 1u : 0u);    // 移入本步商位更新�
 \isacode{jnz \$mRx,\allowbreak{} \$cpmaddr} & \isacode{lng} (42b) & \isacode{op=1,\allowbreak{} opc=110} & — & 5 拍 & \isacode{E1} 采样 \isacode{mRx}：若 \isacode{mRx != 0}，5 槽后 \isacode{PC = cpmaddr} \\
 \isacode{j \$mPm} & \isacode{alu} (20b) & \isacode{mRx*=0,\allowbreak{} sub\_\allowbreak{}opc=000100} & — & 5 拍 & \isacode{E1} 采样指针 \isacode{p}：5 槽后 \isacode{PC = p[mPm]} \\
 \isacode{jl \$mPm} & \isacode{alu} (20b) & \isacode{mRx*=0,\allowbreak{} sub\_\allowbreak{}opc=010100} & \isacode{Defs: lr} (\isacode{E4}) & 5 拍 & \isacode{lr = PC\_\allowbreak{}after\_\allowbreak{}slot5}，5 槽后 \isacode{PC = p[mPm]} \\
-\isacode{jnzd \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mPm} & \isacode{alu} (20b) & \isacode{sub\_\allowbreak{}opc=001100} & \isacode{Defs: srCarry} & 5 拍 & 设 \isacode{old} 为 \isacode{E1} 读到的 \isacode{mRx0}：\isacode{taken = (old != 0)}；无论是否跳转都写回 \isacode{mRx = old - 1}、\isacode{srCarry = (UInt(old) >= 1)}（无借位）；\isacode{taken} 时 5 槽后跳至 \isacode{p[mPm]}。因判定用原值，\isacode{mRx} 与 \isacode{mRx0} 可为同一寄存器（实测） \\
+\isacode{jnzd \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mPm} & \isacode{alu} (20b) & \isacode{sub\_\allowbreak{}opc=001100} & \isacode{Defs: srCarry} & 5 拍 & 设 \isacode{old} 为 \isacode{E1} 读到的 \isacode{mRx0}：\isacode{taken = (old != 0)}；无论是否跳转都写回 \isacode{mRx = old - 1}、\isacode{srCarry = (old != 0)}（8845HS 实测，即 \isacode{old + 0xffffffff} 的进位，极性与 \isacode{sub} 的借位相反）；\isacode{taken} 时 5 槽后跳至 \isacode{p[mPm]}。因判定用原值，\isacode{mRx} 与 \isacode{mRx0} 可为同一寄存器（实测） \\
 \isacode{ret lr} & \isacode{alu} (20b) & \isacode{mRx*=0,\allowbreak{} mPm=0,\allowbreak{} sub\_\allowbreak{}opc=011000} & \isacode{Uses: lr} & 5 拍 & 5 个延迟槽包执行完毕后，\isacode{PC = lr} \\
 \bottomrule
 \end{longtable}

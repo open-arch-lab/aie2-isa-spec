@@ -909,8 +909,20 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 \isacode{vsrs.\{\allowbreak{}d32,\allowbreak{}s32\}.s64 \$x,\allowbreak{} \$cm,\allowbreak{} \$s} & \isacode{st} & \isacode{mv\_\allowbreak{}x\_\allowbreak{}srs: md=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{x0..11 \ensuremath{\leftarrow} cm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{v16acc64} 量化至 512b \isacode{x} (\isacode{16×i32/\allowbreak{}u32}, 低 4 位为 \isacode{0010}) \\
 \isacode{vsrsm.\{\allowbreak{}d16.s32,\allowbreak{} s16.s32,\allowbreak{} d32.s64,\allowbreak{} s32.s64\}} & \isacode{mv} & \isacode{mv\_\allowbreak{}w\_\allowbreak{}srs1: md=0/\allowbreak{}1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{st} 槽被 \isacode{vst} 占用时，由 \isacode{mv} 槽执行 \isacode{bm\ensuremath{\rightarrow}w} SRS \\
 \isacode{vconv.fp32.bf16 \$bm,\allowbreak{} \$w} & \isacode{mv} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 6'b0,\allowbreak{} src5,\allowbreak{} 4'b1111,\allowbreak{} 2'b10\}} & \isacode{bm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & — & 2 拍 & 16×\isacode{bf16} 左移 16 位转 16×\isacode{fp32} \\
-\isacode{vconv.bf16.fp32 \$w,\allowbreak{} \$bm} & \isacode{st} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 8'b00000000,\allowbreak{} src5,\allowbreak{} 3'b111\}} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crF2FMask}, \isacode{srF2FFlags} & 2 拍 & 16×\isacode{fp32} 舍入转 16×\isacode{bf16} \\
+\isacode{vconv.bf16.fp32 \$w,\allowbreak{} \$bm} & \isacode{st} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 8'b00000000,\allowbreak{} src5,\allowbreak{} 3'b111\}} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crF2FMask}, \isacode{srF2FFlags} & 2 拍 & 16×\isacode{fp32} 舍入转 16×\isacode{bf16}，NaN 处理见下文 \\
 \isacode{vfloor.s32.bf16 \$x,\allowbreak{} \$src,\allowbreak{} \$s} & \isacode{st} & \isacode{\{\allowbreak{}dst4,\allowbreak{} is\_\allowbreak{}am,\allowbreak{} 4'b0000,\allowbreak{} shft2,\allowbreak{} 2'b00,\allowbreak{} src6,\allowbreak{} 2'b01\}} & \isacode{x0..11 \ensuremath{\leftarrow} am} 或 \isacode{w} & \isacode{crF2IMask}, \isacode{srF2IFlags} & 2 拍 & 16×\isacode{bf16} 按 \isacode{\$s} 定点缩放后向下取整为 16×\isacode{int32} \\
 \bottomrule
 \end{longtable}
 \endgroup
+
+\isacode{vconv.bf16.fp32} 对 NaN 取输入的高 16 位。若保留下来的 7 位尾数全为 0，则将最低位置 1，避免变成无穷。8845HS 实测此行为与舍入模式无关。保留的尾数为非零偶数且被丢弃位非零时，最低位是否也会置 1 尚待验证。
+
+\isacode{vconv.bf16.fp32} 对次正规数按位舍入，不预先刷成零。各通道按以下规则产生标志。
+
+\begin{itemize}
+  \item 输入为 NaN 时置“无效”。
+  \item 结果为无穷时置“无穷”，若输入有限还置“过大”。
+  \item 结果为零时置“零”，若输入非零还置“过小”。
+\end{itemize}
+
+各通道标志按位或后与 \isacode{crF2FMask} 按位与，再按位或入 \isacode{srF2FFlags}。8845HS 实测覆盖掩码全 1、初值为 0 的情况，其他掩码及原有标志的保持行为尚待验证。

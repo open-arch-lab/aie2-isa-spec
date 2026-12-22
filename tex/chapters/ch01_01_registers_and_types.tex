@@ -292,7 +292,7 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 控制 (\isacode{cr*}) & \isacode{crSat} & \isacode{0b1001} (\isacode{9}) & 2b / \isacode{0} & 全局饱和模式：\isacode{0}=不饱和截断(\isacode{clr\_\allowbreak{}sat}), \isacode{1}=二补数饱和(\isacode{set\_\allowbreak{}sat}), \isacode{3}=对称饱和(\isacode{set\_\allowbreak{}symsat})；\isacode{2} 未定义 \\
 控制 (\isacode{cr*}) & \isacode{crUPSSign} & \isacode{0b1010} (\isacode{10}) & 1b / \isacode{0} & 动态 \isacode{UPS} 指令（\isacode{vups.*.d*} / \isacode{vlda.ups.*.d*}）输入有符号标志（\isacode{0}=零扩展, \isacode{1}=符号扩展） \\
 控制 (\isacode{cr*}) & \isacode{crUnpackSign} & \isacode{0b1011} (\isacode{11}) & 1b / \isacode{0} & 动态解包指令（\isacode{vunpack.d*} / \isacode{vldb.unpack.d*}）源数据符号扩展控制（\isacode{0}=无符号, \isacode{1}=有符号） \\
-状态 (\isacode{sr*}) & \isacode{srCarry} & \isacode{0b0000} (\isacode{0}) & 1b / — & 标量 \isacode{add}/\isacode{adc}/\isacode{sub}/\isacode{sbc}/\isacode{abs}/\isacode{jnzd} 产生的进位/借位标志 \\
+状态 (\isacode{sr*}) & \isacode{srCarry} & \isacode{0b0000} (\isacode{0}) & 1b / — & \isacode{add}、\isacode{adc} 置 1 表示有进位，\isacode{sub}、\isacode{sbc} 置 1 表示有借位（8845HS 实测）。\isacode{abs}、\isacode{jnzd} 的写入规则见第 4 章 \\
 状态 (\isacode{sr*}) & \isacode{srCompr\_\allowbreak{}uf} & \isacode{0b0001} (\isacode{1}) & 1b / — & 压缩/稀疏加载欠载标志 \\
 状态 (\isacode{sr*}) & \isacode{srF2FFlags} & \isacode{0b0010} (\isacode{2}) & 5b / — & \isacode{fp32 \ensuremath{\rightarrow} bf16} 转换异常粘滞标志 \\
 状态 (\isacode{sr*}) & \isacode{srF2IFlags} & \isacode{0b0011} (\isacode{3}) & 5b / — & \isacode{bf16 \ensuremath{\rightarrow} s32} 转换异常粘滞标志 \\
@@ -335,9 +335,9 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 舍入后的整数 $Y$ 进入宽度为 $W \in \{4, 8, 16, 32\}$ 的饱和单元时，\isacode{crSat} 的三档行为定义如下：
 
 \begin{enumerate}
-  \item \isacode{crSat = 0}（无饱和截断）：直接输出低 $W$ 位 \isacode{Y[W-1:0]}。若 $Y$ 超出目标类型可表示区间，仍会置位溢出标志 \isacode{srSRS\_\allowbreak{}of = 1}（UPS 方向同样置 \isacode{srUPS\_\allowbreak{}of}）。这一点 UG1583 没有写明（其状态寄存器表只写 “Saturation in SRS”），依据是 8845HS 实测。
+  \item \isacode{crSat = 0}（无饱和截断）：直接输出低 $W$ 位 \isacode{Y[W-1:0]}。若 $Y$ 超出目标类型可表示区间，仍会置位溢出标志 \isacode{srSRS\_\allowbreak{}of = 1}（UPS 方向同样置 \isacode{srUPS\_\allowbreak{}of}）。UG1583 的 SRS 伪代码只在开启饱和时置位，并在移位前比较。8845HS 实测在关闭饱和时也会置位，且 SRS 按舍入后的值判断是否越界。这里以实测为准。
   \item \isacode{crSat = 1}（常规二补数/无符号饱和 \isacode{set\_\allowbreak{}sat}）：有符号目标钳位至 $[-2^{W-1}, \ 2^{W-1}-1]$；无符号目标钳位至 $[0, \ 2^W - 1]$。
-  \item \isacode{crSat = 3}（对称有符号饱和 \isacode{set\_\allowbreak{}symsat}）：有符号目标钳位至对称区间 $[-2^{W-1} + 1, \ 2^{W-1} - 1]$（屏蔽最负值 $-128 / -32768$，防止后续复数共轭或取负运算二次溢出）；无符号目标仍钳位至 $[0, \ 2^W - 1]$。
+  \item \isacode{crSat = 3}（对称有符号饱和 \isacode{set\_\allowbreak{}symsat}）：对称下限只用于 SRS。有符号 SRS 目标钳位至对称区间 $[-2^{W-1} + 1, \ 2^{W-1} - 1]$（屏蔽最负值 $-128 / -32768$，防止后续复数共轭或取负运算二次溢出）；无符号目标仍钳位至 $[0, \ 2^W - 1]$。UPS 在 \isacode{crSat = 3} 时仍使用与 \isacode{crSat = 1} 相同的下限 $-2^{W-1}$。8845HS 实测 \isacode{vlda.ups.s32.s16} 恰好达到该下限时不置溢出标志，其他位宽和寄存器形式尚待验证。
 \end{enumerate}
 
 \par\medskip

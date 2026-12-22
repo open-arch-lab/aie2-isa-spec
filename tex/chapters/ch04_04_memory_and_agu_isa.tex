@@ -134,6 +134,8 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \end{isacodeblock}
 \textit{(注：架构要求初值满足 \isacode{0 <= dc <= dn}；\isacode{dc > dn} 时行为未定义。)}
 
+8845HS 实测 \isacode{padda.2d} 对 \isacode{dc >= dn} 按数满处理，超限时指针加 \isacode{m}、\isacode{dc} 清零。实测范围限于计数最高位为 0 的 2D 用例，不构成架构承诺。软件仍须满足上述初值约束。
+
 \par\medskip
 
 \section{指针运算}
@@ -1095,28 +1097,30 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 以下指令均支持 \isacode{ag\_\allowbreak{}nospill} 的 6 种寻址形式（\isacode{[\$ptr,\allowbreak{} \$imm]}、\isacode{[\$ptr,\allowbreak{} \$dj]}、\isacode{[\$ptr],\allowbreak{} \$mod}、\isacode{[\$ptr],\allowbreak{} \$imm}、\isacode{.2d}、\isacode{.3d}）：
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{38.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{33.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.2mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{33.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{13.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{47.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{30.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{12.5mm}@{}}
 \toprule
 {\sffamily 助记符家族} & {\sffamily 槽位} & {\sffamily \isacode{(md,\allowbreak{} sgn)}} & {\sffamily 寄存器端 \ensuremath{\leftrightarrow} 内存端} & {\sffamily 关联控制 / 状态寄存器} & {\sffamily 延迟 / 访存级} \\
 \midrule
 \endhead
 \isacode{vlda[.2d/\allowbreak{}.3d].ups.s32.\{\allowbreak{}d8,\allowbreak{}s8\}} & \isacode{lda} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$dst \ensuremath{\in} cm0..8} (\isacode{v32acc32}) \ensuremath{\leftarrow} \isacode{32×i8/\allowbreak{}u8} & \isacode{crSat}, \isacode{crUPSSign}(\isacode{d8}), 写 \isacode{srUPS\_\allowbreak{}of} & \isacode{9 拍} / \isacode{E5 读} \\
 \isacode{vlda[.2d/\allowbreak{}.3d].ups.s64.\{\allowbreak{}d16,\allowbreak{}s16\}} & \isacode{lda} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$dst \ensuremath{\in} cm0..8} (\isacode{v16acc64}) \ensuremath{\leftarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crSat}, \isacode{crUPSSign}(\isacode{d16}), 写 \isacode{srUPS\_\allowbreak{}of} & \isacode{9 拍} / \isacode{E5 读} \\
-\isacode{vlda[.2d/\allowbreak{}.3d].ups.s32.\{\allowbreak{}d16,\allowbreak{}s16\}} & \isacode{lda} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$dst \ensuremath{\in} bml0..bmh8} (\isacode{v16acc32}) \ensuremath{\leftarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crSat}, \isacode{crUPSSign}(\isacode{d16}), 写 \isacode{srUPS\_\allowbreak{}of} & \isacode{9 拍} / \isacode{E5 读} \\
+\isacode{vlda[.2d/\allowbreak{}.3d].ups.s32.\{\allowbreak{}d16,\allowbreak{}s16\}}（饱和下限见 §2.5.2） & \isacode{lda} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$dst \ensuremath{\in} bml0..bmh8} (\isacode{v16acc32}) \ensuremath{\leftarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crSat}, \isacode{crUPSSign}(\isacode{d16}), 写 \isacode{srUPS\_\allowbreak{}of} & \isacode{9 拍} / \isacode{E5 读} \\
 \isacode{vlda[.2d/\allowbreak{}.3d].ups.s64.\{\allowbreak{}d32,\allowbreak{}s32\}} & \isacode{lda} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$dst \ensuremath{\in} bml0..bmh8} (\isacode{v8acc64}) \ensuremath{\leftarrow} \isacode{8×i32/\allowbreak{}u32} & \isacode{crSat}, \isacode{crUPSSign}(\isacode{d32}), 写 \isacode{srUPS\_\allowbreak{}of} & \isacode{9 拍} / \isacode{E5 读} \\
 \isacode{vlda[.2d/\allowbreak{}.3d].conv.fp32.bf16} & \isacode{lda} & \isacode{010 /\allowbreak{} 000} & \isacode{\$dst \ensuremath{\in} bml0..bmh8} (\isacode{16×fp32}) \ensuremath{\leftarrow} \isacode{16×bf16} & —（左移 16 位补零，得 FP32） & \isacode{7 拍} / \isacode{E5 读} \\
 \isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d8,\allowbreak{}s8\}.s32} & \isacode{st} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} cm0..8} (\isacode{v32acc32}) \ensuremath{\rightarrow} \isacode{32×i8/\allowbreak{}u8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d8}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
 \isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d16,\allowbreak{}s16\}.s64} & \isacode{st} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} cm0..8} (\isacode{v16acc64}) \ensuremath{\rightarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d16}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
 \isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d16,\allowbreak{}s16\}.s32} & \isacode{st} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{v16acc32}) \ensuremath{\rightarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d16}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
 \isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d32,\allowbreak{}s32\}.s64} & \isacode{st} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{v8acc64}) \ensuremath{\rightarrow} \isacode{8×i32/\allowbreak{}u32} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d32}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
-\isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{st} & \isacode{100 /\allowbreak{} 111} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{16×fp32}) \ensuremath{\rightarrow} \isacode{16×bf16} & \isacode{crRnd,\allowbreak{} crF2FMask}, 写 \isacode{srF2FFlags} & 访存级 \isacode{E7}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{st} & \isacode{100 /\allowbreak{} 111} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{16×fp32}) \ensuremath{\rightarrow} \isacode{16×bf16}。NaN 取高 16 位，尾数变为 0 时将最低位置 1（沿用 §6.4.2，存储形式尚未单独验证） & \isacode{crRnd,\allowbreak{} crF2FMask}, 写 \isacode{srF2FFlags} & 访存级 \isacode{E7}（写） \\
 \isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d4.d8,\allowbreak{} s4.s8\}} & \isacode{st} & \isacode{sz=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{64×i8}) \ensuremath{\rightarrow} \isacode{64×i4/\allowbreak{}u4} (32B) & \isacode{crSat}, \isacode{crPackSign}(\isacode{d4}) & 访存级 \isacode{E5}（写） \\
 \isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d8.d16,\allowbreak{} s8.s16\}} & \isacode{st} & \isacode{sz=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{32×i16}) \ensuremath{\rightarrow} \isacode{32×i8/\allowbreak{}u8} (32B) & \isacode{crSat}, \isacode{crPackSign}(\isacode{d8}) & 访存级 \isacode{E5}（写） \\
 \bottomrule
 \end{longtable}
 \endgroup
 
-\isacode{SRS} 通道的公开有效移位范围为 \isacode{[-4,\allowbreak{} 59]}（移位寄存器低 6 位编码 \isacode{60..63} 对应左移 \isacode{4..1} 位，\isacode{0..59} 对应右移；\isacode{-4..-2} 档位仅保证无饱和截断或饱和至零模式，通用饱和应使用 \isacode{>= -1} 档位，参见 \href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/index.html}{UG1583}）：
+\isacode{SRS} 通道的公开有效移位范围为 \isacode{[-4,\allowbreak{} 59]}（移位寄存器低 6 位编码 \isacode{60..63} 对应左移 \isacode{4..1} 位，\isacode{0..59} 对应右移；\isacode{-4..-2} 档位仅保证无饱和截断或饱和至零模式，通用饱和应使用 \isacode{>= -1} 档位，参见 \href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/index.html}{UG1583}）。
+
+8845HS 实测 \isacode{vsrs.s32.s64} 在左移 4、3、2 位并启用饱和时，先左移、再饱和，越界时置 \isacode{srSRS\_\allowbreak{}of}。其他位宽和存储形式尚未验证，软件仍应遵守上述公开范围。
 
 \begin{isacodeblock}
 // VST.SRS 逐通道确定性行为伪代码 (以 vst.srs.d8.s32 $cm, $shft, [$ptr] 为例)
