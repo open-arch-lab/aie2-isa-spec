@@ -542,7 +542,7 @@ constexpr ConversionResult<Output> srs_with_status(int64_t value, unsigned shift
         return {std::bit_cast<Output>(shifted), overflow};
     }
     auto result = rounded_shift(value, shift, rounding);
-    const bool overflow = result < low || result > high;
+    const bool overflow = result < low || result > high || (std::is_unsigned_v<Output> && value < 0);
     if (saturation != Saturation::none) {
         result = std::clamp(result, low, high);
     }

@@ -376,7 +376,7 @@ Slot: st (21-bit) | Format: AIE2_dmw_sts_pack_inst_st (VST.PACK)
 
 `SRS` 通道的公开有效移位范围为 `[-4, 59]`（移位寄存器低 6 位编码 `60..63` 对应左移 `4..1` 位，`0..59` 对应右移；`-4..-2` 档位仅保证无饱和截断或饱和至零模式，通用饱和应使用 `>= -1` 档位，参见 [UG1583](https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/index.html)）。
 
-8845HS 实测 `vsrs.s32.s64` 在左移 4、3、2 位并启用饱和时，先左移、再饱和，越界时置 `srSRS_of`。其他位宽和存储形式尚未验证，软件仍应遵守上述公开范围。
+8845HS 实测，SRS 在左移 4、3、2 位时先精确左移，再按目标范围判断越界与饱和。越界时置 `srSRS_of`，无符号目标的负源判定见 §2.5.2。软件仍应遵守上述公开范围。
 
 ```c
 // VST.SRS 逐通道确定性行为伪代码 (以 vst.srs.d8.s32 $cm, $shft, [$ptr] 为例)
@@ -388,7 +388,7 @@ for (int lane = 0; lane < 32; ++lane) {
     int64_t shifted = (s >= 60) ? (acc_val << (64 - s)) : RoundSRS(acc_val, s, crRnd);
     auto [clamped, ovf] = SatSRS(shifted, /*width=*/8, out_signed, crSat);
     Mem[EA + lane, 1] = (uint8_t)clamped;
-    any_ovf |= ovf;
+    any_ovf |= ovf || (!out_signed && acc_val < 0);
 }
 srSRS_of |= (any_ovf ? 1 : 0); // 黏滞置位（即使 crSat==0 越界亦置 1），访存级 E7 写出 32B
 ```

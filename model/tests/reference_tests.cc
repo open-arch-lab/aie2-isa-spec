@@ -222,6 +222,21 @@ void vector_arithmetic() {
             vunpack<4, int8_t>(packed) == std::array<int8_t, 4>{-7, 7, -7, 7}, "symmetric four-bit pack and sign extension");
 }
 
+void unsigned_srs_overflow() {
+    for (auto sat : {Saturation::none, Saturation::asymmetric, Saturation::symmetric}) {
+        for (auto shift : {31u, 32u, 33u, 59u}) {
+            for (auto mode : {Rounding::nearest_even, Rounding::ceil}) {
+                const auto result = srs_with_status<uint16_t>(-1, shift, mode, sat);
+                require(result.value == 0 && result.overflow, "negative source rounds to unsigned zero");
+                require(!srs_with_status<int16_t>(-1, shift, mode, sat).overflow, "signed zero");
+                require(!srs_with_status<uint16_t>(0, shift, mode, sat).overflow, "unsigned zero");
+            }
+        }
+        require(!srs_with_status<uint8_t>(511, 1, Rounding::floor, sat).overflow, "in range after rounding");
+        require(srs_with_status<uint8_t>(511, 1, Rounding::ceil, sat).overflow, "above rounded limit");
+    }
+}
+
 void dynamic_pack_unpack() {
     State state;
     const std::array<uint8_t, 32> packed{0x0f, 0xff};
@@ -465,6 +480,7 @@ int main() {
         agu_steps();
         gather_addresses();
         vector_arithmetic();
+        unsigned_srs_overflow();
         dynamic_pack_unpack();
         floor_conversion();
         conversions();

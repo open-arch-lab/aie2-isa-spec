@@ -133,7 +133,7 @@ Slot: alu (20-bit) | Format: AIE2_alu_r_rr_inst_alu
 - `x[hi:lo]`：取 `x` 的第 lo 至 hi 位，结果右对齐；`{a, b}`：拼接，`a` 在高位。
 - `Elem[V, i, esize]`（或 `V.lane<T>[i]`）：向量或累加器 `V` 的第 i 个通道，位范围 `V[(i+1)*esize-1 : i*esize]`，通道 0 在最低字节。
 - `SExt(v, N)` / `ZExt(v, N)`：符号扩展 / 零扩展到 N 位；`SInt(v)` / `UInt(v)`：把位串解释为不会溢出的有符号 / 无符号整数。
-- `RoundSRS(x, s, crRnd)`：按 `crRnd` 的 10 种模式右移 s 位并舍入，公式见 §2.5.2。`SatSRS(x, W, signed, crSat)`：按 `crSat`（截断、普通饱和、对称饱和）钳位到 W 位，越界时置 `ovf = 1`。
+- `RoundSRS(x, s, crRnd)`：按 `crRnd` 的 10 种模式右移 s 位并舍入，公式见 §2.5.2。`SatSRS(x, W, signed, crSat)`：按 `crSat`（截断、普通饱和、对称饱和）钳位到 W 位，越界时置 `ovf = 1`。无符号 SRS 还要对移位前的负源置 `srSRS_of`（§2.5.2、§5.6.2）。
 - `Mem[addr, B]`：以字节地址 `addr[19:0]` 小端读写 B 字节，地址向下对齐到访问宽度。
 - 读写时刻：每个源操作数在其读取级 `E_r` 采样，目的操作数在写回级 `E_w` 末提交，阶段表见 §3.4.1。在 E1 读取的操作数（大部分标量、AGU 和 1D 向量源）读到本包发射前的值，例如 `add r4, r4, r5; mov r6, r4` 中 `r6` 得到旧的 `r4`。晚读的操作数读的是该级到达时的寄存器值，例如 `vmac` 在 E3 读累加器，`vunpack` 在 E7 读 `w`，`st.s8/s16` 在 E7 读源 `r`，`vlda.ups` 在 E7 读移位量、E8 读 `crSat`。
 
