@@ -211,7 +211,8 @@ inline auto combine_matrix_fp32_with_status(const std::array<uint32_t, 16>& firs
     FpResult<std::array<uint32_t, 16>> output{};
     for (size_t lane = 0; lane < output.value.size(); ++lane) {
         const std::array terms{
-            signed_fp32_term(config.zero_accumulator ? 0u : first[lane], config.sub1 != subtract_first),
+            signed_fp32_term(config.zero_accumulator ? 0u : first[lane] << (config.shift16 ? 16 : 0),
+                             config.sub1 != subtract_first),
             signed_fp32_term(second[lane], config.sub2 != subtract_second),
         };
         const auto sum = aligned_fp32_sum_with_status(terms);

@@ -402,6 +402,21 @@ void cancellation_flags() {
             "a shift wider than the significand discards nonzero bits");
 }
 
+void accumulator_shift() {
+    std::array<uint32_t, 16> a{}, b{};
+    a.fill(0x40003f80);
+    b.fill(0x3f000000);
+    const auto cfg = decode_matrix_config(0x41c);
+    require(combine_matrix_fp32(a, b, cfg)[0] == 0x3fc00000, "shift acc1 before floating addition");
+    require(combine_matrix_fp32(a, b, cfg, false, true)[0] == 0x3f000000,
+            "shift only acc1 before floating subtraction");
+    require(combine_matrix_fp32(a, {}, cfg, true)[0] == 0xbf800000, "shift acc1 before negation");
+    require(combine_matrix_fp32(a, b, decode_matrix_config(0x141c))[0] == 0xbf000000,
+            "sub1 reverses the polarity of the shifted value");
+    require(combine_matrix_fp32(a, b, decode_matrix_config(0x141d))[0] == b[0],
+            "zero_acc suppresses the shifted term even with sub1");
+}
+
 void floating_matrix_rules() {
     for (int exponent : {-127, -126, 127, 128}) {
         const std::array terms{FloatingTerm{0xc00000, exponent, true, false, true}};
@@ -540,6 +555,7 @@ int main() {
         floor_conversion();
         conversions();
         cancellation_flags();
+        accumulator_shift();
         floating_matrix_rules();
         matrix_and_stream();
         encoding_catalog();
