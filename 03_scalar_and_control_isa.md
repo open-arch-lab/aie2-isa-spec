@@ -253,7 +253,7 @@ Slot: alu (20-bit) | Format: Indirect Jump / Call / Return / JNZD
 | `jnz $mRx, $cpmaddr` | `lng` (42b) | `op=1, opc=110` | — | 5 拍 | `E1` 采样 `mRx`：若 `mRx != 0`，5 槽后 `PC = cpmaddr` |
 | `j $mPm` | `alu` (20b) | `mRx*=0, sub_opc=000100` | — | 5 拍 | `E1` 采样指针 `p`：5 槽后 `PC = p[mPm]` |
 | `jl $mPm` | `alu` (20b) | `mRx*=0, sub_opc=010100` | `Defs: lr` (`E4`) | 5 拍 | `lr = PC_after_slot5`，5 槽后 `PC = p[mPm]` |
-| `jnzd $mRx, $mRx0, $mPm` | `alu` (20b) | `sub_opc=001100` | `Defs: srCarry` | 5 拍 | 设 `old` 为 `E1` 读到的 `mRx0`：`taken = (old != 0)`；无论是否跳转都写回 `mRx = old - 1`、`srCarry = (UInt(old) >= 1)`（无借位）；`taken` 时 5 槽后跳至 `p[mPm]`。因判定用原值，`mRx` 与 `mRx0` 可为同一寄存器（实测） |
+| `jnzd $mRx, $mRx0, $mPm` | `alu` (20b) | `sub_opc=001100` | `Defs: srCarry` | 5 拍 | 设 `old` 为 `E1` 读到的 `mRx0`：`taken = (old != 0)`；无论是否跳转都写回 `mRx = old - 1`、`srCarry = (old != 0)`（8845HS 实测，即 `old + 0xffffffff` 的进位，极性与 `sub` 的借位相反）；`taken` 时 5 槽后跳至 `p[mPm]`。因判定用原值，`mRx` 与 `mRx0` 可为同一寄存器（实测） |
 | `ret lr` | `alu` (20b) | `mRx*=0, mPm=0, sub_opc=011000` | `Uses: lr` | 5 拍 | 5 个延迟槽包执行完毕后，`PC = lr` |
 
 > [!NOTE]
