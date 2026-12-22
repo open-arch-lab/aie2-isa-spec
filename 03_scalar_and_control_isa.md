@@ -99,12 +99,12 @@ Slot: alu (20-bit) | Format: AIE2_select_r_rr_inst_alu (SEL.EQZ / SEL.NEZ)
 | `eqz $mRx, $mRx0` | `alu_r_r` | `op = 0110` | — | 1 拍 | `mRx = (mRx0 == 0) ? 1 : 0` |
 | `nez $mRx, $mRx0` | `alu_r_r` | `op = 0111` | — | 1 拍 | `mRx = (mRx0 != 0) ? 1 : 0` |
 | `abs $mRx, $mRx0` | `alu_r_r` | `op = 1000` | `Defs: srCarry` | 1 拍 | 二补数绝对值，并将原输入符号位写入进位标志 `srCarry = mRx0[31]`（`0x80000000` 回卷为自身且 `srCarry = 1`） |
-| `divs $d0, r31, $s0, $s1` | `alu_dstep` | `[4:0]=10100` | 读写 `r31` | 1 拍 | 无符号 32-bit 基 2 恢复余数除法单拍步进（`r31` 持被除数/滚动商，`$s0→$d0` 持部分余数） |
+| `divs $d0, r31, $s0, $s1` | `alu_dstep` | `[4:0]=10100` | 读写 `r31` | 1 拍 | 无符号 32-bit 基 2 恢复余数除法单拍步进（`r31` 持被除数/滚动商，`$s0→$d0` 持部分余数）。部分余数左移时丢弃移出的最高位，只比较低 32 位。源为 `r31` 时读旧值。`$d0` 也是 `r31` 时行为未定义，8845HS 实测 `r31` 得到本步滚动商与部分余数的按位或 |
 | `sel.eqz $mRx, $mRx0, $mRy, r27` | `select_r_rr` | `sel = 0` | 读 `r27` | 1 拍 | `mRx = (r27 == 0) ? mRx0 : mRy` |
 | `sel.nez $mRx, $mRx0, $mRy, r27` | `select_r_rr` | `sel = 1` | 读 `r27` | 1 拍 | `mRx = (r27 != 0) ? mRx0 : mRy` |
 
 ```c
-// DIVS: 单步无符号恢复余数除法原语 (初始化: r31 = 被除数, rem = 0, s1 = 除数)
+// DIVS 单步无符号恢复余数除法。以下伪代码仅适用于 d0 != 31。初始化时 r31 为被除数，rem 为 0，s1 为除数。
 // 连续迭代执行 32 次 `divs rem, r31, rem, s1` 后: r31 保存最终 32b 商, rem 保存最终 32b 余数!
 uint32_t shifted = ((uint32_t)R[s0] << 1) | ((uint32_t)R[31] >> 31);
 bool     ge      = (shifted >= (uint32_t)R[s1]);
@@ -254,10 +254,10 @@ Slot: alu (20-bit) | Format: Indirect Jump / Call / Return / JNZD
 | `j $mPm` | `alu` (20b) | `mRx*=0, sub_opc=000100` | — | 5 拍 | `E1` 采样指针 `p`：5 槽后 `PC = p[mPm]` |
 | `jl $mPm` | `alu` (20b) | `mRx*=0, sub_opc=010100` | `Defs: lr` (`E4`) | 5 拍 | `lr = PC_after_slot5`，5 槽后 `PC = p[mPm]` |
 | `jnzd $mRx, $mRx0, $mPm` | `alu` (20b) | `sub_opc=001100` | `Defs: srCarry` | 5 拍 | 设 `old` 为 `E1` 读到的 `mRx0`：`taken = (old != 0)`；无论是否跳转都写回 `mRx = old - 1`、`srCarry = (old != 0)`（8845HS 实测，即 `old + 0xffffffff` 的进位，极性与 `sub` 的借位相反）；`taken` 时 5 槽后跳至 `p[mPm]`。因判定用原值，`mRx` 与 `mRx0` 可为同一寄存器（实测） |
-| `ret lr` | `alu` (20b) | `mRx*=0, mPm=0, sub_opc=011000` | `Uses: lr` | 5 拍 | 5 个延迟槽包执行完毕后，`PC = lr` |
+| `ret lr` | `alu` (20b) | `mRx*=0, mPm=0, sub_opc=011000` | `Uses: lr` | 5 拍 | 5 个延迟槽包执行完毕后，`PC` 取 `ret` 发射时的 `lr` |
 
 > [!NOTE]
-> 分支 `B` 之后的 5 个包（$t+1$～$t+5$）是延迟槽，无论是否跳转都会执行。`lr` 指向第 5 个延迟槽之后的包。
+> 分支 `B` 之后的 5 个包（$t+1$～$t+5$）是延迟槽，无论是否跳转都会执行。`jl` 将第 5 个延迟槽之后的包地址写入 `lr`。实测第一个延迟槽用 `mov` 改写 `lr` 时，随后 `jl` 的 `E4` 写回覆盖该值。
 
 延迟槽的内容与控制转移目标有以下约束，违反时行为未定义（UNPREDICTABLE）：
 
