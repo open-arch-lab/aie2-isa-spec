@@ -211,10 +211,10 @@ Slot: lng (42-bit) | Format: AIE2_lng_cg_lng (MOVXM $mMvSclDstCg, simm32)
 | `mova $mLdaCg, $c11s` | `lda` (21b) | `r0..31`, `p0..7`, `m/dj/dn/dc`, `lc` | `simm11`: `[-1024, +1023]` | 1 拍 | 借闲置 `lda` 槽并行装载 11-bit 常数 |
 | `movx $dst, $i` | `alu` (20b) | `r0..31` 或 `lc`（`OP_mAluCg`） | `simm11`: `[-1024, +1023]` | 1 拍 | 借 `alu` 槽装载 `GPR` 或硬件循环计数 `lc` |
 | `movxm $dst, $i` | `lng` (42b) | `OP_mMvSclDst` 全域 | `simm32`（20b 寄存器截断取低 20 位） | 1 拍 | 唯一单指令装载完整 32-bit 常数与重定位符号地址的指令 |
-| `mov $dst, $src` | `mv` (22b) | `OP_mMvSclDst` | `OP_mMvSclSrc`（含只读 `CORE_ID`） | 1 拍 | 任意标量、AGU、移位、控制与状态寄存器间通用搬运 |
+| `mov $dst, $src` | `mv` (22b) | `OP_mMvSclDst` | `OP_mMvSclSrc`（含只读 `CORE_ID`） | 1 拍 | 通用标量搬运。读到 32 位时，`dj`、`m` 符号扩展，`p`、`dn`、`dc`、`sp`、`lr`、`dp`、`ls`、`le` 零扩展，`lc` 保留全部 32 位。写入 20 位寄存器时取低 20 位 |
 | `movx $mCRm, $mRx` | `alu` (20b) | 控制寄存器 `cr*` | `r0..31` | 1 拍 | 不占 `mv` 槽快速更新 `crRnd` / `crSat` 等控制寄存器 |
 | `add.nc $dst, $s0, $imm` | `mv` (22b) | `OP_mMvSclDst` 全域 | `$s0 ∈ eR`, `simm6 ∈ [-32,+31]` | 1 拍 | 不改写 `srCarry` 的跨域加立即数（常用于初始化 `lc`） |
-| `mov.d1` / `mov.d2` / `mov.d3` / `mov.d4` / `mov.d5` / `mov.d6` `$dst, $src` | `mv` (22b) | `r0..31` | `OP_mMvSclSrc`, `dly=000..101` | 2..7 拍 | 受控延时流水线寄存器拷贝（`mov.dk` 在 `E(k+1)` 写回，延迟 $k+1$ 拍） |
+| `mov.d1` / `mov.d2` / `mov.d3` / `mov.d4` / `mov.d5` / `mov.d6` `$dst, $src` | `mv` (22b) | `r0..31` | `OP_mMvSclSrc`, `dly=000..101` | 2..7 拍 | 源按 `mov` 的规则扩展后延时写回（`mov.dk` 在 `E(k+1)` 写回，延迟 $k+1$ 拍） |
 | `mov $dst, cntr` | `mv` (22b) | `r17:r16 .. r31:r30` (`l0..l7`) | 64-bit `tile_cntr` | 1 拍 | 单周期原子快照读取当前核 64-bit 时钟周期计数器 |
 
 ---
