@@ -356,7 +356,7 @@ Slot: st (21-bit) | Format: AIE2_dmw_sts_pack_inst_st (VST.PACK)
 |---|---|---:|---|---|---|
 | `vlda[.2d/.3d].ups.s32.{d8,s8}` | `lda` | `(0, 0/1)` | `$dst ∈ cm0..8` (`v32acc32`) ← `32×i8/u8` | `crSat`, `crUPSSign`(`d8`), 写 `srUPS_of` | `9 拍` / `E5 读` |
 | `vlda[.2d/.3d].ups.s64.{d16,s16}` | `lda` | `(1, 0/1)` | `$dst ∈ cm0..8` (`v16acc64`) ← `16×i16/u16` | `crSat`, `crUPSSign`(`d16`), 写 `srUPS_of` | `9 拍` / `E5 读` |
-| `vlda[.2d/.3d].ups.s32.{d16,s16}` | `lda` | `(0, 0/1)` | `$dst ∈ bml0..bmh8` (`v16acc32`) ← `16×i16/u16` | `crSat`, `crUPSSign`(`d16`), 写 `srUPS_of` | `9 拍` / `E5 读` |
+| `vlda[.2d/.3d].ups.s32.{d16,s16}`（饱和下限见 §2.5.2） | `lda` | `(0, 0/1)` | `$dst ∈ bml0..bmh8` (`v16acc32`) ← `16×i16/u16` | `crSat`, `crUPSSign`(`d16`), 写 `srUPS_of` | `9 拍` / `E5 读` |
 | `vlda[.2d/.3d].ups.s64.{d32,s32}` | `lda` | `(1, 0/1)` | `$dst ∈ bml0..bmh8` (`v8acc64`) ← `8×i32/u32` | `crSat`, `crUPSSign`(`d32`), 写 `srUPS_of` | `9 拍` / `E5 读` |
 | `vlda[.2d/.3d].conv.fp32.bf16` | `lda` | `010 / 000` | `$dst ∈ bml0..bmh8` (`16×fp32`) ← `16×bf16` | —（左移 16 位补零，得 FP32） | `7 拍` / `E5 读` |
 | `vst[.2d/.3d].srs.{d8,s8}.s32` | `st` | `(0, 0/1)` | `$src ∈ cm0..8` (`v32acc32`) → `32×i8/u8` | `crRnd, crSat, crSRSSign`(`d8`), 写 `srSRS_of` | 访存级 `E7`（写） |
