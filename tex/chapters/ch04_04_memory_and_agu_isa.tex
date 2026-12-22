@@ -75,6 +75,8 @@
 
 \subsection{三套通用 AGU 子字段逐 bit 编码总表}
 
+汇编语法中的 \isacode{\$imm} 是字节数。对普通变址、后自增和 §5.2 的指针步进，记编码中经符号扩展、尚未缩放的数为 \isacode{field}，则 \isacode{\$imm = field * scale}。立即数变址取 \isacode{EA = ptr + field * scale}，栈帧偏移另见表下注。
+
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{31.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{36.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{39.4mm}@{}}
 \toprule
@@ -84,16 +86,19 @@
 寄存器变址 \isacode{[\$ptr,\allowbreak{} \$dj]} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} dj[2:0],\allowbreak{} 3'b100,\allowbreak{} 4'b0010\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} dj[2:0],\allowbreak{} 3'b100\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} dj[2:0],\allowbreak{} 2'b00\}} & 字节偏移 \isacode{EA = ptr + dj}（\isacode{ptr} 不变） \\
 立即数变址 \isacode{[\$ptr,\allowbreak{} \$imm]} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm[5:0],\allowbreak{} 4'b1010\}} (\isacode{6b}) & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm[2:0],\allowbreak{} 3'b011\}} (\isacode{3b}) & 不支持 & 32b标量:\isacode{×4}; 128b\isacode{q}:\isacode{×16}; 256b向量:\isacode{×32}; 8b/16b:\isacode{×1} \\
 1D 寄存器后自增 \isacode{[\$ptr],\allowbreak{} \$mod} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 3'b010,\allowbreak{} 4'b0010\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 3'b010\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 2'b01\}} & \isacode{EA = ptr}; 随后 \isacode{ptr += m[mod]} \\
-1D 立即数后自增 \isacode{[\$ptr],\allowbreak{} \$imm} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm[6:0],\allowbreak{} 3'b110\}} (\isacode{7b}) & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm[3:0],\allowbreak{} 2'b01\}} (\isacode{4b}) & 不支持 & 同变址缩放：\isacode{EA = ptr}; \isacode{ptr += imm * scale} \\
+1D 立即数后自增 \isacode{[\$ptr],\allowbreak{} \$imm} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm[6:0],\allowbreak{} 3'b110\}} (\isacode{7b}) & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm[3:0],\allowbreak{} 2'b01\}} (\isacode{4b}) & 不支持 & 同变址缩放：\isacode{EA = ptr}; \isacode{ptr += field * scale} \\
 2D 后自增 \isacode{.2d [\$ptr],\allowbreak{} \$d} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 3'b110,\allowbreak{} 4'b0010\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 3'b110\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 2'b10\}} & \isacode{d0..d7} (\isacode{mod=0..7})，见 §5.1.2 伪代码 \\
 3D 后自增 \isacode{.3d [\$ptr],\allowbreak{} \$d} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} 1'b0,\allowbreak{} mod[1:0],\allowbreak{} 3'b000,\allowbreak{} 4'b0010\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} 1'b0,\allowbreak{} mod[1:0],\allowbreak{} 3'b000\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} 1'b0,\allowbreak{} mod[1:0],\allowbreak{} 2'b11\}} & \isacode{d0..d3} (\isacode{mod=0..3})，见 §5.1.2 伪代码 \\
-栈帧偏移 \isacode{[sp,\allowbreak{} \$imm]} & \isacode{\{\allowbreak{}imm[11:0],\allowbreak{} 1'b1\}} (\isacode{12b}) & 不支持 & 不支持 & 标量 \isacode{imm12x4}(\isacode{×4}); \isacode{q} 掩码 \isacode{imm12x16\_\allowbreak{}neg}(\isacode{-65536..-16}); 256b \isacode{imm12x32\_\allowbreak{}neg}(\isacode{-131072..-32}) \\
+栈帧偏移 \isacode{[sp,\allowbreak{} \$imm]} & \isacode{\{\allowbreak{}imm[11:0],\allowbreak{} 1'b1\}} (\isacode{12b}) & 不支持 & 不支持 & 标量 \isacode{imm12x4\_\allowbreak{}neg}（\isacode{-16384..-4}，×4）; \isacode{q} 掩码 \isacode{imm12x16\_\allowbreak{}neg}(\isacode{-65536..-16}); 256b \isacode{imm12x32\_\allowbreak{}neg}(\isacode{-131072..-32}) \\
 \bottomrule
 \end{longtable}
 \endgroup
 
 \begin{isanote}{说明}
-除栈指针负偏移（\isacode{imm12x32\_\allowbreak{}neg} / \isacode{imm12x16\_\allowbreak{}neg}，负区间编码）外，变址与后自增立即数均为二补数有符号数，乘以访问粒度：8/16-bit 子字不缩放（按 \isacode{simm3}/\isacode{simm4} 编码），32-bit 标量 ×4，128-bit \isacode{q} ×16，256-bit 向量 ×32（\isacode{vst.128} 共用 \isacode{ag\_\allowbreak{}all}，也按 ×32）。
+除栈指针负偏移（\isacode{imm12x4\_\allowbreak{}neg} / \isacode{imm12x16\_\allowbreak{}neg} / \isacode{imm12x32\_\allowbreak{}neg}，负区间编码）外，变址与后自增立即数字段均为二补数有符号数，乘以访问粒度：8/16-bit 子字不缩放（按 \isacode{simm3}/\isacode{simm4} 编码），32-bit 标量 ×4，128-bit \isacode{q} ×16，256-bit 向量 ×32（\isacode{vst.128} 共用 \isacode{ag\_\allowbreak{}all}，也按 ×32）。
+标量 \isacode{[sp,\allowbreak{} \#imm]} 的有效地址为 \isacode{EA = sp - 16384 + 4 * imm[11:0]}，其中 \isacode{imm[11:0]} 是无符号编码字段。
+\par
+工具链说明（非规范性）：llvm-aie 汇编器按 12 位有符号字段接受 4 的倍数，字节偏移范围为 \isacode{-8192..8188}。写 \isacode{-8192..-4} 时实际偏移与汇编值相同，写 \isacode{0..8188} 时实际偏移为 \isacode{imm - 16384}。偏移 \isacode{-16384..-8196} 不能直接写出。
 \end{isanote}
 
 \subsection{1D / 2D / 3D 硬件 AGU 确定性伪代码}
@@ -134,7 +139,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \end{isacodeblock}
 \textit{(注：架构要求初值满足 \isacode{0 <= dc <= dn}；\isacode{dc > dn} 时行为未定义。)}
 
-8845HS 实测 \isacode{padda.2d} 对 \isacode{dc >= dn} 按数满处理，超限时指针加 \isacode{m}、\isacode{dc} 清零。实测范围限于计数最高位为 0 的 2D 用例，不构成架构承诺。软件仍须满足上述初值约束。
+8845HS 实测，\isacode{lda}、\isacode{ldb}、\isacode{st} 三个槽的 2D、3D 地址更新均以无符号 \isacode{dc >= dn} 判断数满，访存仍使用更新前的地址正常传输数据。2D 数满时指针加 \isacode{m}、计数清零。3D 内层数满时清零内层计数并检查外层，外层未满时加 \isacode{dj[k+4]} 并递增外层计数，外层也满时加 \isacode{m[k]} 并清零外层计数。这是实测行为，软件仍须满足上述初值约束。
 
 \par\medskip
 
@@ -209,8 +214,8 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \midrule
 \endhead
 \isacode{padda} / \isacode{paddb} / \isacode{padds} \isacode{[\$ptr],\allowbreak{} \$mod} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 3'b010,\allowbreak{} 4'bxxxx,\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} 2'b01\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 3'b010,\allowbreak{} 2'b11,\allowbreak{} 3'bxxx,\allowbreak{} 2'b01\}} & \isacode{ptr += m[mod]} \\
-\isacode{padda} / \isacode{paddb} / \isacode{padds} \isacode{[\$ptr],\allowbreak{} \$imm} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm10[9:0],\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} 2'b11\}} (\isacode{imm10x4}) & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm9[8:3],\allowbreak{} 2'b11,\allowbreak{} imm9[2:0],\allowbreak{} 2'b10\}} (\isacode{imm9x4}) & \isacode{ptr += imm * 4} \\
-\isacode{padda [sp],\allowbreak{} \$imm} / \isacode{paddb [sp],\allowbreak{} \$imm} & 仅 \isacode{padda}: \isacode{\{\allowbreak{}imm13[12:0],\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} 2'b10\}} (\isacode{imm13x32}) & \isacode{\{\allowbreak{}imm12[11:3],\allowbreak{} 2'b11,\allowbreak{} imm12[2:0],\allowbreak{} 2'b00\}} (\isacode{imm12x32}) & \isacode{sp += imm * 32}（无 \isacode{padds [sp]}） \\
+\isacode{padda} / \isacode{paddb} / \isacode{padds} \isacode{[\$ptr],\allowbreak{} \$imm} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm10[9:0],\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} 2'b11\}} (\isacode{imm10x4}) & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} imm9[8:3],\allowbreak{} 2'b11,\allowbreak{} imm9[2:0],\allowbreak{} 2'b10\}} (\isacode{imm9x4}) & \isacode{ptr += field * 4} \\
+\isacode{padda [sp],\allowbreak{} \$imm} / \isacode{paddb [sp],\allowbreak{} \$imm} & 仅 \isacode{padda}: \isacode{\{\allowbreak{}imm13[12:0],\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} 2'b10\}} (\isacode{imm13x32}) & \isacode{\{\allowbreak{}imm12[11:3],\allowbreak{} 2'b11,\allowbreak{} imm12[2:0],\allowbreak{} 2'b00\}} (\isacode{imm12x32}) & \isacode{sp += field * 32}（无 \isacode{padds [sp]}） \\
 \isacode{padda.2d} / \isacode{paddb.2d} / \isacode{padds.2d} \isacode{[\$ptr],\allowbreak{} \$d} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 3'b110,\allowbreak{} 4'bxxxx,\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} 2'b01\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} mod[2:0],\allowbreak{} 5'b10011,\allowbreak{} 3'bxxx,\allowbreak{} 2'b01\}} & 执行 \isacode{agu\_\allowbreak{}step\_\allowbreak{}2d(ptr,\allowbreak{} d)} \\
 \isacode{padda.3d} / \isacode{paddb.3d} / \isacode{padds.3d} \isacode{[\$ptr],\allowbreak{} \$d} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} 1'b0,\allowbreak{} mod[1:0],\allowbreak{} 3'b000,\allowbreak{} 4'bxxxx,\allowbreak{} 2'b11,\allowbreak{} 2'bxx,\allowbreak{} 2'b01\}} & \isacode{\{\allowbreak{}ptr[2:0],\allowbreak{} 1'b0,\allowbreak{} mod[1:0],\allowbreak{} 5'b11011,\allowbreak{} 3'bxxx,\allowbreak{} 2'b01\}} & 执行 \isacode{agu\_\allowbreak{}step\_\allowbreak{}3d(ptr,\allowbreak{} d)} \\
 \bottomrule
@@ -460,6 +465,8 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 
 \subsection{标量与掩码访存指令变体汇总表}
 
+\textbf{实测行为。} 8845HS 上使用寄存器变址时，加载和存储均将有效地址向下对齐到访问宽度。16 位、32 位、128 位访问分别忽略低 1、2、4 位，指针寄存器保留原值。软件仍应保持对齐。后自增、2D 和 3D 寻址未测。
+
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{25.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{42.5mm}@{}}
 \toprule
@@ -468,15 +475,17 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \endhead
 \isacode{lda[.2d/\allowbreak{}.3d] \$dst,\allowbreak{} ...} & \isacode{lda} & \isacode{lsb = 1} & \isacode{OP\_\allowbreak{}mLdaScl} (\isacode{r/\allowbreak{}p/\allowbreak{}m/\allowbreak{}dj/\allowbreak{}dn/\allowbreak{}dc/\allowbreak{}lr}) & \isacode{ag\_\allowbreak{}all} (全 7 种) & \isacode{7 拍} / \isacode{E5 读} & 4B 对齐读取 32-bit（写入 20b 寄存器时取低 20 位） \\
 \isacode{lda[.2d/\allowbreak{}.3d].\{\allowbreak{}s8,\allowbreak{}u8,\allowbreak{}s16,\allowbreak{}u16\}} & \isacode{lda} & \isacode{op=00(s8),\allowbreak{}01(u8),\allowbreak{}10(s16),\allowbreak{}11(u16)} & \isacode{\$mRa \ensuremath{\in} eR} (\isacode{r0..31}) & \isacode{ag\_\allowbreak{}nospill} (6 种) & \isacode{7 拍} / \isacode{E5 读} & 字节/半字读取并符号扩展或零扩展至 32-bit \isacode{mRa} \\
-\isacode{lda.tm \$dst,\allowbreak{} [\$ptr]} & \isacode{lda} & \isacode{[11:8]=1110,\allowbreak{} [2:0]=000} & \isacode{\$dst \ensuremath{\in} eR} & 仅 \isacode{[\$ptr]} & \isacode{7 拍} & 读本 Tile 存储映射寄存器（TM 窗口，\isacode{\$ptr} 自 \isacode{0x80000} 起，偏移即寄存器地址，见 §1.2.1）。访问前须将本 Tile 的 \isacode{Core\_\allowbreak{}Processor\_\allowbreak{}Bus}（\isacode{0x32038}）bit 0 置 1，否则核心停在该指令；之后再置位该位，核心继续执行 \\
+\isacode{lda.tm \$dst,\allowbreak{} [\$ptr]} & \isacode{lda} & \isacode{[11:8]=1110,\allowbreak{} [2:0]=000} & \isacode{\$dst \ensuremath{\in} eR} & 仅 \isacode{[\$ptr]} & \isacode{7 拍} & 读本 Tile 存储映射寄存器（TM 窗口，\isacode{\$ptr} 自 \isacode{0x80000} 起，偏移即寄存器地址，见 §1.2.1）。访问前须将本 Tile 的 \isacode{Core\_\allowbreak{}Processor\_\allowbreak{}Bus}（\isacode{0x32038}）bit 0 置 1，否则核心停在该指令；之后再置位该位，核心继续执行。实测等锁停顿时，\isacode{lda.tm} 采样计时器比 \isacode{mov CNTR} 晚 1 拍。位于 \isacode{acq} 后第 3 个包时，前者读到停顿后的时间，后者读到停顿前的时间。绝对采样级及访存停顿时的行为尚未验证 \\
 \isacode{lda[.2d/\allowbreak{}.3d] \$q,\allowbreak{} ...} & \isacode{lda} & \isacode{[5:0] = 000011} & \isacode{q0..q3} (128-bit) & \isacode{ag\_\allowbreak{}all} (\isacode{×16B}) & \isacode{7 拍} / \isacode{E5 读} & 16B 对齐加载 128-bit 稀疏掩码至 \isacode{q0..q3} \\
-\isacode{st[.2d/\allowbreak{}.3d] \$src,\allowbreak{} ...} & \isacode{st} & \isacode{lsb = 0} & \isacode{OP\_\allowbreak{}mSclSt} & \isacode{ag\_\allowbreak{}all} (全 7 种) & \isacode{1 拍读} / \isacode{E5 写} & 4B 对齐写出 32-bit 标量或零扩展后的 20-bit 指针/修饰符 \\
+\isacode{st[.2d/\allowbreak{}.3d] \$src,\allowbreak{} ...} & \isacode{st} & \isacode{lsb = 0} & \isacode{OP\_\allowbreak{}mSclSt} & \isacode{ag\_\allowbreak{}all} (全 7 种) & \isacode{1 拍读} / \isacode{E5 写} & 4B 对齐写出 32 位。\isacode{dj}、\isacode{m} 符号扩展，\isacode{p}、\isacode{dn}、\isacode{dc}、\isacode{lr} 等其余 20 位源零扩展，32 位源原样写出（§4.3.2） \\
 \isacode{st[.2d/\allowbreak{}.3d].\{\allowbreak{}s8,\allowbreak{}s16\}} \isacode{\$mRv,\allowbreak{} ...} & \isacode{lda} & \isacode{op=0/\allowbreak{}1} & \isacode{\$mRv \ensuremath{\in} eR} & \isacode{ag\_\allowbreak{}nospill} & \isacode{E7} 读 \isacode{r} / 访存级 \isacode{E5} 读、\isacode{E11} 写 & 占 \isacode{lda} 槽；读改写同一 32-bit 字中的低 8/16b 所在字节，保留其他字节（实测）。发射窗口约束见 §3.4.2 第 4 条 \\
 \isacode{st.tm \$src,\allowbreak{} [\$ptr]} & \isacode{st} & \isacode{[17:8]=100111\_\allowbreak{}1000} & \isacode{mSclSt} & 仅 \isacode{[\$ptr]} & \isacode{E1} 读源 & 写本 Tile 存储映射寄存器（TM 窗口，同上）；与 \isacode{lda.tm} 不得同包；与 \isacode{lda.tm} 使用同一条处理器总线；该位为 0 时核心停在该指令，之后再置位该位，停住的 \isacode{st.tm} 继续执行，后续指令正常执行（实测） \\
 \isacode{st[.2d/\allowbreak{}.3d] \$q,\allowbreak{} ...} & \isacode{st} & \isacode{[5:0] = 101010} & \isacode{q0..q3} (128-bit) & \isacode{ag\_\allowbreak{}all} (\isacode{×16B}) & \isacode{E2 读 q} / \isacode{E5 写} & 16B 对齐写出 128-bit 掩码寄存器 \\
 \bottomrule
 \end{longtable}
 \endgroup
+
+\isacode{lda pN,\allowbreak{} [pN],\allowbreak{} \#imm} 与 \isacode{st pN,\allowbreak{} [pN],\allowbreak{} \#imm} 的数据寄存器和后自增指针重合，行为未定义。8845HS 实测，前者最终在 \isacode{pN} 中留下加载的数据，后者存入更新前的指针值。
 
 \textbf{TM 窗口的访问前提。} \isacode{lda.tm} 与 \isacode{st.tm} 经核心处理器总线访问 TM 窗口，该总线由本 Tile 的 \isacode{Core\_\allowbreak{}Processor\_\allowbreak{}Bus} 寄存器（\isacode{0x32038}，bit 0 为使能，复位值 0）控制。实测：该位为 0 时，核心停在 \isacode{lda.tm} 处，其后的指令不再执行；仅将目标 Tile 的该位置 1，同一程序即正常完成且读回正确。\isacode{st.tm} 在该位为 0 时的行为相同：核心停在该指令；之后再置位该位（例如由主机在核心运行中写入），停住的 \isacode{st.tm} 会继续执行，后续指令正常执行（在 \isacode{st.tm} 上实测）。
 
@@ -665,17 +674,19 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 
 \subsection{行为语义与对齐约束对比}
 
+\textbf{实测行为。} 8845HS 上使用寄存器变址时，\isacode{w} 的加载和存储均将有效地址向下对齐。128 位访问忽略低 4 位，256 位访问忽略低 5 位，指针寄存器保留原值。软件仍应保持对齐。后自增、2D、3D 及 \isacode{am} 形式未测。
+
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{13.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{33.7mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{13.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.4mm}@{}}
 \toprule
 {\sffamily 助记符家族} & {\sffamily 所属槽} & {\sffamily 传输宽度} & {\sffamily 寄存器集} & {\sffamily 寻址子集} & {\sffamily 延迟} & {\sffamily 关键对齐与高半清零/保持行为} \\
 \midrule
 \endhead
-\isacode{vlda[.2d/\allowbreak{}.3d] \$w,\allowbreak{} ...} & \isacode{lda} & 256-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & \isacode{ag\_\allowbreak{}all} (\isacode{×32B}) & 7 拍 & 强制 32B 对齐（低 5 位地址硬件忽略） \\
+\isacode{vlda[.2d/\allowbreak{}.3d] \$w,\allowbreak{} ...} & \isacode{lda} & 256-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & \isacode{ag\_\allowbreak{}all} (\isacode{×32B}) & 7 拍 & 32B 对齐加载 256 位向量 \\
 \isacode{vlda[.2d/\allowbreak{}.3d] \$am,\allowbreak{} ...} & \isacode{lda} & 256-bit & \isacode{amll0..amhh8} (36 个) & \isacode{ag\_\allowbreak{}all} (\isacode{×32B}) & 7 拍 & 强制 32B 对齐，直接载入累加器 256b 切片 \\
-\isacode{vlda.128 \$w,\allowbreak{} [\$ptr]} & \isacode{lda} & 128-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & 仅 \isacode{[\$ptr]} & 7 拍 & 16B 对齐，载入 128b 至目标 \isacode{w} 的低 128 位 \isacode{[127:0]} \\
+\isacode{vlda.128 \$w,\allowbreak{} [\$ptr]} & \isacode{lda} & 128-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & 仅 \isacode{[\$ptr]} & 7 拍 & 16B 对齐，加载到 \isacode{w[127:0]}，高 128 位 \isacode{w[255:128]} 写 0 \\
 \isacode{vldb[.2d/\allowbreak{}.3d] \$w,\allowbreak{} ...} & \isacode{ldb} & 256-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & \isacode{ag\_\allowbreak{}nospill} (\isacode{×32B}) & 7 拍 & 32B 对齐；与 \isacode{vlda} 并发时读带宽 64 B/cycle \\
-\isacode{vldb[.2d/\allowbreak{}.3d].128 \$w,\allowbreak{} ...} & \isacode{ldb} & 128-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & \isacode{ag\_\allowbreak{}no\_\allowbreak{}imm} & 7 拍 & 16B 对齐加载低 128 位 \\
+\isacode{vldb[.2d/\allowbreak{}.3d].128 \$w,\allowbreak{} ...} & \isacode{ldb} & 128-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & \isacode{ag\_\allowbreak{}no\_\allowbreak{}imm} & 7 拍 & 16B 对齐，加载到 \isacode{w[127:0]}，高 128 位 \isacode{w[255:128]} 写 0 \\
 \isacode{vst[.2d/\allowbreak{}.3d] \$w,\allowbreak{} ...} & \isacode{st} & 256-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & \isacode{ag\_\allowbreak{}all} (\isacode{×32B}) & \isacode{E5 写} & 32B 对齐写出 256-bit 向量 \\
 \isacode{vst[.2d/\allowbreak{}.3d] \$am,\allowbreak{} ...} & \isacode{st} & 256-bit & \isacode{amll0..amhh8} & \isacode{ag\_\allowbreak{}all} (\isacode{×32B}) & \isacode{E5 写} & 32B 对齐写出 256-bit 累加器切片 \\
 \isacode{vst[.2d/\allowbreak{}.3d].128 \$w,\allowbreak{} ...} & \isacode{st} & 128-bit & \isacode{wl0..11,\allowbreak{} wh0..11} & \isacode{ag\_\allowbreak{}all} (\isacode{×32B}) & \isacode{E5 写} & 16B 对齐，写出 \isacode{\$w[127:0]}；立即数仍按 32B 缩放 \\
@@ -843,34 +854,38 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 
 \subsection{变体与语义表}
 
+压缩与稀疏加载补充数据时从 \isacode{\$ptr \& \textasciitilde{}31} 起读 32B。即使指针未对齐，成功补充后也对原指针加 32，保留原来的低 5 位。
+
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{29.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{16.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{44.3mm}@{}}
 \toprule
 {\sffamily 助记符家族} & {\sffamily 关键位编码} & {\sffamily 寄存器操作数} & {\sffamily 隐式控制/状态} & {\sffamily 延迟} & {\sffamily 精确硬件行为} \\
 \midrule
 \endhead
-\isacode{vldb.4x\{\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\}.\{\allowbreak{}lo,\allowbreak{}hi\} \$dst,\allowbreak{} \$src} & \isacode{sz=00(16b),\allowbreak{}01(32b),\allowbreak{}10(64b)}; \isacode{off=0(lo),\allowbreak{}1(hi)} & \isacode{\$dst,\allowbreak{} \$src \ensuremath{\in} wl/\allowbreak{}wh} & 不得与 \isacode{lda} 槽访存同包（§3.4.2） & 7 拍 & 取 \isacode{\$src} 低/高 4 个地址，依次拼接 4 个 8B 块：第 \isacode{k} 块取自 \isacode{addr \& \textasciitilde{}15} 所在 16B 行，行内偏移 \isacode{8*(k\&1) + ((addr>>1) \& (8-elemB))}，跨出该 16B 行部分补零 \\
+\isacode{vldb.4x\{\allowbreak{}16,\allowbreak{}32,\allowbreak{}64\}.\{\allowbreak{}lo,\allowbreak{}hi\} \$dst,\allowbreak{} \$src} & \isacode{sz=00(16b),\allowbreak{}01(32b),\allowbreak{}10(64b)}; \isacode{off=0(lo),\allowbreak{}1(hi)} & \isacode{\$dst,\allowbreak{} \$src \ensuremath{\in} wl/\allowbreak{}wh} & 不得与 \isacode{lda} 槽访存同包（§3.4.2） & 7 拍 & 按 \isacode{lo}/\isacode{hi} 取 \isacode{\$src} 低/高 4 个 32 位地址，各取低 20 位为 \isacode{v}。第 \isacode{k} 路（\isacode{k = 0..3}）从 \isacode{EA\_\allowbreak{}k = (v \& \textasciitilde{}31) |\allowbreak{} (((v \& 31) \& \textasciitilde{}(2*elemB - 1)) >> 1) |\allowbreak{} (16 * (k \& 1))} 起取 8B，超出所在 16B 行的部分补零（实测）。\isacode{elemB} 为 2、4 或 8，四路依次拼接 \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.s8.s4} & \isacode{sgn=1,\allowbreak{} sz=0} & \isacode{\$dst \ensuremath{\in} x0..11} & — & 7 拍 & 从内存读 32B（64×\isacode{int4}），逐元素有符号扩展为 64×\isacode{int8} 写入 512b \isacode{\$dst} \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.s16.s8} & \isacode{sgn=1,\allowbreak{} sz=1} & \isacode{\$dst \ensuremath{\in} x0..11} & — & 7 拍 & 从内存读 32B（32×\isacode{int8}），逐元素有符号扩展为 32×\isacode{int16} 写入 512b \isacode{\$dst} \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.d8.d4} & \isacode{sgn=0,\allowbreak{} sz=0} & \isacode{\$dst \ensuremath{\in} x0..11} & 读 \isacode{crUnpackSign} (\isacode{E7}) & 7 拍 & 按 \isacode{crUnpackSign}（\isacode{1}=有符号，\isacode{0}=零扩展）将 64×\isacode{4b} 解包为 64×\isacode{8b} \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.d16.d8} & \isacode{sgn=0,\allowbreak{} sz=1} & \isacode{\$dst \ensuremath{\in} x0..11} & 读 \isacode{crUnpackSign} (\isacode{E7}) & 7 拍 & 按 \isacode{crUnpackSign} 将 32×\isacode{8b} 解包为 32×\isacode{16b} \\
 \isacode{vldb.compr.\{\allowbreak{}reset,\allowbreak{}fill\} [\$ptr]} & \isacode{smode=00}, \isacode{op=10(reset),\allowbreak{}00(fill)} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp} (\isacode{E6}) & 6 拍 & 从 \isacode{\$ptr \& \textasciitilde{}31} 预取 32B 入解压缓冲（缓冲未满时 \isacode{\$ptr += 32}）；\isacode{reset} 清空 FIFO、置 \isacode{dp = orig\_\allowbreak{}ptr} 并丢弃首行低 \isacode{orig\_\allowbreak{}ptr \& 31} 字节 \\
-\isacode{vldb.compr.\{\allowbreak{}peek,\allowbreak{}pop\} \$w,\allowbreak{} [\$ptr]} & \isacode{smode=00}, \isacode{op=11(peek),\allowbreak{}01(pop)} & \isacode{\$w \ensuremath{\in} wl/\allowbreak{}wh} & 写 \isacode{srCompr\_\allowbreak{}uf}, \isacode{dp} & 7 拍 & 同样尝试从 \isacode{\$ptr} 补充 32B（未满时 \isacode{\$ptr += 32}）；按 32b 掩码解压产出 32B（\isacode{peek} 保持 \isacode{dp}；\isacode{pop} 推进 \isacode{dp += (4 + popcnt(mask) + 3) \& \textasciitilde{}3}，发射前余量不足置 \isacode{srCompr\_\allowbreak{}uf}） \\
-\isacode{vldb.sparse.\{\allowbreak{}reset,\allowbreak{}fill\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} [\$ptr]} & \isacode{smode=01(4b),\allowbreak{}10(8b),\allowbreak{}11(16b)}; \isacode{op=10/\allowbreak{}00} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp}, \isacode{srSparse\_\allowbreak{}of} & 6 拍 & 同上初始化/预取 32B 入解压缓冲（未满时 \isacode{\$ptr += 32}），面向 2:4 稀疏流 \\
-\isacode{vldb.sparse.\{\allowbreak{}peek,\allowbreak{}pop\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} \$qw,\allowbreak{} [\$ptr]} & \isacode{smode=01/\allowbreak{}10/\allowbreak{}11}, \isacode{op=11/\allowbreak{}01} & \isacode{\$qw \ensuremath{\in} qwl0..3,\allowbreak{} qwh0..3} & 写 \isacode{srSparse\_\allowbreak{}of,\allowbreak{} srCompr\_\allowbreak{}uf,\allowbreak{} dp} & 7 拍 & 尝试补充 32B 后解析 64b 掩码 + 非零数据装入 320b \isacode{qwl/\allowbreak{}qwh}（\isacode{pop} 推进 \isacode{dp += (8 + popcnt(mask) + 3) \& \textasciitilde{}3}；4 选 >2 置 \isacode{srSparse\_\allowbreak{}of}；\isacode{.16} 每元素占 2 位掩码） \\
+\isacode{vldb.compr.\{\allowbreak{}peek,\allowbreak{}pop\} \$w,\allowbreak{} [\$ptr]} & \isacode{smode=00}, \isacode{op=11(peek),\allowbreak{}01(pop)} & \isacode{\$w \ensuremath{\in} wl/\allowbreak{}wh} & 写 \isacode{srCompr\_\allowbreak{}uf}, \isacode{dp} & 7 拍 & 同样尝试从 \isacode{\$ptr} 补充 32B（未满时 \isacode{\$ptr += 32}）；按 32b 掩码解压产出 32B（\isacode{peek} 保持 \isacode{dp}；\isacode{pop} 推进 \isacode{dp += (4 + popcnt(mask) + 3) \& \textasciitilde{}3}。本条补充前的余量小于该记录长度时，\isacode{peek}、\isacode{pop} 均置 \isacode{srCompr\_\allowbreak{}uf}） \\
+\isacode{vldb.sparse.\{\allowbreak{}reset,\allowbreak{}fill\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} [\$ptr]} & \isacode{smode=01(4b),\allowbreak{}10(8b),\allowbreak{}11(16b)}; \isacode{op=10/\allowbreak{}00} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp} & 6 拍 & 同上初始化/预取 32B 入解压缓冲（未满时 \isacode{\$ptr += 32}），面向 2:4 稀疏流 \\
+\isacode{vldb.sparse.\{\allowbreak{}peek,\allowbreak{}pop\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} \$qw,\allowbreak{} [\$ptr]} & \isacode{smode=01/\allowbreak{}10/\allowbreak{}11}, \isacode{op=11/\allowbreak{}01} & \isacode{\$qw \ensuremath{\in} qwl0..3,\allowbreak{} qwh0..3} & 写 \isacode{srSparse\_\allowbreak{}of,\allowbreak{} srCompr\_\allowbreak{}uf,\allowbreak{} dp} & 7 拍 & 尝试补充 32B 后解析 64b 掩码 + 非零数据装入 320b \isacode{qwl/\allowbreak{}qwh}（\isacode{pop} 推进 \isacode{dp += (8 + popcnt(mask) + 3) \& \textasciitilde{}3}；每组选中超过 2 个时该组数据为零，置 \isacode{srSparse\_\allowbreak{}of}，\isacode{dp} 的增量仍按原掩码计算。\isacode{.16} 每元素占 2 位掩码。本条补充前的余量不超过 64B 时，\isacode{peek}、\isacode{pop} 均置 \isacode{srCompr\_\allowbreak{}uf}） \\
 \bottomrule
 \end{longtable}
 \endgroup
 
-压缩与稀疏加载的软件可见规则是：\isacode{reset} 之后，须先用 \isacode{fill}（及 \isacode{reset} 自身的预取）让缓冲中有足够数据，\isacode{peek}/\isacode{pop} 才能产出有效结果；发射前缓冲余量不足时置 \isacode{srCompr\_\allowbreak{}uf}；\isacode{dp} 按上表公式推进。\href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html}{UG1583} 给出的初始化流程是 \isacode{reset} 后再发 4～5 次 \isacode{fill}。
+压缩与稀疏加载的软件可见规则是：\isacode{reset} 之后，须先用 \isacode{fill}（及 \isacode{reset} 自身的预取）让缓冲中有足够数据，\isacode{peek}/\isacode{pop} 才能产出有效结果；\isacode{srCompr\_\allowbreak{}uf} 的置位条件见上表。两类流的 \isacode{reset}、\isacode{fill} 都不清除 \isacode{srCompr\_\allowbreak{}uf} 和 \isacode{srSparse\_\allowbreak{}of}。\href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html}{UG1583} 给出的初始化流程是 \isacode{reset} 后再发 4～5 次 \isacode{fill}。
 
 \begin{isanote}{说明}
-实现说明（非规范性）：解压缓冲容量是实现参数，公开文档没有给出。8845HS 实测：从同一对齐地址连续发射 \isacode{fill}，缓冲中积累到 320 B 后停止预取（\isacode{\$ptr} 不再前进），腾出一个 32 B 块后恢复。参考模型按 320 B 建模。软件不应依赖该容量。
+实现说明（非规范性）：8845HS 实测解压缓冲是 320B 的环形缓冲。\isacode{fill}、\isacode{peek}、\isacode{pop} 在本条消费前检查余量，余量不超过 288B 时才取一块并将指针加 32。本条 \isacode{pop} 腾出的空间从下一条起才能使用。余量不足时，\isacode{pop} 仍按上表公式推进 \isacode{dp}，缺的字节读到环中原位置的旧内容。此后继续 \isacode{pop} 的结果尚未验证。参考模型采用上述容量和预取条件，余量不足时返回未定。软件不应依赖缓冲容量或旧内容。
 \end{isanote}
 
 \par\medskip
 
 \section{访存中的精度转换}
+
+\textbf{实测行为。} 8845HS 上使用寄存器变址时，带转换的加载和存储（含 §5.5.2 的 \isacode{vldb.unpack}）均将有效地址向下对齐到 32B，忽略低 5 位，指针寄存器保留原值。软件仍应保持对齐。后自增、2D 和 3D 寻址未测。
 
 \subsection{槽内逐 bit 二进制编码}
 
@@ -1097,7 +1112,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 以下指令均支持 \isacode{ag\_\allowbreak{}nospill} 的 6 种寻址形式（\isacode{[\$ptr,\allowbreak{} \$imm]}、\isacode{[\$ptr,\allowbreak{} \$dj]}、\isacode{[\$ptr],\allowbreak{} \$mod}、\isacode{[\$ptr],\allowbreak{} \$imm}、\isacode{.2d}、\isacode{.3d}）：
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{33.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{8.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{13.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{47.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{30.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{12.5mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{30.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{11.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{41.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{41.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{11.3mm}@{}}
 \toprule
 {\sffamily 助记符家族} & {\sffamily 槽位} & {\sffamily \isacode{(md,\allowbreak{} sgn)}} & {\sffamily 寄存器端 \ensuremath{\leftrightarrow} 内存端} & {\sffamily 关联控制 / 状态寄存器} & {\sffamily 延迟 / 访存级} \\
 \midrule
@@ -1111,16 +1126,16 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d16,\allowbreak{}s16\}.s64} & \isacode{st} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} cm0..8} (\isacode{v16acc64}) \ensuremath{\rightarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d16}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
 \isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d16,\allowbreak{}s16\}.s32} & \isacode{st} & \isacode{(0,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{v16acc32}) \ensuremath{\rightarrow} \isacode{16×i16/\allowbreak{}u16} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d16}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
 \isacode{vst[.2d/\allowbreak{}.3d].srs.\{\allowbreak{}d32,\allowbreak{}s32\}.s64} & \isacode{st} & \isacode{(1,\allowbreak{} 0/\allowbreak{}1)} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{v8acc64}) \ensuremath{\rightarrow} \isacode{8×i32/\allowbreak{}u32} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign}(\isacode{d32}), 写 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E7}（写） \\
-\isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{st} & \isacode{100 /\allowbreak{} 111} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{16×fp32}) \ensuremath{\rightarrow} \isacode{16×bf16}。NaN 取高 16 位，尾数变为 0 时将最低位置 1（沿用 §6.4.2，存储形式尚未单独验证） & \isacode{crRnd,\allowbreak{} crF2FMask}, 写 \isacode{srF2FFlags} & 访存级 \isacode{E7}（写） \\
-\isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d4.d8,\allowbreak{} s4.s8\}} & \isacode{st} & \isacode{sz=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{64×i8}) \ensuremath{\rightarrow} \isacode{64×i4/\allowbreak{}u4} (32B) & \isacode{crSat}, \isacode{crPackSign}(\isacode{d4}) & 访存级 \isacode{E5}（写） \\
-\isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d8.d16,\allowbreak{} s8.s16\}} & \isacode{st} & \isacode{sz=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{32×i16}) \ensuremath{\rightarrow} \isacode{32×i8/\allowbreak{}u8} (32B) & \isacode{crSat}, \isacode{crPackSign}(\isacode{d8}) & 访存级 \isacode{E5}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].conv.bf16.fp32} & \isacode{st} & \isacode{100 /\allowbreak{} 111} & \isacode{\$src \ensuremath{\in} bm0..8} (\isacode{16×fp32}) \ensuremath{\rightarrow} \isacode{16×bf16}。NaN 取高 16 位，尾数变为 0 时将最低位置 1（舍入方向与标志规则见 §6.4.2） & \isacode{crRnd,\allowbreak{} crF2FMask}, 写 \isacode{srF2FFlags} & 访存级 \isacode{E7}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d4.d8,\allowbreak{} s4.s8\}} & \isacode{st} & \isacode{sz=0,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{64×i8/\allowbreak{}u8}) \ensuremath{\rightarrow} \isacode{64×i4/\allowbreak{}u4} (32B) & \isacode{crSat}, \isacode{crPackSign}（\isacode{d4} 同时指定源和目标的符号，\isacode{0} 均无符号，\isacode{1} 均有符号）。对称下限同 \isacode{vpack}，不改变 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E5}（写） \\
+\isacode{vst[.2d/\allowbreak{}.3d].pack.\{\allowbreak{}d8.d16,\allowbreak{} s8.s16\}} & \isacode{st} & \isacode{sz=1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{\$src \ensuremath{\in} x0..11} (\isacode{32×i16/\allowbreak{}u16}) \ensuremath{\rightarrow} \isacode{32×i8/\allowbreak{}u8} (32B) & \isacode{crSat}, \isacode{crPackSign}（\isacode{d8} 同时指定源和目标的符号，\isacode{0} 均无符号，\isacode{1} 均有符号）。对称下限同 \isacode{vpack}，不改变 \isacode{srSRS\_\allowbreak{}of} & 访存级 \isacode{E5}（写） \\
 \bottomrule
 \end{longtable}
 \endgroup
 
 \isacode{SRS} 通道的公开有效移位范围为 \isacode{[-4,\allowbreak{} 59]}（移位寄存器低 6 位编码 \isacode{60..63} 对应左移 \isacode{4..1} 位，\isacode{0..59} 对应右移；\isacode{-4..-2} 档位仅保证无饱和截断或饱和至零模式，通用饱和应使用 \isacode{>= -1} 档位，参见 \href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/index.html}{UG1583}）。
 
-8845HS 实测 \isacode{vsrs.s32.s64} 在左移 4、3、2 位并启用饱和时，先左移、再饱和，越界时置 \isacode{srSRS\_\allowbreak{}of}。其他位宽和存储形式尚未验证，软件仍应遵守上述公开范围。
+8845HS 实测，SRS 在左移 4、3、2 位时先精确左移，再按目标范围判断越界与饱和。越界时置 \isacode{srSRS\_\allowbreak{}of}，无符号目标的负源判定见 §2.5.2。软件仍应遵守上述公开范围。
 
 \begin{isacodeblock}
 // VST.SRS 逐通道确定性行为伪代码 (以 vst.srs.d8.s32 $cm, $shft, [$ptr] 为例)
@@ -1132,7 +1147,7 @@ for (int lane = 0; lane < 32; ++lane) {
     int64_t shifted = (s >= 60) ? (acc_val << (64 - s)) : RoundSRS(acc_val, s, crRnd);
     auto [clamped, ovf] = SatSRS(shifted, /*width=*/8, out_signed, crSat);
     Mem[EA + lane, 1] = (uint8_t)clamped;
-    any_ovf |= ovf;
+    any_ovf |= ovf || (!out_signed && acc_val < 0);
 }
 srSRS_of |= (any_ovf ? 1 : 0); // 黏滞置位（即使 crSat==0 越界亦置 1），访存级 E7 写出 32B
 \end{isacodeblock}

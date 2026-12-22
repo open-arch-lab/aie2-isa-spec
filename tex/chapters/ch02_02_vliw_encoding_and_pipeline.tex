@@ -580,6 +580,7 @@ AIE2 执行管线从 \isacode{E1}（译码后第一执行拍）延伸到 \isacod
 标量乘法 & \isacode{mul} & \isacode{E1} & \isacode{E2} & — & 对 \isacode{E1} 读者 $\Delta t_{\min} = 2$（实测：相隔 2 个包可见） \\
 标量延时搬运 & \isacode{mov.d1 .. mov.d6} & \isacode{E1} & \isacode{E2 .. E7} & — & \isacode{mov.dk} 在 \isacode{E(k+1)} 写回，对 \isacode{E1} 读者 $\Delta t_{\min} = k + 1$（实测 2～7） \\
 子程序调用链接 & \isacode{jl} (imm / \isacode{\$p}) & \isacode{E1} & \isacode{lr}: \isacode{E4} & — & 5 个分支延迟槽（$t+1 .. t+5$ 全部执行），\isacode{lr} 在 \isacode{E4} 写回 \\
+子程序返回 & \isacode{ret lr} & \isacode{lr}：发射时 & — & — & 在第一个延迟槽写回前已读出 \isacode{lr}。延迟槽内改写 \isacode{lr} 不影响本次返回（实测仅在第一个延迟槽改写 \isacode{lr}） \\
 常规标量/向量/掩码加载 & \isacode{lda*}, \isacode{vlda}, \isacode{vldb*}, \isacode{vlda.conv}, \isacode{vldb.unpack} & \isacode{p/\allowbreak{}m/\allowbreak{}dj}: \isacode{E1} & \isacode{E7} & 读 \isacode{E5} & 对 \isacode{E1} 读者 $\Delta t_{\min} = 7$（实测：相隔 0～6 个包读到旧值，第 7 个包读到新值） \\
 在线升精度加载 & \isacode{vlda[.2d/\allowbreak{}.3d].ups.*} & \isacode{p}:\isacode{E1}, \isacode{s}:\isacode{E7}, \isacode{crSat}:\isacode{E8} & \isacode{E9} & 读 \isacode{E5} & \isacode{E7} 读 \isacode{s0..3}、\isacode{E8} 读 \isacode{crSat}、\isacode{E9} 写回 \isacode{bm/\allowbreak{}cm}（对 \isacode{E1} 读者 $\Delta t_{\min} = 9$） \\
 常规标量/向量/打包存储 & \isacode{st}, \isacode{vst}, \isacode{vst.128}, \isacode{vst.pack}, \isacode{st.tm} & \isacode{E1} (\isacode{q} 在 \isacode{E2}) & — & 写 \isacode{E5} & 源寄存器在 \isacode{E1} 读取 \\

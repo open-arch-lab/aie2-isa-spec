@@ -96,7 +96,7 @@ AIE2 的标量控制面由 32-bit 通用整数域、6-bit 移位量域与 20-bit
   \item \isacode{r27}（\isacode{eR27}）：标量条件选择指令 \isacode{sel.eqz} / \isacode{sel.nez} 的隐式选择控制寄存器。
   \item \isacode{r28}（\isacode{eR28}）：AXI-Stream 主端口动态包尾指令 \isacode{mov ms,\allowbreak{} \$src,\allowbreak{} r28} 的隐式 \isacode{TLAST} 标志寄存器（取最低位 \isacode{r28[0]}）。
   \item \isacode{r29}（\isacode{eR29}）：向量标量插入 \isacode{vinsert.*} 与广播混洗 \isacode{vbcstshfl.*} 的隐式通道索引/混洗控制寄存器。
-  \item \isacode{r31}（\isacode{eR31}）：单步无符号除法指令 \isacode{divs \$d0,\allowbreak{} r31,\allowbreak{} \$s0,\allowbreak{} \$s1} 隐式读写的滚动被除数/商移位寄存器（初值置被除数，每拍移入 1 位商，32 拍后 \isacode{r31} 保存最终商，\isacode{\$d0} 保存余数）。
+  \item \isacode{r31}（\isacode{eR31}）：单步无符号除法指令 \isacode{divs \$d0,\allowbreak{} r31,\allowbreak{} \$s0,\allowbreak{} \$s1} 隐式读写的滚动被除数/商移位寄存器（初值置被除数，每拍移入 1 位商，\isacode{\$d0} 应与 \isacode{r31} 不同，32 拍后 \isacode{r31} 保存最终商，\isacode{\$d0} 保存余数，见 §4.2.2）。
 \end{itemize}
 \end{enumerate}
 
@@ -110,7 +110,7 @@ AIE2 的标量控制面由 32-bit 通用整数域、6-bit 移位量域与 20-bit
 {\sffamily 寄存器名} & {\sffamily 数量 × 位宽} & {\sffamily 寄存器类} & {\sffamily 硬件编码 (\isacode{HWEnc})} & {\sffamily 架构功能说明} & {\sffamily } \\
 \midrule
 \endhead
-\isacode{s0 .. s3} & 4 × 6b & \isacode{eS} (\isacode{mSs}/\isacode{mSm}) & \isacode{2b: 00..11} & 为 \isacode{VSRS}/\isacode{VST.SRS}/\isacode{VUPS}/\isacode{VLDA.UPS}/\isacode{VSHIFT.ALIGN} 提供移位位数（AM020 第 58 页：6 位）。用 \isacode{mov} 写入 32-bit 值后只有低 6 位参与运算；在 8845HS 上实测，写入只保留低 6 位，读回的 32-bit 值为零扩展（例如写入 \isacode{0xFFFFFFFF} 读回 \isacode{0x0000003F}，写入 \isacode{0x40} 或 \isacode{0xFFFFFFC0} 读回 \isacode{0}） &  \\
+\isacode{s0 .. s3} & 4 × 6b & \isacode{eS} (\isacode{mSs}/\isacode{mSm}) & \isacode{2b: 00..11} & 移位寄存器（AM020 第 58 页）。\isacode{VSRS}、\isacode{VST.SRS} 的移位编码见 §5.6.2，\isacode{VUPS}、\isacode{VLDA.UPS} 取无符号 6 位，\isacode{VFLOOR} 取有符号 6 位，\isacode{VSHIFT.ALIGN} 的 \isacode{pre} 只用低 3 位。8845HS 实测 \isacode{mov} 写入只保留低 6 位，读回的 32-bit 值为零扩展（例如写入 \isacode{0xFFFFFFFF} 读回 \isacode{0x0000003F}，写入 \isacode{0x40} 或 \isacode{0xFFFFFFC0} 读回 \isacode{0}） &  \\
 \isacode{sp} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 1100\_\allowbreak{}111} (\isacode{0x67}) & 硬件栈指针，支持 \isacode{[sp,\allowbreak{} \#imm]} 访存及 \isacode{padda [sp],\allowbreak{} \#imm} / \isacode{paddb [sp],\allowbreak{} \#imm}（32B 步进；不支持 \isacode{padds}） &  \\
 \isacode{lr} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0100\_\allowbreak{}111} (\isacode{0x27}) & 子程序返回链接寄存器，\isacode{jl} 在 \isacode{E4} 拍写入返回地址，\isacode{ret lr} 读取跳转 &  \\
 \isacode{ls} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0000\_\allowbreak{}111} (\isacode{0x07}) & 零开销硬件循环（ZOL）循环体起始字节 PC 地址 &  \\
@@ -274,6 +274,8 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 
 \subsection{控制寄存器（\isacode{mCRm}）与状态寄存器（\isacode{mSRm}）全表}
 
+写入宽度为 \isacode{W} 的 \isacode{cr*} 或 \isacode{sr*} 时只保留低 \isacode{W} 位，保留编码也按原位保存。读出时零扩展。软件写 \isacode{sr*} 直接覆盖原值。\isacode{srUPS\_\allowbreak{}of}、\isacode{srCompr\_\allowbreak{}uf} 和 \isacode{srSparse\_\allowbreak{}of} 均为粘滞标志，相关运算只能置位，清零须由软件写入。
+
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{30.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{17.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{10.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{74.8mm}@{}}
 \toprule
@@ -285,7 +287,7 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 控制 (\isacode{cr*}) & \isacode{crF2IMask} & \isacode{0b0010} (\isacode{2}) & 5b / \isacode{0} & \isacode{bf16} 转整数（\isacode{vfloor.s32.bf16}）异常标志使能掩码，位序同 \isacode{srF2IFlags} \\
 控制 (\isacode{cr*}) & \isacode{crFPMask} & \isacode{0b0011} (\isacode{3}) & 5b / \isacode{0} & \isacode{vec} 槽 \isacode{bf16/\allowbreak{}fp32} 矩阵与累加器运算异常标志使能掩码，位序同 \isacode{srFPFlags} \\
 控制 (\isacode{cr*}) & \isacode{crMCDEn} & \isacode{0b0100} (\isacode{4}) & 1b / \isacode{1} & 主 Cascade 输出端口（\isacode{MCD}）使能位（\isacode{1}=开启写出，\isacode{0}=丢弃写出） \\
-控制 (\isacode{cr*}) & \isacode{crPackSign} & \isacode{0b0101} (\isacode{5}) & 1b / \isacode{0} & 动态打包指令（\isacode{vpack.d*} / \isacode{vst.pack.d*}）目标有符号标志（\isacode{0}=无符号, \isacode{1}=有符号） \\
+控制 (\isacode{cr*}) & \isacode{crPackSign} & \isacode{0b0101} (\isacode{5}) & 1b / \isacode{0} & 动态打包（\isacode{vpack.d*} / \isacode{vst.pack.d*}）同时选择源和目标的符号（\isacode{0} 均为无符号，\isacode{1} 均为有符号） \\
 控制 (\isacode{cr*}) & \isacode{crRnd} & \isacode{0b0110} (\isacode{6}) & 4b / \isacode{0} & \isacode{SRS} 与浮点转换全局舍入模式（共 10 种合法模式，见 §2.5.2） \\
 控制 (\isacode{cr*}) & \isacode{crSCDEn} & \isacode{0b0111} (\isacode{7}) & 1b / \isacode{1} & 从 Cascade 输入端口（\isacode{SCD}）使能位（\isacode{1}=从上游核读取，\isacode{0}=读入全零向量） \\
 控制 (\isacode{cr*}) & \isacode{crSRSSign} & \isacode{0b1000} (\isacode{8}) & 1b / \isacode{0} & 动态 \isacode{SRS} 指令（\isacode{vsrs.d*} / \isacode{vst.srs.d*}）输出有符号标志（\isacode{0}=无符号, \isacode{1}=有符号） \\
@@ -335,9 +337,9 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 舍入后的整数 $Y$ 进入宽度为 $W \in \{4, 8, 16, 32\}$ 的饱和单元时，\isacode{crSat} 的三档行为定义如下：
 
 \begin{enumerate}
-  \item \isacode{crSat = 0}（无饱和截断）：直接输出低 $W$ 位 \isacode{Y[W-1:0]}。若 $Y$ 超出目标类型可表示区间，仍会置位溢出标志 \isacode{srSRS\_\allowbreak{}of = 1}（UPS 方向同样置 \isacode{srUPS\_\allowbreak{}of}）。UG1583 的 SRS 伪代码只在开启饱和时置位，并在移位前比较。8845HS 实测在关闭饱和时也会置位，且 SRS 按舍入后的值判断是否越界。这里以实测为准。
+  \item \isacode{crSat = 0}（无饱和截断）：直接输出低 $W$ 位 \isacode{Y[W-1:0]}。越界仍置 \isacode{srSRS\_\allowbreak{}of}（UPS 方向置 \isacode{srUPS\_\allowbreak{}of}）。UG1583 的 SRS 伪代码只在开启饱和时置位，并在移位前比较。8845HS 实测，SRS 的上界和有符号目标的下界按舍入后的值判断。SRS 目标无符号时，只要任一源通道为负就置 \isacode{srSRS\_\allowbreak{}of}，即使该通道舍入后为 0，且与移位量、\isacode{crRnd}、\isacode{crSat} 无关。
   \item \isacode{crSat = 1}（常规二补数/无符号饱和 \isacode{set\_\allowbreak{}sat}）：有符号目标钳位至 $[-2^{W-1}, \ 2^{W-1}-1]$；无符号目标钳位至 $[0, \ 2^W - 1]$。
-  \item \isacode{crSat = 3}（对称有符号饱和 \isacode{set\_\allowbreak{}symsat}）：对称下限只用于 SRS。有符号 SRS 目标钳位至对称区间 $[-2^{W-1} + 1, \ 2^{W-1} - 1]$（屏蔽最负值 $-128 / -32768$，防止后续复数共轭或取负运算二次溢出）；无符号目标仍钳位至 $[0, \ 2^W - 1]$。UPS 在 \isacode{crSat = 3} 时仍使用与 \isacode{crSat = 1} 相同的下限 $-2^{W-1}$。8845HS 实测 \isacode{vlda.ups.s32.s16} 恰好达到该下限时不置溢出标志，其他位宽和寄存器形式尚待验证。
+  \item \isacode{crSat = 3}（对称有符号饱和 \isacode{set\_\allowbreak{}symsat}）：SRS 和打包使用对称下限。有符号目标钳位至对称区间 $[-2^{W-1} + 1, \ 2^{W-1} - 1]$（屏蔽最负值 $-128 / -32768$，防止后续复数共轭或取负运算二次溢出）；无符号目标仍钳位至 $[0, \ 2^W - 1]$。UPS 在 \isacode{crSat = 3} 时仍使用与 \isacode{crSat = 1} 相同的下限 $-2^{W-1}$。
 \end{enumerate}
 
 \par\medskip
@@ -364,7 +366,7 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 \subsection{C/C++ 调用约定（非规范性）}
 
 \begin{isanote}{说明}
-实现说明（非规范性）：本节是 llvm-aie（Peano）编译器的调用约定（\isacode{AIE2CallingConv.td}、\isacode{AIE2FrameLowering.cpp}），不是指令集的一部分。硬件不区分调用者保存与被调用者保存寄存器，其他编译器或手写汇编可以采用不同约定。只有一处与指令编码相关：\isacode{[sp,\allowbreak{} \#imm]} 的 128/256-bit 形式只能编码负偏移（§5.1.1），与向高地址增长的栈相匹配。
+实现说明（非规范性）：本节是 llvm-aie（Peano）编译器的调用约定（\isacode{AIE2CallingConv.td}、\isacode{AIE2FrameLowering.cpp}），不是指令集的一部分。硬件不区分调用者保存与被调用者保存寄存器，其他编译器或手写汇编可以采用不同约定。\isacode{[sp,\allowbreak{} \#imm]} 的标量、128 位和 256 位访存都只能编码负偏移（§5.1.1），与向高地址增长的栈相匹配。
 \end{isanote}
 
 \begin{enumerate}

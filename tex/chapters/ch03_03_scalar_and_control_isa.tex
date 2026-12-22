@@ -255,12 +255,12 @@ AIE2 没有单独的 \isacode{lshr} / \isacode{ashr}。\isacode{lshl} 和 \isaco
 \subsection{编码变体与确定性伪代码}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{25.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{24.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{24.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{47.9mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{24.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{52.2mm}@{}}
 \toprule
 {\sffamily 助记符与语法} & {\sffamily 格式类} & {\sffamily 子操作码} & {\sffamily 隐式寄存器} & {\sffamily 延迟} & {\sffamily 精确行为说明} \\
 \midrule
 \endhead
-\isacode{clb \$mRx,\allowbreak{} \$mRx0} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}r} & \isacode{op = 0000} & — & 1 拍 & 统计前导冗余符号位数（Count Leading Sign Bits，输入 \isacode{0} 或 \isacode{-1} 返回 \isacode{32}） \\
+\isacode{clb \$mRx,\allowbreak{} \$mRx0} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}r} & \isacode{op = 0000} & — & 1 拍 & 从最高位起统计连续等于符号位的位数，含符号位（Count Leading Sign Bits，输入 \isacode{0} 或 \isacode{-1} 返回 \isacode{32}） \\
 \isacode{clz \$mRx,\allowbreak{} \$mRx0} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}r} & \isacode{op = 0001} & — & 1 拍 & 统计前导零位数（Count Leading Zeros，输入 \isacode{0} 返回 \isacode{32}） \\
 \isacode{extend.s8 \$mRx,\allowbreak{} \$mRx0} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}r} & \isacode{op = 0010} & — & 1 拍 & \isacode{mRx = SExt(mRx0[7:0],\allowbreak{} 32)} \\
 \isacode{extend.s16 \$mRx,\allowbreak{} \$mRx0} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}r} & \isacode{op = 0011} & — & 1 拍 & \isacode{mRx = SExt(mRx0[15:0],\allowbreak{} 32)} \\
@@ -269,7 +269,7 @@ AIE2 没有单独的 \isacode{lshr} / \isacode{ashr}。\isacode{lshl} 和 \isaco
 \isacode{eqz \$mRx,\allowbreak{} \$mRx0} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}r} & \isacode{op = 0110} & — & 1 拍 & \isacode{mRx = (mRx0 == 0) ? 1 : 0} \\
 \isacode{nez \$mRx,\allowbreak{} \$mRx0} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}r} & \isacode{op = 0111} & — & 1 拍 & \isacode{mRx = (mRx0 != 0) ? 1 : 0} \\
 \isacode{abs \$mRx,\allowbreak{} \$mRx0} & \isacode{alu\_\allowbreak{}r\_\allowbreak{}r} & \isacode{op = 1000} & \isacode{Defs: srCarry} & 1 拍 & 二补数绝对值，并将原输入符号位写入进位标志 \isacode{srCarry = mRx0[31]}（\isacode{0x80000000} 回卷为自身且 \isacode{srCarry = 1}） \\
-\isacode{divs \$d0,\allowbreak{} r31,\allowbreak{} \$s0,\allowbreak{} \$s1} & \isacode{alu\_\allowbreak{}dstep} & \isacode{[4:0]=10100} & 读写 \isacode{r31} & 1 拍 & 无符号 32-bit 基 2 恢复余数除法单拍步进（\isacode{r31} 持被除数/滚动商，\isacode{\$s0\ensuremath{\rightarrow}\$d0} 持部分余数） \\
+\isacode{divs \$d0,\allowbreak{} r31,\allowbreak{} \$s0,\allowbreak{} \$s1} & \isacode{alu\_\allowbreak{}dstep} & \isacode{[4:0]=10100} & 读写 \isacode{r31} & 1 拍 & 无符号 32-bit 基 2 恢复余数除法单拍步进（\isacode{r31} 持被除数/滚动商，\isacode{\$s0\ensuremath{\rightarrow}\$d0} 持部分余数）。部分余数左移时丢弃移出的最高位，只比较低 32 位。源为 \isacode{r31} 时读旧值。\isacode{\$d0} 也是 \isacode{r31} 时行为未定义，8845HS 实测 \isacode{r31} 得到本步滚动商与部分余数的按位或 \\
 \isacode{sel.eqz \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy,\allowbreak{} r27} & \isacode{select\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{sel = 0} & 读 \isacode{r27} & 1 拍 & \isacode{mRx = (r27 == 0) ? mRx0 : mRy} \\
 \isacode{sel.nez \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mRy,\allowbreak{} r27} & \isacode{select\_\allowbreak{}r\_\allowbreak{}rr} & \isacode{sel = 1} & 读 \isacode{r27} & 1 拍 & \isacode{mRx = (r27 != 0) ? mRx0 : mRy} \\
 \bottomrule
@@ -277,7 +277,7 @@ AIE2 没有单独的 \isacode{lshr} / \isacode{ashr}。\isacode{lshl} 和 \isaco
 \endgroup
 
 \begin{isacodeblock}
-// DIVS: 单步无符号恢复余数除法原语 (初始化: r31 = 被除数, rem = 0, s1 = 除数)
+// DIVS 单步无符号恢复余数除法。以下伪代码仅适用于 d0 != 31。初始化时 r31 为被除数，rem 为 0，s1 为除数。
 // 连续迭代执行 32 次 `divs rem, r31, rem, s1` 后: r31 保存最终 32b 商, rem 保存最终 32b 余数!
 uint32_t shifted = ((uint32_t)R[s0] << 1) | ((uint32_t)R[31] >> 31);
 bool     ge      = (shifted >= (uint32_t)R[s1]);
@@ -704,7 +704,7 @@ R[31] = ((uint32_t)R[31] << 1) | (ge ? 1u : 0u);    // 移入本步商位更新�
 \subsection{跨槽传送指令对比表}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{39.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{28.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{6.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{32.8mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{36.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{9.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{26.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{25.9mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{5.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{41.6mm}@{}}
 \toprule
 {\sffamily 助记符与语法} & {\sffamily 所属槽} & {\sffamily 目的寄存器范围（见 §2.2.1）} & {\sffamily 源 / 立即数范围} & {\sffamily 延迟} & {\sffamily 架构用途} \\
 \midrule
@@ -713,10 +713,10 @@ R[31] = ((uint32_t)R[31] << 1) | (ge ? 1u : 0u);    // 移入本步商位更新�
 \isacode{mova \$mLdaCg,\allowbreak{} \$c11s} & \isacode{lda} (21b) & \isacode{r0..31}, \isacode{p0..7}, \isacode{m/\allowbreak{}dj/\allowbreak{}dn/\allowbreak{}dc}, \isacode{lc} & \isacode{simm11}: \isacode{[-1024,\allowbreak{} +1023]} & 1 拍 & 借闲置 \isacode{lda} 槽并行装载 11-bit 常数 \\
 \isacode{movx \$dst,\allowbreak{} \$i} & \isacode{alu} (20b) & \isacode{r0..31} 或 \isacode{lc}（\isacode{OP\_\allowbreak{}mAluCg}） & \isacode{simm11}: \isacode{[-1024,\allowbreak{} +1023]} & 1 拍 & 借 \isacode{alu} 槽装载 \isacode{GPR} 或硬件循环计数 \isacode{lc} \\
 \isacode{movxm \$dst,\allowbreak{} \$i} & \isacode{lng} (42b) & \isacode{OP\_\allowbreak{}mMvSclDst} 全域 & \isacode{simm32}（20b 寄存器截断取低 20 位） & 1 拍 & 唯一单指令装载完整 32-bit 常数与重定位符号地址的指令 \\
-\isacode{mov \$dst,\allowbreak{} \$src} & \isacode{mv} (22b) & \isacode{OP\_\allowbreak{}mMvSclDst} & \isacode{OP\_\allowbreak{}mMvSclSrc}（含只读 \isacode{CORE\_\allowbreak{}ID}） & 1 拍 & 任意标量、AGU、移位、控制与状态寄存器间通用搬运 \\
+\isacode{mov \$dst,\allowbreak{} \$src} & \isacode{mv} (22b) & \isacode{OP\_\allowbreak{}mMvSclDst} & \isacode{OP\_\allowbreak{}mMvSclSrc}（含只读 \isacode{CORE\_\allowbreak{}ID}） & 1 拍 & 通用标量搬运。读到 32 位时，\isacode{dj}、\isacode{m} 符号扩展，\isacode{p}、\isacode{dn}、\isacode{dc}、\isacode{sp}、\isacode{lr}、\isacode{dp}、\isacode{ls}、\isacode{le} 零扩展，\isacode{lc} 保留全部 32 位。写入 20 位寄存器时取低 20 位 \\
 \isacode{movx \$mCRm,\allowbreak{} \$mRx} & \isacode{alu} (20b) & 控制寄存器 \isacode{cr*} & \isacode{r0..31} & 1 拍 & 不占 \isacode{mv} 槽快速更新 \isacode{crRnd} / \isacode{crSat} 等控制寄存器 \\
 \isacode{add.nc \$dst,\allowbreak{} \$s0,\allowbreak{} \$imm} & \isacode{mv} (22b) & \isacode{OP\_\allowbreak{}mMvSclDst} 全域 & \isacode{\$s0 \ensuremath{\in} eR}, \isacode{simm6 \ensuremath{\in} [-32,\allowbreak{}+31]} & 1 拍 & 不改写 \isacode{srCarry} 的跨域加立即数（常用于初始化 \isacode{lc}） \\
-\isacode{mov.d1} / \isacode{mov.d2} / \isacode{mov.d3} / \isacode{mov.d4} / \isacode{mov.d5} / \isacode{mov.d6} \isacode{\$dst,\allowbreak{} \$src} & \isacode{mv} (22b) & \isacode{r0..31} & \isacode{OP\_\allowbreak{}mMvSclSrc}, \isacode{dly=000..101} & 2..7 拍 & 受控延时流水线寄存器拷贝（\isacode{mov.dk} 在 \isacode{E(k+1)} 写回，延迟 $k+1$ 拍） \\
+\isacode{mov.d1} / \isacode{mov.d2} / \isacode{mov.d3} / \isacode{mov.d4} / \isacode{mov.d5} / \isacode{mov.d6} \isacode{\$dst,\allowbreak{} \$src} & \isacode{mv} (22b) & \isacode{r0..31} & \isacode{OP\_\allowbreak{}mMvSclSrc}, \isacode{dly=000..101} & 2..7 拍 & 源按 \isacode{mov} 的规则扩展后延时写回（\isacode{mov.dk} 在 \isacode{E(k+1)} 写回，延迟 $k+1$ 拍） \\
 \isacode{mov \$dst,\allowbreak{} cntr} & \isacode{mv} (22b) & \isacode{r17:r16 .. r31:r30} (\isacode{l0..l7}) & 64-bit \isacode{tile\_\allowbreak{}cntr} & 1 拍 & 单周期原子快照读取当前核 64-bit 时钟周期计数器 \\
 \bottomrule
 \end{longtable}
@@ -847,13 +847,13 @@ R[31] = ((uint32_t)R[31] << 1) | (ge ? 1u : 0u);    // 移入本步商位更新�
 \isacode{j \$mPm} & \isacode{alu} (20b) & \isacode{mRx*=0,\allowbreak{} sub\_\allowbreak{}opc=000100} & — & 5 拍 & \isacode{E1} 采样指针 \isacode{p}：5 槽后 \isacode{PC = p[mPm]} \\
 \isacode{jl \$mPm} & \isacode{alu} (20b) & \isacode{mRx*=0,\allowbreak{} sub\_\allowbreak{}opc=010100} & \isacode{Defs: lr} (\isacode{E4}) & 5 拍 & \isacode{lr = PC\_\allowbreak{}after\_\allowbreak{}slot5}，5 槽后 \isacode{PC = p[mPm]} \\
 \isacode{jnzd \$mRx,\allowbreak{} \$mRx0,\allowbreak{} \$mPm} & \isacode{alu} (20b) & \isacode{sub\_\allowbreak{}opc=001100} & \isacode{Defs: srCarry} & 5 拍 & 设 \isacode{old} 为 \isacode{E1} 读到的 \isacode{mRx0}：\isacode{taken = (old != 0)}；无论是否跳转都写回 \isacode{mRx = old - 1}、\isacode{srCarry = (old != 0)}（8845HS 实测，即 \isacode{old + 0xffffffff} 的进位，极性与 \isacode{sub} 的借位相反）；\isacode{taken} 时 5 槽后跳至 \isacode{p[mPm]}。因判定用原值，\isacode{mRx} 与 \isacode{mRx0} 可为同一寄存器（实测） \\
-\isacode{ret lr} & \isacode{alu} (20b) & \isacode{mRx*=0,\allowbreak{} mPm=0,\allowbreak{} sub\_\allowbreak{}opc=011000} & \isacode{Uses: lr} & 5 拍 & 5 个延迟槽包执行完毕后，\isacode{PC = lr} \\
+\isacode{ret lr} & \isacode{alu} (20b) & \isacode{mRx*=0,\allowbreak{} mPm=0,\allowbreak{} sub\_\allowbreak{}opc=011000} & \isacode{Uses: lr} & 5 拍 & 5 个延迟槽包执行完毕后，\isacode{PC} 取 \isacode{ret} 发射时的 \isacode{lr} \\
 \bottomrule
 \end{longtable}
 \endgroup
 
 \begin{isanote}{说明}
-分支 \isacode{B} 之后的 5 个包（$t+1$～$t+5$）是延迟槽，无论是否跳转都会执行。\isacode{lr} 指向第 5 个延迟槽之后的包。
+分支 \isacode{B} 之后的 5 个包（$t+1$～$t+5$）是延迟槽，无论是否跳转都会执行。\isacode{jl} 将第 5 个延迟槽之后的包地址写入 \isacode{lr}。实测第一个延迟槽用 \isacode{mov} 改写 \isacode{lr} 时，随后 \isacode{jl} 的 \isacode{E4} 写回覆盖该值。
 \end{isanote}
 
 延迟槽的内容与控制转移目标有以下约束，违反时行为未定义（UNPREDICTABLE）：
