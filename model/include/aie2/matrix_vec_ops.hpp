@@ -136,7 +136,8 @@ constexpr FpResult<uint32_t> aligned_fp32_sum_with_status(std::span<const Floati
     const uint32_t sign = uint32_t(negative) << 31;
     const auto fraction = uint32_t(significand) & 0x7fffff;
     if (nan) {
-        return {sign | 0x7f800000 | (normalized_exponent <= 127 ? fraction : 0u) | 1, fp_invalid};
+        const bool in_range = normalized_exponent >= -126 && normalized_exponent <= 127;
+        return {sign | 0x7f800000 | (in_range ? fraction : 0u) | 1, fp_invalid};
     }
     if (normalized_exponent < -126) {
         return {sign, fp_zero | fp_tiny};
@@ -156,7 +157,8 @@ auto matrix_bfloat_4xKx4_with_status(const std::array<uint16_t, 4 * K>& left,
                                     const std::array<uint16_t, K * 4>& right,
                                     const std::array<uint32_t, 16>& first = {},
                                     const std::array<uint32_t, 16>& second = {},
-                                    MatrixConfig config = {}, bool subtract_product = false) {
+                                    MatrixConfig config = {}, bool subtract_product = false,
+                                    const std::array<bool, K * 4>* selected = nullptr) {
     static_assert(K == 8 || K == 16);
     FpResult<std::array<uint32_t, 16>> output{};
     for (size_t row = 0; row < 4; ++row) {
@@ -164,11 +166,14 @@ auto matrix_bfloat_4xKx4_with_status(const std::array<uint16_t, 4 * K>& left,
             const size_t lane = row * 4 + column;
             std::array<FloatingTerm, K + 2> terms{};
             for (size_t k = 0; k < K; ++k) {
+                if (selected && !(*selected)[k * 4 + column]) {
+                    continue;
+                }
                 terms[k] = bfloat_product(left[row * K + k], right[k * 4 + column]);
                 terms[k].negative ^= config.sub0 != subtract_product;
             }
             if (!config.zero_accumulator) {
-                terms[K] = signed_fp32_term(first[lane], config.sub1);
+                terms[K] = signed_fp32_term(first[lane] << (config.shift16 ? 16 : 0), config.sub1);
             }
             terms[K + 1] = signed_fp32_term(second[lane], config.sub2);
             const auto sum = aligned_fp32_sum_with_status(terms);
@@ -196,18 +201,26 @@ inline auto matrix_bfloat_4x8x4(const std::array<uint16_t, 32>& left,
     return matrix_bfloat_4xKx4<8>(left, right, first, second, config, subtract_product);
 }
 
-inline auto combine_matrix_fp32(const std::array<uint32_t, 16>& first,
-                                const std::array<uint32_t, 16>& second, MatrixConfig config,
-                                bool subtract_first = false, bool subtract_second = false) {
-    std::array<uint32_t, 16> output{};
-    for (size_t lane = 0; lane < output.size(); ++lane) {
+inline auto combine_matrix_fp32_with_status(const std::array<uint32_t, 16>& first,
+                                            const std::array<uint32_t, 16>& second, MatrixConfig config,
+                                            bool subtract_first = false, bool subtract_second = false) {
+    FpResult<std::array<uint32_t, 16>> output{};
+    for (size_t lane = 0; lane < output.value.size(); ++lane) {
         const std::array terms{
             signed_fp32_term(config.zero_accumulator ? 0u : first[lane], config.sub1 != subtract_first),
             signed_fp32_term(second[lane], config.sub2 != subtract_second),
         };
-        output[lane] = aligned_fp32_sum(terms);
+        const auto sum = aligned_fp32_sum_with_status(terms);
+        output.value[lane] = sum.value;
+        output.flags |= sum.flags;
     }
     return output;
+}
+
+inline auto combine_matrix_fp32(const std::array<uint32_t, 16>& first,
+                                const std::array<uint32_t, 16>& second, MatrixConfig config,
+                                bool subtract_first = false, bool subtract_second = false) {
+    return combine_matrix_fp32_with_status(first, second, config, subtract_first, subtract_second).value;
 }
 
 inline auto matrix_bfloat_elementwise(const std::array<uint16_t, 32>& left,
@@ -222,7 +235,7 @@ inline auto matrix_bfloat_elementwise(const std::array<uint16_t, 32>& left,
         lower.negative ^= config.sub0;
         upper.negative ^= config.sub0;
         const std::array terms{lower, upper,
-            signed_fp32_term(config.zero_accumulator ? 0 : first[lane], config.sub1),
+            signed_fp32_term(config.zero_accumulator ? 0u : first[lane] << (config.shift16 ? 16 : 0), config.sub1),
             signed_fp32_term(second[lane], config.sub2)};
         const auto sum = aligned_fp32_sum_with_status(terms);
         result.value[lane] = sum.value;
@@ -275,7 +288,11 @@ inline auto matrix_complex_i16_8x2(const std::array<int16_t, 32>& left,
 
 template<size_t K, size_t N, class Element>
 auto unpack_sparse_rhs(const std::array<Element, K * N / 2>& data,
-                       const std::array<uint64_t, 2>& mask) {
+                       const std::array<uint64_t, 2>& mask,
+                       std::array<bool, K * N>* present = nullptr) {
+    if (present) {
+        present->fill(false);
+    }
     constexpr size_t column_bits = K * sizeof(Element);
     constexpr size_t columns_per_mask = 64 / column_bits;
     constexpr unsigned element_mask = (1u << sizeof(Element)) - 1;
@@ -297,7 +314,11 @@ auto unpack_sparse_rhs(const std::array<Element, K * N / 2>& data,
             size_t packed_row = 2 * block + (count == 1 && lanes >= 4);
             for (size_t lane = 0; lane < 4; ++lane) {
                 if (lanes & (1u << lane)) {
-                    result[(4 * block + lane) * N + column] = data[packed_row++ * N + column];
+                    const size_t index = (4 * block + lane) * N + column;
+                    result[index] = data[packed_row++ * N + column];
+                    if (present) {
+                        (*present)[index] = true;
+                    }
                 }
             }
         }
@@ -520,12 +541,15 @@ inline FpResult<std::array<uint32_t, 16>> matrix_float_operation(
                                                       rhs, first, second, config);
     case 0x3c: return matrix_bfloat_elementwise(read_matrix_operands<uint16_t, 32>(x),
                                                rhs, config, first, second);
-    case 0x5c:
+    case 0x5c: {
         if (!sparse) {
             throw std::invalid_argument("AIE2 sparse floating matrix mode requires a mask");
         }
+        std::array<bool, 64> selected{};
+        const auto right = unpack_sparse_rhs<16, 4>(rhs, *sparse, &selected);
         return matrix_bfloat_4xKx4_with_status<16>(read_matrix_operands<uint16_t, 64>(x),
-                                                  unpack_sparse_rhs<16, 4>(rhs, *sparse), first, second, config);
+                                                  right, first, second, config, false, &selected);
+    }
     default: throw std::invalid_argument("AIE2 floating matrix control word");
     }
 }

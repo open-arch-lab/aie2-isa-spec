@@ -344,6 +344,39 @@ void conversions() {
     require(huge.value == 0x7f80 && huge.flags == (fp_inf | fp_huge), "BF16 overflow records two status bits");
 }
 
+void floating_matrix_rules() {
+    for (int exponent : {-127, -126, 127, 128}) {
+        const std::array terms{FloatingTerm{0xc00000, exponent, true, false, true}};
+        const auto sum = aligned_fp32_sum_with_status(terms);
+        const auto expected = exponent == -126 || exponent == 127 ? 0xffc00001u : 0xff800001u;
+        require(sum.value == expected && sum.flags == fp_invalid, "NaN fraction exponent limits");
+    }
+    std::array<uint32_t, 16> a{}, b{};
+    a[0] = 0xabcd3f80;
+    const auto shifted = matrix_bfloat_4x8x4({}, {}, a, {}, decode_matrix_config(1u << 10));
+    require(shifted[0] == 0x3f800000, "shift floating accumulator bits before reduction");
+    const auto elem = matrix_bfloat_elementwise({}, {}, decode_matrix_config(0x43c), a);
+    require(elem.value == shifted, "shift floating accumulator bits in elementwise mode");
+
+    std::array<uint16_t, 64> x{};
+    std::array<uint16_t, 32> y{};
+    x[0] = 0x7f80;
+    const SparseMask mask{1, 0};
+    const auto sparse = matrix_float_operation(decode_matrix_config(0x5c), std::as_bytes(std::span(x)),
+                                                std::as_bytes(std::span(y)), {}, {}, &mask);
+    require(sparse.value[0] == 0x7f800001 && sparse.value[1] == 0, "selected zero and absent term");
+    require(sparse.flags == (fp_invalid | fp_zero), "sparse floating flags");
+
+    a[0] = b[0] = 0x7f7fffff;
+    a[1] = 0x7fc00001;
+    a[2] = 1;
+    const auto sum = combine_matrix_fp32_with_status(a, b, {});
+    require(sum.value == combine_matrix_fp32(a, b, {}), "floating accumulator values");
+    require(sum.flags == (fp_zero | fp_tiny | fp_inf | fp_huge | fp_invalid), "union of lane flags");
+    const auto diff = combine_matrix_fp32_with_status(a, b, {}, false, true);
+    require(diff.value[0] == 0 && !(diff.flags & fp_huge), "floating accumulator subtraction");
+}
+
 void matrix_and_stream() {
     const auto conf = decode_matrix_config(0xa5123f6d);
     require(conf.zero_accumulator && conf.a_mode == 2 && conf.b_mode == 1 && conf.variant == 3,
@@ -435,6 +468,7 @@ int main() {
         dynamic_pack_unpack();
         floor_conversion();
         conversions();
+        floating_matrix_rules();
         matrix_and_stream();
         encoding_catalog();
     } catch (const std::exception& error) {

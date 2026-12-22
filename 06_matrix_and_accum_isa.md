@@ -31,7 +31,7 @@ Register: conf ($c in r0..r31, 32-bit Matrix & Accumulator Control Word)
 3. `conf[4:3]`（`bmode`）：输入元素位宽组合。`0` = 窄乘（如 `8b×4b` 或 `32b×16b`）；`1` = `8b×8b`；`2` = `16b×8b`；`3` = `16b×16b`（含 `bf16×bf16`）。
 4. `conf[7:5]`（`variant`）：在给定 `(amode, bmode)` 下选择收缩方式：2D GEMM、卷积 `conv`、逐通道点积 `elem` 或 2:4 稀疏，见 §7.1.2。
 5. `conf[8]`（`sgn_y`）、`conf[9]`（`sgn_x`）：分别为 B（`$s2`）和 A（`$s1`）的符号位，`1` = 有符号，`0` = 无符号。四种符号组合均支持。
-6. `conf[10]`（`shift16`）：置 `1` 时先计算 `acc1 << 16` 再加本拍乘积，用于以两拍 `16b×16b` 合成 `32b×16b` 或 `32b×32b` 乘法。
+6. `conf[10]`（`shift16`）：置 `1` 时先计算 `acc1 << 16` 再加本拍乘积，用于以两拍 `16b×16b` 合成 `32b×16b` 或 `32b×32b` 乘法。浮点乘加也使用 `shift16`。置位时将 `acc1` 各通道的 32 位数据左移 16 位，丢弃移出的高位，再将所得位模式按 `fp32` 解释。
 7. `conf[11]`（`sub0` / `sub_mul`）、`conf[12]`（`sub1` / `sub_acc1`）、`conf[13]`（`sub2` / `sub_acc2`）：运行时取负位，分别作用于乘积 `A×B`、`acc1`、`acc2`。
 8. `conf[31:16]`（`sub_mask`）：16-bit 复数逐项符号掩码（工具链 `aiev2_compute_control` 以 `sub_mask << 16` 打包，不截断）。`aiev2_core.h` 预定义的取值都只用到低 8 位：复数乘 `(ar+j·ai)(br+j·bi)` 用 `OP_TERM_NEG_COMPLEX = 0x0A`，共轭 X 用 `0xA0`，共轭 Y 用 `0x50`，同时共轭用 `0xFA`，蝶形用 `0x9C`/`0xC6`。高 8 位 `conf[31:24]` 目前没有已知语义，软件应写 `0`，非零时的行为未定义。
 
