@@ -9,7 +9,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 
 \section{寄存器搬运}
 
-\isacode{VMOV} 在向量寄存器（\isacode{w/\allowbreak{}x}）、累加器（\isacode{am/\allowbreak{}bm/\allowbreak{}cm}）和稀疏掩码（\isacode{q}）之间同宽搬运（\isacode{mv} 槽，2 周期）；\isacode{VMOV.D} 经 \isacode{vec} 槽累加管线拷贝，延迟 5 周期。
+\isacode{VMOV} 在向量寄存器（\isacode{w/\allowbreak{}x}）、累加器（\isacode{am/\allowbreak{}bm/\allowbreak{}cm}）和稀疏掩码（\isacode{q}）之间搬运数据（\isacode{mv} 槽，2 周期）。除 \isacode{q} 与 256 位寄存器之间只传低 128 位外，源和目的同宽。\isacode{VMOV.D} 经 \isacode{vec} 槽累加管线拷贝，延迟 5 周期。
 
 \subsection{槽内逐 bit 二进制编码}
 
@@ -196,14 +196,14 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 \subsection{\isacode{OP\_\allowbreak{}mMvAMWQ}（256b）与 \isacode{OP\_\allowbreak{}mMvBMX}（512b）多态寄存器子编码表}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{21.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{35.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.6mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{51.0mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{20.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{33.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{54.1mm}@{}}
 \toprule
 {\sffamily 粒度变体} & {\sffamily 目的字段编码（\isacode{dst}）} & {\sffamily 源字段编码（\isacode{src}）} & {\sffamily 延迟} & {\sffamily 合法传输方向与说明} \\
 \midrule
 \endhead
-\isacode{vmov} (256b: \isacode{am*}) & \isacode{\{\allowbreak{}am\_\allowbreak{}enc[5:0],\allowbreak{} 1'b1\}} (\isacode{7b}) & \isacode{\{\allowbreak{}am\_\allowbreak{}enc[5:0],\allowbreak{} 3'b001\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{am \ensuremath{\leftrightarrow} am}, \isacode{am \ensuremath{\leftrightarrow} wl/\allowbreak{}wh}, \isacode{am \ensuremath{\leftarrow} q}（\isacode{q} 占低 128b） \\
+\isacode{vmov} (256b: \isacode{am*}) & \isacode{\{\allowbreak{}am\_\allowbreak{}enc[5:0],\allowbreak{} 1'b1\}} (\isacode{7b}) & \isacode{\{\allowbreak{}am\_\allowbreak{}enc[5:0],\allowbreak{} 3'b001\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{am \ensuremath{\leftrightarrow} am}, \isacode{am \ensuremath{\leftrightarrow} wl/\allowbreak{}wh}, \isacode{am \ensuremath{\leftrightarrow} q}（\isacode{q} 占低 128b） \\
 \isacode{vmov} (256b: \isacode{wl/\allowbreak{}wh}) & \isacode{\{\allowbreak{}wh\_\allowbreak{}flag,\allowbreak{} odd\_\allowbreak{}flag,\allowbreak{} idx3[2:0],\allowbreak{} 2'b00\}} (\isacode{7b}) & \isacode{\{\allowbreak{}4'b1100,\allowbreak{} wh\_\allowbreak{}flag,\allowbreak{} odd\_\allowbreak{}flag,\allowbreak{} idx3[2:0]\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{w \ensuremath{\leftrightarrow} w}, \isacode{w \ensuremath{\leftrightarrow} am}, \isacode{w \ensuremath{\leftrightarrow} q}（\isacode{q} 占低 128b） \\
-\isacode{vmov} (128b: \isacode{q0..3}) & \isacode{\{\allowbreak{}q[1:0],\allowbreak{} 5'b00010\}} (\isacode{7b}) & \isacode{\{\allowbreak{}3'b111,\allowbreak{} q[1:0],\allowbreak{} 4'b0000\}} (\isacode{9b}) & 2 拍 & \isacode{vmov q,\allowbreak{} w} 取 \isacode{w} 的低 128 位，\isacode{vmov w,\allowbreak{} q} 和 \isacode{vmov am,\allowbreak{} q} 将 \isacode{q} 写入低 128 位，高 128 位写 0 \\
+\isacode{vmov} (128b: \isacode{q0..3}) & \isacode{\{\allowbreak{}q[1:0],\allowbreak{} 5'b00010\}} (\isacode{7b}) & \isacode{\{\allowbreak{}3'b111,\allowbreak{} q[1:0],\allowbreak{} 4'b0000\}} (\isacode{9b}) & 2 拍 & \isacode{vmov q,\allowbreak{} w} 和 \isacode{vmov q,\allowbreak{} am} 取源的低 128 位，\isacode{vmov w,\allowbreak{} q} 和 \isacode{vmov am,\allowbreak{} q} 将 \isacode{q} 写入低 128 位，高 128 位写 0 \\
 \isacode{vmov} (512b: \isacode{bm*}) & \isacode{\{\allowbreak{}bm\_\allowbreak{}enc[4:0],\allowbreak{} 1'b1\}} (\isacode{6b}) & \isacode{\{\allowbreak{}bm\_\allowbreak{}enc[4:0],\allowbreak{} 4'b0000\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{bm \ensuremath{\leftrightarrow} bm}, \isacode{bm \ensuremath{\leftrightarrow} x}（\isacode{SCD/\allowbreak{}MCD} 复用此 6b 目的编码） \\
 \isacode{vmov} (512b: \isacode{x0..11}) & \isacode{\{\allowbreak{}x[3:0],\allowbreak{} 2'b00\}} (\isacode{6b}) & \isacode{\{\allowbreak{}5'b11000,\allowbreak{} x[3:0]\}} (\isacode{9b}) & 2 拍 & 支持 \isacode{x \ensuremath{\leftrightarrow} x}, \isacode{x \ensuremath{\leftrightarrow} bm} \\
 \isacode{vmov} (1024b: \isacode{cm0..8}) & \isacode{cm[3:0]} (\isacode{4b}) & \isacode{cm[3:0]} (\isacode{4b}) & 2 拍 & \isacode{mv} 槽全宽 1024-bit 累加器拷贝 \\
@@ -476,7 +476,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 
 \subsection{\isacode{VSHUFFLE} 全部 48 种硬件矩阵转置与奇偶交织模式总表}
 
-\isacode{vshuffle \$dst,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$mod} 取 \isacode{\$mod} 低 6 位作模式号（有效值 \isacode{0 .. 47}），对 1024-bit 输入 \isacode{\{\allowbreak{}s2,\allowbreak{} s1\}} 做单周期置换，输出 512-bit \isacode{\$dst}。\isacode{T<W>\_\allowbreak{}<R>x<C>[\_\allowbreak{}lo|\allowbreak{}\_\allowbreak{}hi]} 表示以 \isacode{W}-bit 为元素，把输入看作 \isacode{R} 行 × \isacode{C} 列矩阵并转置为 \isacode{C} 行 × \isacode{R} 列；输入为 1024b 时 \isacode{\_\allowbreak{}lo}/\isacode{\_\allowbreak{}hi} 分别输出结果的低/高 512b，不带后缀的模式只用 \isacode{s1}，将其分成连续的 \isacode{R*C*W} 位小块，各块独立转置。
+\isacode{vshuffle \$dst,\allowbreak{} \$s1,\allowbreak{} \$s2,\allowbreak{} \$mod} 取 \isacode{\$mod} 低 6 位作模式号（有效值 \isacode{0 .. 47}），对 1024-bit 输入 \isacode{\{\allowbreak{}s2,\allowbreak{} s1\}} 做单周期置换，输出 512-bit \isacode{\$dst}。\isacode{T<W>\_\allowbreak{}<R>x<C>[\_\allowbreak{}lo|\allowbreak{}\_\allowbreak{}hi]} 表示以 \isacode{W}-bit 为元素，把输入看作 \isacode{R} 行 × \isacode{C} 列矩阵并转置为 \isacode{C} 行 × \isacode{R} 列；输入为 1024b 时 \isacode{\_\allowbreak{}lo}/\isacode{\_\allowbreak{}hi} 分别输出结果的低/高 512b，不带后缀的模式只用 \isacode{s1}，将其分成连续的 \isacode{R*C*W} 位小块，各块独立转置。\isacode{T16\_\allowbreak{}1x2\_\allowbreak{}flip} 是例外，它不做转置，而是交换每对相邻的 16 位元素。
 
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{11.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{31.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{36.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{15.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{54.6mm}@{}}
@@ -916,7 +916,7 @@ AIE2 的 512-bit 1D SIMD 算术、按位逻辑、比较、极值、48 种 \isaco
 \isacode{vsrsm.\{\allowbreak{}d16.s32,\allowbreak{} s16.s32,\allowbreak{} d32.s64,\allowbreak{} s32.s64\}} & \isacode{mv} & \isacode{mv\_\allowbreak{}w\_\allowbreak{}srs1: md=0/\allowbreak{}1,\allowbreak{} sgn=0/\allowbreak{}1} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crSat,\allowbreak{} crSRSSign} & 4 拍 & \isacode{st} 槽被 \isacode{vst} 占用时，由 \isacode{mv} 槽执行 \isacode{bm\ensuremath{\rightarrow}w} SRS \\
 \isacode{vconv.fp32.bf16 \$bm,\allowbreak{} \$w} & \isacode{mv} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 6'b0,\allowbreak{} src5,\allowbreak{} 4'b1111,\allowbreak{} 2'b10\}} & \isacode{bm0..8 \ensuremath{\leftarrow} wl/\allowbreak{}wh} & — & 2 拍 & 16×\isacode{bf16} 左移 16 位转 16×\isacode{fp32} \\
 \isacode{vconv.bf16.fp32 \$w,\allowbreak{} \$bm} & \isacode{st} & \isacode{\{\allowbreak{}dst5,\allowbreak{} 8'b00000000,\allowbreak{} src5,\allowbreak{} 3'b111\}} & \isacode{wl/\allowbreak{}wh \ensuremath{\leftarrow} bm0..8} & \isacode{crRnd,\allowbreak{} crF2FMask}, \isacode{srF2FFlags} & 2 拍 & 16×\isacode{fp32} 舍入转 16×\isacode{bf16}，NaN 处理见下文 \\
-\isacode{vfloor.s32.bf16 \$x,\allowbreak{} \$src,\allowbreak{} \$s} & \isacode{st} & \isacode{\{\allowbreak{}dst4,\allowbreak{} is\_\allowbreak{}am,\allowbreak{} 4'b0000,\allowbreak{} shft2,\allowbreak{} 2'b00,\allowbreak{} src6,\allowbreak{} 2'b01\}} & \isacode{x0..11 \ensuremath{\leftarrow} am} 或 \isacode{w} & \isacode{crF2IMask}, \isacode{srF2IFlags} & 2 拍 & \isacode{s} 为 6 位二补数（−32～31）。各通道计算 \isacode{floor(x * 2\textasciicircum{}s)}，再饱和至 \isacode{int32}。次正规输入不刷零，NaN 得 \isacode{0x7fffffff}，正、负无穷分别得上、下限。NaN 置“无效”，越界（含无穷）置“过大”，结果为 0 置“零”，此时若输入非零再置“过小” \\
+\isacode{vfloor.s32.bf16 \$x,\allowbreak{} \$src,\allowbreak{} \$s} & \isacode{st} & \isacode{\{\allowbreak{}dst4,\allowbreak{} is\_\allowbreak{}am,\allowbreak{} 4'b0000,\allowbreak{} shft2,\allowbreak{} 2'b00,\allowbreak{} src6,\allowbreak{} 2'b01\}} & \isacode{x0..11 \ensuremath{\leftarrow} am} 或 \isacode{w} & \isacode{crF2IMask}, \isacode{srF2IFlags} & 2 拍 & \isacode{s} 为 6 位二补数（−32～31）。各通道计算 \isacode{floor(x * 2\textasciicircum{}s)}，再饱和至 \isacode{int32}。次正规输入不刷零，NaN 得 \isacode{0x7fffffff}，正、负无穷分别得上、下限。NaN 置“无效”，越界（含无穷输入）置“过大”，结果为 0 置“零”，此时若输入非零再置“过小”。无穷输入不置“无穷”，与 \isacode{vconv.bf16.fp32} 不同 \\
 \bottomrule
 \end{longtable}
 \endgroup

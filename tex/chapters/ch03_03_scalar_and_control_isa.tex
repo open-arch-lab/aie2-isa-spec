@@ -722,6 +722,8 @@ R[31] = ((uint32_t)R[31] << 1) | (ge ? 1u : 0u);    // 移入本步商位更新�
 \end{longtable}
 \endgroup
 
+上表各指令写入 20 位寄存器时，都只保留结果的低 20 位。
+
 \par\medskip
 
 \section{分支、调用与零开销循环}

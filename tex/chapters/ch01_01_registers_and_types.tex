@@ -118,7 +118,7 @@ AIE2 的标量控制面由 32-bit 通用整数域、6-bit 移位量域与 20-bit
 \isacode{dp} & 1 × 20b & \isacode{eSpecial20} & \isacode{7b: 0010\_\allowbreak{}111} (\isacode{0x17}) & 压缩流和稀疏流的消耗位置，\isacode{pop} 按消耗的字节数累加，改写 \isacode{dp} 不移动解压缓冲内部的读取位置（见 §5.5.2） &  \\
 \isacode{lc} & 1 × 32b & \isacode{eLC} (独立 32b 类) & \isacode{7b: 1010\_\allowbreak{}111} (\isacode{0x57}) & 零开销硬件循环剩余迭代计数器（独立于 \isacode{eSpecial20}，支持 \isacode{mov}/\isacode{mova}/\isacode{movx}/\isacode{movxm}/\isacode{add.nc}） &  \\
 \isacode{CORE\_\allowbreak{}ID} & 1 × 20b (只读) & 仅源端 \isacode{mMvSclSrc} & \isacode{7b: 0110\_\allowbreak{}111} (\isacode{0x37}) & 当前 Compute Tile 的坐标标识（只读，对应 intrinsic \isacode{get\_\allowbreak{}coreid()}）。在 8845HS 上全部 16 个 Compute Tile（MLIR 坐标列 0～3、行 2～5）实测读数为 `((列 + 1) << 16) & 行\isacode{，例如 (0,\allowbreak{} 2) 读 }0x00010002\isacode{、(3,\allowbreak{} 5) 读 }0x00040005\isacode{；bit 5～15 与 bit 23～31 均读 0。AIE API（}tile.hpp\isacode{）按 bit 4:0 取行号、bit 22:16 取列号。表中的 20b 是工具链寄存器类 }eSpecial20\isacode{ 的宽度，不是字段宽度。列号比 MLIR 列号大 1：在 1～4 列的不同分区下 (0,\allowbreak{} 2) 都读到 }0x00010002`，但只在单个硬件上下文下测得，不能区分“固定加 1”与“分区起始列”；高位读 0 也不能证明更大阵列上这些位不用 \\
-\isacode{cntr} & 1 × 64b (只读) & \isacode{tile\_\allowbreak{}cntr} & 专用 \isacode{mov r奇:r偶,\allowbreak{} cntr} & Tile 自由运行 64-bit 核心时钟周期计数器（\isacode{E1} 单拍读入 \isacode{r17:r16..r31:r30}），与 TM 窗口的 \isacode{Timer\_\allowbreak{}Low}（偏移 \isacode{0x340F8}）、\isacode{Timer\_\allowbreak{}High}（偏移 \isacode{0x340FC}）是同一个计数器 &  \\
+\isacode{cntr} & 1 × 64b (只读) & \isacode{tile\_\allowbreak{}cntr} & 专用 \isacode{mov r奇:r偶,\allowbreak{} cntr} & Tile 自由运行 64-bit 核心时钟周期计数器（延迟 1 拍，写入 \isacode{r17:r16..r31:r30} 之一。读数是否包含附近的停顿见 §5.3.2），与 TM 窗口的 \isacode{Timer\_\allowbreak{}Low}（偏移 \isacode{0x340F8}）、\isacode{Timer\_\allowbreak{}High}（偏移 \isacode{0x340FC}）是同一个计数器 &  \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -270,7 +270,7 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 
 \section{控制与状态寄存器}
 
-控制寄存器决定量化通路的舍入、饱和、动态符号与浮点异常屏蔽策略（可通过 \isacode{mov cr*,\allowbreak{} r*} 或 \isacode{movx cr*,\allowbreak{} r*} 写入）；状态寄存器记录进位、量化溢出、稀疏流欠载与流握手状态（可通过 \isacode{mov r*,\allowbreak{} sr*} 读取）。
+控制寄存器决定量化通路的舍入、饱和、动态符号与浮点异常屏蔽策略（可通过 \isacode{mov cr*,\allowbreak{} r*} 或 \isacode{movx cr*,\allowbreak{} r*} 写入）；状态寄存器记录进位、量化溢出、稀疏流欠载与流握手状态（可通过 \isacode{mov r*,\allowbreak{} sr*} 读取，通过 \isacode{mov sr*,\allowbreak{} r*} 写入）。
 
 \subsection{控制寄存器（\isacode{mCRm}）与状态寄存器（\isacode{mSRm}）全表}
 
@@ -334,12 +334,12 @@ AIE2 的向量寄存器堆物理总容量为 768 Bytes（6,144 bits），外加 
 \end{longtable}
 \endgroup
 
-舍入后的整数 $Y$ 进入宽度为 $W \in \{4, 8, 16, 32\}$ 的饱和单元时，\isacode{crSat} 的三档行为定义如下：
+舍入后的整数 $Y$ 进入宽度为 $W \in \{4, 8, 16, 32, 64\}$（64 位只用于 UPS）的饱和单元时，\isacode{crSat} 的三档行为定义如下：
 
 \begin{enumerate}
   \item \isacode{crSat = 0}（无饱和截断）：直接输出低 $W$ 位 \isacode{Y[W-1:0]}。越界仍置 \isacode{srSRS\_\allowbreak{}of}（UPS 方向置 \isacode{srUPS\_\allowbreak{}of}）。UG1583 的 SRS 伪代码只在开启饱和时置位，并在移位前比较。8845HS 实测，SRS 的上界和有符号目标的下界按舍入后的值判断。SRS 目标无符号时，只要任一源通道为负就置 \isacode{srSRS\_\allowbreak{}of}，即使该通道舍入后为 0，且与移位量、\isacode{crRnd}、\isacode{crSat} 无关。
   \item \isacode{crSat = 1}（常规二补数/无符号饱和 \isacode{set\_\allowbreak{}sat}）：有符号目标钳位至 $[-2^{W-1}, \ 2^{W-1}-1]$；无符号目标钳位至 $[0, \ 2^W - 1]$。
-  \item \isacode{crSat = 3}（对称有符号饱和 \isacode{set\_\allowbreak{}symsat}）：SRS 和打包使用对称下限。有符号目标钳位至对称区间 $[-2^{W-1} + 1, \ 2^{W-1} - 1]$（屏蔽最负值 $-128 / -32768$，防止后续复数共轭或取负运算二次溢出）；无符号目标仍钳位至 $[0, \ 2^W - 1]$。UPS 在 \isacode{crSat = 3} 时仍使用与 \isacode{crSat = 1} 相同的下限 $-2^{W-1}$。
+  \item \isacode{crSat = 3}（对称有符号饱和 \isacode{set\_\allowbreak{}symsat}）：SRS 和打包使用对称下限。有符号目标钳位至对称区间 $[-2^{W-1} + 1, \ 2^{W-1} - 1]$（屏蔽最负值 $-128 / -32768$，防止后续复数共轭或取负运算二次溢出）。SRS 判断越界也用这个区间：舍入后恰为 $-2^{W-1}$ 时输出 $-2^{W-1}+1$，并置 \isacode{srSRS\_\allowbreak{}of}（8845HS 在 \isacode{s16.s32} 上实测）。无符号目标仍钳位至 $[0, \ 2^W - 1]$。UPS 在 \isacode{crSat = 3} 时仍使用与 \isacode{crSat = 1} 相同的下限 $-2^{W-1}$。
 \end{enumerate}
 
 \par\medskip
