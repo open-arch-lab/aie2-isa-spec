@@ -217,6 +217,8 @@ Slot: lng (42-bit) | Format: AIE2_lng_cg_lng (MOVXM $mMvSclDstCg, simm32)
 | `mov.d1` / `mov.d2` / `mov.d3` / `mov.d4` / `mov.d5` / `mov.d6` `$dst, $src` | `mv` (22b) | `r0..31` | `OP_mMvSclSrc`, `dly=000..101` | 2..7 拍 | 源按 `mov` 的规则扩展后延时写回（`mov.dk` 在 `E(k+1)` 写回，延迟 $k+1$ 拍） |
 | `mov $dst, cntr` | `mv` (22b) | `r17:r16 .. r31:r30` (`l0..l7`) | 64-bit `tile_cntr` | 1 拍 | 单周期原子快照读取当前核 64-bit 时钟周期计数器 |
 
+上表各指令写入 20 位寄存器时，都只保留结果的低 20 位。
+
 ---
 
 ## 4.4 分支、调用与零开销循环
