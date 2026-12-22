@@ -375,6 +375,33 @@ void conversions() {
     require(huge.value == 0x7f80 && huge.flags == (fp_inf | fp_huge), "BF16 overflow records two status bits");
 }
 
+void cancellation_flags() {
+    std::array<uint32_t, 16> a{}, b{};
+    a.fill(0xbf800000);
+    b.fill(0x3f7fffff);
+    auto sum = combine_matrix_fp32_with_status(a, b, {});
+    require(sum.value[0] == 0 && sum.flags == (fp_zero | fp_tiny),
+            "alignment discards a nonzero bit before cancellation");
+    b.fill(0x3f800000);
+    sum = combine_matrix_fp32_with_status(a, b, {});
+    require(sum.value[0] == 0 && sum.flags == fp_zero, "exact cancellation only sets Zero");
+
+    std::array<uint16_t, 32> x{}, y{};
+    std::fill_n(x.begin(), 16, 0x3f80);
+    y.fill(0x3f80);
+    x[16] = 0x3080;
+    sum = matrix_bfloat_elementwise(x, y, decode_matrix_config(0x3c), a);
+    require(sum.value[0] == 0 && sum.flags == (fp_zero | fp_tiny),
+            "a nonzero product rounded to zero contributes Tiny on cancellation");
+    x[16] = 0;
+    sum = matrix_bfloat_elementwise(x, y, decode_matrix_config(0x3c), a);
+    require(sum.value[0] == 0 && sum.flags == fp_zero, "exact product cancellation only sets Zero");
+    x[16] = 1;
+    sum = matrix_bfloat_elementwise(x, y, decode_matrix_config(0x3c), a);
+    require(sum.value[0] == 0 && sum.flags == (fp_zero | fp_tiny),
+            "a shift wider than the significand discards nonzero bits");
+}
+
 void floating_matrix_rules() {
     for (int exponent : {-127, -126, 127, 128}) {
         const std::array terms{FloatingTerm{0xc00000, exponent, true, false, true}};
@@ -512,6 +539,7 @@ int main() {
         dynamic_pack_unpack();
         floor_conversion();
         conversions();
+        cancellation_flags();
         floating_matrix_rules();
         matrix_and_stream();
         encoding_catalog();

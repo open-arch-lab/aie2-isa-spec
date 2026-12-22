@@ -114,15 +114,19 @@ constexpr FpResult<uint32_t> aligned_fp32_sum_with_status(std::span<const Floati
         return {negative_inf ? 0xff800000u : 0x7f800000u, fp_inf};
     }
     int64_t fixed_sum = 0;
+    bool lost_bits = false;
     for (const auto& term : terms) {
         if (term.significand == 0) {
             continue;
         }
-        const auto magnitude = int64_t(shift_nearest_even(term.significand, exponent - term.exponent));
+        const unsigned shift = exponent - term.exponent;
+        lost_bits |= shift >= 64 || (term.significand & ((uint64_t{1} << shift) - 1)) != 0;
+        const auto magnitude = int64_t(shift_nearest_even(term.significand, shift));
         fixed_sum += term.negative ? -magnitude : magnitude;
     }
     if (fixed_sum == 0) {
-        return nan ? FpResult<uint32_t>{0x7f800001u, fp_invalid} : FpResult<uint32_t>{0, fp_zero};
+        const uint8_t flags = fp_zero | (lost_bits ? fp_tiny : 0);
+        return nan ? FpResult<uint32_t>{0x7f800001u, fp_invalid} : FpResult<uint32_t>{0, flags};
     }
     const bool negative = fixed_sum < 0;
     const uint64_t magnitude = negative ? -fixed_sum : fixed_sum;
