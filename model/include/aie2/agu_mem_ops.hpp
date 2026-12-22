@@ -484,6 +484,7 @@ void vst_pack_dynamic(State& state, Word20 address, const std::array<T, N>& sour
 }
 
 inline int32_t bfloat_floor(uint16_t bits, int shift) {
+    shift = ((shift & 63) ^ 32) - 32;
     const double value = std::ldexp(double(std::bit_cast<float>(uint32_t(bits) << 16)), shift);
     constexpr auto low = std::numeric_limits<int32_t>::min();
     constexpr auto high = std::numeric_limits<int32_t>::max();
@@ -497,6 +498,7 @@ inline int32_t bfloat_floor(uint16_t bits, int shift) {
 }
 
 inline FpResult<int32_t> bfloat_floor_with_status(uint16_t bits, int shift) {
+    shift = ((shift & 63) ^ 32) - 32;
     const auto value = std::ldexp(double(std::bit_cast<float>(uint32_t(bits) << 16)), shift);
     const auto result = bfloat_floor(bits, shift);
     uint8_t flags = 0;

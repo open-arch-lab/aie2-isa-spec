@@ -267,6 +267,28 @@ void dynamic_pack_unpack() {
             "dynamic VST.PACK stores the same signed lanes");
 }
 
+void floor_conversion() {
+    auto check = [](uint16_t bits, int shift, int32_t expected, uint8_t flags) {
+        const auto result = bfloat_floor_with_status(bits, shift);
+        require(bfloat_floor(bits, shift) == expected && result.value == expected, "vfloor result");
+        require(result.flags == flags, "vfloor flags");
+    };
+    constexpr auto high = std::numeric_limits<int32_t>::max();
+    constexpr auto low = std::numeric_limits<int32_t>::min();
+    check(0x3f80, 31, high, fp_huge);
+    check(0x3f80, 32, 0, fp_zero | fp_tiny);
+    check(0x4f80, 32, 1, 0);
+    check(0x4200, 59, 1, 0);
+    check(0x4040, 63, 1, 0);
+    check(0xbf80, -1, -1, 0);
+    check(0x8000, 0, 0, fp_zero);
+    check(0x0001, 0, 0, fp_zero | fp_tiny);
+    check(0x8001, 0, -1, 0);
+    check(0xffc1, 0, high, fp_invalid);
+    check(0x7f80, 0, high, fp_huge);
+    check(0xff80, 0, low, fp_huge);
+}
+
 void conversions() {
     constexpr std::array modes{
         Rounding::floor, Rounding::ceil, Rounding::towards_zero, Rounding::away_from_zero,
@@ -411,6 +433,7 @@ int main() {
         gather_addresses();
         vector_arithmetic();
         dynamic_pack_unpack();
+        floor_conversion();
         conversions();
         matrix_and_stream();
         encoding_catalog();
