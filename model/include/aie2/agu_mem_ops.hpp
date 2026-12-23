@@ -236,13 +236,17 @@ inline void compression_fill(State& state, Word20& pointer) {
     pointer = step_1d(pointer, block_size);
 }
 
+constexpr Word20 advance_dp(Word20 dp, uint32_t record_bytes) {
+    return (dp.value() + record_bytes + 3) & ~uint32_t{3};
+}
+
 inline void compression_reset(State& state, Word20& pointer) {
     const auto next = pointer;
     state.decompression.clear();
     compression_fill(state, pointer);
     state.dp = next;
     state.decompression_position_known = true;
-    const size_t offset = next.value() & 31;
+    const size_t offset = next.value() & 0x1c;
     state.decompression.erase(state.decompression.begin(), state.decompression.begin() + offset);
 }
 
@@ -278,7 +282,7 @@ inline std::optional<std::array<std::byte, 32>> compression_read(State& state, W
     }
     if (pop) {
         fifo.erase(fifo.begin(), fifo.begin() + consumed);
-        state.dp = step_1d(state.dp, consumed);
+        state.dp = advance_dp(state.dp, mask_size + std::popcount(mask));
     }
     if (underflow) {
         return std::nullopt;
@@ -387,7 +391,7 @@ inline std::optional<SparseBlock> sparse_read(State& state, Word20& pointer,
         const auto mask = read_element<uint64_t>(block, 0);
         const size_t consumed = (mask_size + std::popcount(mask) + 3) & ~size_t{3};
         fifo.erase(fifo.begin(), fifo.begin() + std::min(consumed, fifo.size()));
-        state.dp = step_1d(state.dp, consumed);
+        state.dp = advance_dp(state.dp, mask_size + std::popcount(mask));
     }
     return result;
 }

@@ -317,10 +317,10 @@ Slot: ldb (16-bit) | Format: VLDB.COMPR (Row 1, smode=00) & VLDB.SPARSE (Row 2, 
 | `vldb[.2d/.3d].unpack.s16.s8` | `sgn=1, sz=1` | `$dst ∈ x0..11` | — | 7 拍 | 从内存读 32B（32×`int8`），逐元素有符号扩展为 32×`int16` 写入 512b `$dst` |
 | `vldb[.2d/.3d].unpack.d8.d4` | `sgn=0, sz=0` | `$dst ∈ x0..11` | 读 `crUnpackSign` (`E7`) | 7 拍 | 按 `crUnpackSign`（`1`=有符号，`0`=零扩展）将 64×`4b` 解包为 64×`8b` |
 | `vldb[.2d/.3d].unpack.d16.d8` | `sgn=0, sz=1` | `$dst ∈ x0..11` | 读 `crUnpackSign` (`E7`) | 7 拍 | 按 `crUnpackSign` 将 32×`8b` 解包为 32×`16b` |
-| `vldb.compr.{reset,fill} [$ptr]` | `smode=00`, `op=10(reset),00(fill)` | `$ptr ∈ p0..7` | 读写 `dp` (`E6`) | 6 拍 | 从 `$ptr & ~31` 预取 32B 入解压缓冲（缓冲未满时 `$ptr += 32`）；`reset` 清空 FIFO、置 `dp = orig_ptr` 并丢弃首行低 `orig_ptr & 31` 字节 |
-| `vldb.compr.{peek,pop} $w, [$ptr]` | `smode=00`, `op=11(peek),01(pop)` | `$w ∈ wl/wh` | 写 `srCompr_uf`, `dp` | 7 拍 | 同样尝试从 `$ptr` 补充 32B（未满时 `$ptr += 32`）；按 32b 掩码解压产出 32B（`peek` 保持 `dp`；`pop` 推进 `dp += (4 + popcnt(mask) + 3) & ~3`。本条补充前的余量小于该记录长度时，`peek`、`pop` 均置 `srCompr_uf`） |
+| `vldb.compr.{reset,fill} [$ptr]` | `smode=00`, `op=10(reset),00(fill)` | `$ptr ∈ p0..7` | 读写 `dp` (`E6`) | 6 拍 | 从 `$ptr & ~31` 预取 32B 入解压缓冲（缓冲未满时 `$ptr += 32`）；`reset` 清空 FIFO、置 `dp = orig_ptr`，从首行偏移 `orig_ptr & 0x1C` 处开始读取 |
+| `vldb.compr.{peek,pop} $w, [$ptr]` | `smode=00`, `op=11(peek),01(pop)` | `$w ∈ wl/wh` | 写 `srCompr_uf`, `dp` | 7 拍 | 同样尝试从 `$ptr` 补充 32B（未满时 `$ptr += 32`）；按 32b 掩码解压产出 32B（`peek` 保持 `dp`；`pop` 推进 `dp = (dp + 4 + popcnt(mask) + 3) & ~3`。本条补充前的余量小于该记录长度时，`peek`、`pop` 均置 `srCompr_uf`） |
 | `vldb.sparse.{reset,fill}.{4,8,16} [$ptr]` | `smode=01(4b),10(8b),11(16b)`; `op=10/00` | `$ptr ∈ p0..7` | 读写 `dp` | 6 拍 | 同上初始化/预取 32B 入解压缓冲（未满时 `$ptr += 32`），面向 2:4 稀疏流 |
-| `vldb.sparse.{peek,pop}.{4,8,16} $qw, [$ptr]` | `smode=01/10/11`, `op=11/01` | `$qw ∈ qwl0..3, qwh0..3` | 写 `srSparse_of, srCompr_uf, dp` | 7 拍 | 尝试补充 32B，并从补充前的缓冲内容中解析一条记录（64b 掩码和其后的非零字节），装入 320b `qwl/qwh`：掩码写入 `q` 的对应一半，数据按表后的规则展开成 256b 写入 `x` 的对应一半（`pop` 推进 `dp += (8 + popcnt(mask) + 3) & ~3`。每组选中超过 2 个时该组数据为零，不从流中取字节，置 `srSparse_of`，`dp` 的增量仍按原掩码计算。`.16` 每元素占 2 位掩码。本条补充前的余量不超过 64B 时，`peek`、`pop` 均置 `srCompr_uf`） |
+| `vldb.sparse.{peek,pop}.{4,8,16} $qw, [$ptr]` | `smode=01/10/11`, `op=11/01` | `$qw ∈ qwl0..3, qwh0..3` | 写 `srSparse_of, srCompr_uf, dp` | 7 拍 | 尝试补充 32B，并从补充前的缓冲内容中解析一条记录（64b 掩码和其后的非零字节），装入 320b `qwl/qwh`：掩码写入 `q` 的对应一半，数据按表后的规则展开成 256b 写入 `x` 的对应一半（`pop` 推进 `dp = (dp + 8 + popcnt(mask) + 3) & ~3`。每组选中超过 2 个时该组数据为零，不从流中取字节，置 `srSparse_of`，`dp` 的增量仍按原掩码计算。`.16` 每元素占 2 位掩码。本条补充前的余量不超过 64B 时，`peek`、`pop` 均置 `srCompr_uf`） |
 
 压缩与稀疏加载的软件可见规则是：`reset` 之后，须先用 `fill`（及 `reset` 自身的预取）让缓冲中有足够数据，`peek`/`pop` 才能产出有效结果；`srCompr_uf` 的置位条件见上表。两类流的 `reset`、`fill` 都不清除 `srCompr_uf` 和 `srSparse_of`。[UG1583](https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html) 给出的初始化流程是 `reset` 后再发 4～5 次 `fill`。
 
@@ -360,7 +360,9 @@ for (int g = 0; g < 16 / B; ++g) {
 
 `qx` 作为稀疏矩阵乘的右操作数之前，须先转置数据，见 §7.2.3 第 3 条。
 
-`dp` 的增量只反映累计消耗的字节数。软件改写 `dp` 不改变解压缓冲中下一次读取的位置，换流须用 `reset`。8845HS 实测覆盖未执行 `reset` 的稀疏加载。压缩加载按共用解压缓冲推断，同一序列中先 `reset` 再改写 `dp` 的行为尚未验证。
+`reset` 将原指针值原样写入 `dp`，但缓冲内部从原指针向下对齐到 4B 的位置开始读取。每次 `pop` 将内部读取位置推进一个完整的记录长度。`dp` 则先加掩码字节数和 `popcnt(mask)`，再向上对齐到 4B，取低 20 位。例如压缩流从 `0x7E15D` 开始，首条掩码从 `0x7E15C` 读取。掩码中有 4 个置位时，下一条掩码从 `0x7E164` 读取，而 `dp` 已变为 `0x7E168`（8845HS 实测）。
+
+软件改写 `dp` 不改变解压缓冲中下一次读取的位置，换流须用 `reset`。8845HS 实测覆盖未执行 `reset` 的稀疏加载。压缩加载按共用解压缓冲推断，同一序列中先 `reset` 再改写 `dp` 的行为尚未验证。
 
 > [!NOTE]
 > 实现说明（非规范性）：参考模型采用上述容量和补充条件，余量小于记录长度时返回未定，不模拟环中的旧内容。

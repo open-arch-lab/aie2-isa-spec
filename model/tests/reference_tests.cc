@@ -191,6 +191,47 @@ void agu_steps() {
     require(peeked && peeked->data == sparse.data && input.size() == compressed.size() &&
             state.status.sparse_overflow, "sparse peek reports overflow and preserves position");
 
+    {
+        State compressed_state;
+        Word20 ptr = 29;
+        store_local(compressed_state, 28, 0x33u);
+        store_local(compressed_state, 32, 0x625a5958u);
+        store_local(compressed_state, 36, 1u);
+        store_local(compressed_state, 40, 3u);
+        compression_reset(compressed_state, ptr);
+        require(ptr.value() == 61 && compressed_state.dp.value() == 29,
+                "compressed reset preserves the original pointer offset");
+        compression_fill(compressed_state, ptr);
+        const auto head = compression_read(compressed_state, ptr, true);
+        require(head && (*head)[0] == std::byte{0x58} && compressed_state.dp.value() == 40,
+                "compressed reads start on a word boundary but DP rounds after addition");
+        const auto tail = compression_read(compressed_state, ptr, true);
+        require(tail && (*tail)[0] == std::byte{3} && compressed_state.dp.value() == 48,
+                "the compressed cursor advances independently of DP");
+        ptr = 29;
+        store_local(compressed_state, 28, 1u);
+        compression_reset(compressed_state, ptr);
+        compression_fill(compressed_state, ptr);
+        require(compression_read(compressed_state, ptr, true) && compressed_state.dp.value() == 36,
+                "DP adds the unpadded compressed size");
+    }
+    {
+        State sparse_state;
+        Word20 ptr = 29;
+        store_local(sparse_state, 28, uint64_t{0x33});
+        store_local(sparse_state, 36, 0x625a5958u);
+        store_local(sparse_state, 40, uint64_t{0x300000001});
+        store_local(sparse_state, 48, 0x11u);
+        compression_reset(sparse_state, ptr);
+        compression_fill(sparse_state, ptr);
+        const auto head = sparse_read(sparse_state, ptr, SparseElement::i8, true);
+        require(head && head->mask == 0x33 && sparse_state.dp.value() == 44,
+                "sparse reads start on a word boundary but DP rounds after addition");
+        const auto tail = sparse_read(sparse_state, ptr, SparseElement::i8, true);
+        require(tail && tail->mask == 0x300000001 && tail->data[0] == 0x11 &&
+                sparse_state.dp.value() == 56, "the sparse cursor advances independently of DP");
+    }
+
     Word20 read_pointer = 28;
     store_local(state, 28, 0xffffffffu);
     store_local(state, 64, 0xffffffffu);
