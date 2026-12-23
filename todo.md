@@ -10,7 +10,6 @@
 | P-07 | 写回组冲突中尚未测的组合（如 `vconv.bf16.fp32`、`vfloor`、`vmov $dst, SCD` 与同组指令）；其他旁路延迟 | [§3.4](02_vliw_encoding_and_pipeline.md) |
 | P-13 | `st.s16` 之后相隔 1～3 个包的另一条子字存储为何会使前者的写回丢失；向量存储同拍冲突时的写入机制 | [§3.4](02_vliw_encoding_and_pipeline.md) |
 | P-15 | 锁请求经 MM 的短距离情形（现有探针结构无法构造） | [§8.1](07_sync_and_stream_isa.md) |
-| P-20 | 立即数变址、后自增、2D、3D、`[sp, $imm]` 和 `am` 形式的不对齐访问 | [§5.3.2](04_memory_and_agu_isa.md) |
 | P-21 | 解压缓冲余量不足之后继续 `pop`，以及掩码本身不完整时的结果 | [§5.5.2](04_memory_and_agu_isa.md) |
 | P-22 | 核复位后上一个字的数据是否保留，以及没有任何历史输入时首次空读的数据和 `TLAST` 初值 | [§8.3.2](07_sync_and_stream_isa.md) |
 | P-23 | `mov $dst, cntr` 与 `lda.tm` 在流端口停顿前后的分界；只触及 16 B 半行的访存是否与另一半行冲突 | [§5.3.2](04_memory_and_agu_isa.md) |
