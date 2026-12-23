@@ -419,16 +419,80 @@ for (int m = 0; m < 4; ++m) {
   \item \isacode{int4} 以字节为单位套用上述 8 位规则，此时 \isacode{N = 4}。每字节装同一行相邻两列，低 4 位为偶数列，高 4 位为奇数列。
   \item 浮点宽稀疏模式下，未选中的位置和选中超过两个的组都不产生乘积项，也不参与异常判定。其余选中的位置即使权重为零，也执行乘法并参与异常判定。
 \end{itemize}
-  \item \isacode{bfloat16} 归约与异常状态（\href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} / \href{https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation}{XAPP1406}）：每个输出通道独立归约。各通道标志按位或后在 \isacode{E7} 与 \isacode{crFPMask} 按位与，再按位或入 \isacode{srFPFlags}。
-\begin{itemize}
-  \item \isacode{bf16} 乘积和 \isacode{fp32} 累加项都按精确值参与，次正规数不刷零，其指数取 \isacode{−126}，尾数不带隐含的 1。无穷乘非零次正规数得无穷。8845HS 实测，\isacode{vmac.f} 在 \isacode{conf = 0x3C} 时，通道累加项 \isacode{0x3C800002} 加上 \isacode{0x0001 × 0x7F00} 和一个零乘积，得 \isacode{0x3D000000}。对齐时乘积的指数取两个因子的指数之和，无须先归一化乘积。从参与求和的非零乘积项和非零 \isacode{fp32} 累加项中取最大指数，将各尾数按就近偶舍入对齐到共同的 23 位小数，一次定点求和后归一化，按就近偶舍入写回 \isacode{bm}。
-  \item 定点和为零时得 \isacode{+0}，包括各项对齐舍入后恰好抵消、精确和却不为零的情形。定点和不为零时，先将归一化尾数按就近偶舍入，若有进位则指数加一。舍入后的指数小于 \isacode{−126} 时为下溢，写入带符号的零，负值下溢得 \isacode{-0}。结果为零置 \isacode{Zero}，下溢还置 \isacode{Tiny}。8845HS 实测，四个值为 $2^{-128}$ 的乘积相加，再减去 $2^{-151}$，舍入前指数为 \isacode{−127}，舍入进位后得最小正规数 \isacode{0x00800000}，不置标志。对齐舍入丢失了非零位、定点和又为零时，也置 \isacode{Tiny}，即使舍入前各项的精确和已经为零。例如同时累加 $1,-1,2^{-24},-2^{-24}$ 四个乘积，末两项在对齐时各丢一位，结果为 \isacode{+0}，标志为 \isacode{0x09}。将末两项改成 $2^{-23},-2^{-23}$ 时没有丢位，标志为 \isacode{0x01}（8845HS 实测）。8845HS 实测，\isacode{vadd.f} 与 \isacode{vmac.f} 在这种情况下都得到 \isacode{+0}，标志为 \isacode{0x09}，无丢位的精确抵消只置 \isacode{Zero}（\isacode{0x01}）。结果为无穷置 \isacode{Inf}，有限值上溢还置 \isacode{Huge}。
-  \item NaN 输入、无穷乘零或正负无穷相加时结果为 NaN，置 \isacode{Invalid}。没有这些情形、但有无穷项时，结果为该符号的无穷。NaN 的位模式为 \isacode{符号位 |\allowbreak{} 0x7f800000 |\allowbreak{} 尾数 |\allowbreak{} 1}。符号和尾数取自上述定点和的归一化结果，仅当归一化指数在 \isacode{−126..127} 时保留尾数，超出此区间时尾数清零。定点和为零时得 \isacode{0x7f800001}。例如无穷乘零与五个值为 $2^{-128}$ 的乘积一起归约时，指数为 \isacode{−126}，保留尾数，得到 \isacode{0x7fa00001}。改为三个这样的乘积时，指数为 \isacode{−127}，得到 \isacode{0x7f800001}（8845HS 实测）。计算这个定点和时，NaN 和无穷按编码参与：指数字段 255 视为指数 128，尾数带隐含的 1。尾数乘积为零的项（含无穷乘零）不参与。\isacode{fp32} 累加项的例子（8845HS 实测）：\isacode{0x7fffffff + 0xff800001} 得 \isacode{0x7ffffffd}，\isacode{0x7fc30001 - 0x7f800000} 得 \isacode{0x7f860003}，对 \isacode{0x7fffffff} 取负得 \isacode{0xff800001}。
-  \item 在 8845HS 上的实测（本次位值：Zero = \isacode{0x01}、Inf = \isacode{0x02}、Invalid = \isacode{0x04}、Tiny = \isacode{0x08}、Huge = \isacode{0x10}）。
-  \item \isacode{bf16} \isacode{vmul.f}、\isacode{crFPMask = 31}、\isacode{srFPFlags} 初值 0：Inf × 0 置 Invalid（\isacode{0x04}）；上溢（\isacode{0x7F7F × 0x7F7F}）置 Inf 与 Huge（\isacode{0x12}）；正规数相乘下溢（\isacode{0x0080 × 0x0080}）置 Zero 与 Tiny（\isacode{0x09}）；结果恰为零（\isacode{0 × 1.0}）只置 Zero（\isacode{0x01}）；次正规输入（\isacode{0x0001 × 0x0001}）得 \isacode{0x09}；正常输入不置位。
-  \item \isacode{crFPMask} 逐位过滤：只有掩码打开的位会被置上（例如上溢时掩码 \isacode{0x02} 只得 \isacode{0x02}、\isacode{0x10} 只得 \isacode{0x10}）。
-\end{itemize}
+  \item \isacode{bfloat16} 归约与异常状态（\href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} / \href{https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation}{XAPP1406}）：每个输出通道独立归约，按下文的步骤计算结果和标志。
 \end{enumerate}
+
+\textbf{浮点归约的步骤。} 参与归约的是各个 \isacode{bf16} 乘积和 \isacode{fp32} 累加项，都按精确值参与。
+
+\begin{enumerate}
+  \item 取每一项的指数和尾数。
+\begin{itemize}
+  \item 次正规数不刷零，其指数取 \isacode{−126}，尾数不带隐含的 1。
+  \item NaN 和无穷按编码参与：指数字段 255 视为指数 128，尾数带隐含的 1。
+  \item 乘积的指数取两个因子的指数之和，无须先归一化乘积。
+  \item 尾数乘积为零的项（含无穷乘零）不参与求和。
+\end{itemize}
+  \item 对齐求和。从非零乘积项和非零 \isacode{fp32} 累加项中取最大指数，将各项尾数按就近偶舍入对齐到共同的 23 位小数，再做一次定点求和。
+  \item 归一化和舍入。定点和不为零时，将它归一化，尾数按就近偶舍入，若有进位则指数加一。
+  \item 定结果，写回 \isacode{bm}。依次判断，取第一个成立的情形。
+\begin{itemize}
+  \item NaN：有 NaN 输入、无穷乘零或正负无穷相加。位模式为 \isacode{符号位 |\allowbreak{} 0x7f800000 |\allowbreak{} 尾数 |\allowbreak{} 1}，符号和尾数取自第 3 步的归一化结果。仅当归一化指数在 \isacode{−126..127} 时保留尾数，超出此区间时尾数清零。定点和为零时得 \isacode{0x7f800001}。
+  \item 无穷：有无穷项，结果为该符号的无穷。无穷乘非零次正规数也得无穷。
+  \item 零：定点和为零，结果为 \isacode{+0}。各项对齐舍入后恰好抵消、精确和却不为零时也是如此。
+  \item 上溢：有限值上溢，结果为无穷。
+  \item 下溢：第 3 步舍入后的指数小于 \isacode{−126}，结果为带符号的零，负值下溢得 \isacode{-0}。
+  \item 其余情形：结果为第 3 步得到的值。
+\end{itemize}
+  \item 置标志。每个通道按下表得到标志，各通道的标志按位或后，在 \isacode{E7} 与 \isacode{crFPMask} 按位与，再按位或入 \isacode{srFPFlags}。因此只有掩码打开的位会被置上。
+\end{enumerate}
+
+各标志的位值为 Zero = \isacode{0x01}、Inf = \isacode{0x02}、Invalid = \isacode{0x04}、Tiny = \isacode{0x08}、Huge = \isacode{0x10}（8845HS 实测）。
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{107.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{27.7mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{23.8mm}@{}}
+\toprule
+{\sffamily 第 4 步的结果} & {\sffamily 标志} & {\sffamily 值} \\
+\midrule
+\endhead
+NaN & Invalid & \isacode{0x04} \\
+无穷（来自无穷项） & Inf & \isacode{0x02} \\
+零，对齐舍入没有丢失非零位 & Zero & \isacode{0x01} \\
+零，对齐舍入丢失了非零位（即使舍入前各项的精确和已经为零） & Zero、Tiny & \isacode{0x09} \\
+上溢 & Inf、Huge & \isacode{0x12} \\
+下溢 & Zero、Tiny & \isacode{0x09} \\
+其余情形 & 无 & \isacode{0x00} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\textbf{浮点归约的例子。} 以下均为 8845HS 实测。
+
+\begin{itemize}
+  \item 次正规乘积：\isacode{vmac.f} 在 \isacode{conf = 0x3C} 时，通道累加项 \isacode{0x3C800002} 加上 \isacode{0x0001 × 0x7F00} 和一个零乘积，得 \isacode{0x3D000000}。
+  \item 舍入进位后不再下溢：四个值为 $2^{-128}$ 的乘积相加，再减去 $2^{-151}$。舍入前指数为 \isacode{−127}，舍入进位后得最小正规数 \isacode{0x00800000}，不置标志。
+  \item 丢位后抵消：同时累加 $1,-1,2^{-24},-2^{-24}$ 四个乘积，末两项在对齐时各丢一位，结果为 \isacode{+0}，标志为 \isacode{0x09}。将末两项改成 $2^{-23},-2^{-23}$ 时没有丢位，标志为 \isacode{0x01}。\isacode{vadd.f} 与 \isacode{vmac.f} 都是如此：丢位后抵消得 \isacode{+0} 和 \isacode{0x09}，无丢位的精确抵消只置 \isacode{Zero}（\isacode{0x01}）。
+  \item NaN 是否保留尾数：无穷乘零与五个值为 $2^{-128}$ 的乘积一起归约时，指数为 \isacode{−126}，保留尾数，得到 \isacode{0x7fa00001}。改为三个这样的乘积时，指数为 \isacode{−127}，得到 \isacode{0x7f800001}。
+  \item \isacode{fp32} 累加项中有 NaN 或无穷：\isacode{0x7fffffff + 0xff800001} 得 \isacode{0x7ffffffd}，\isacode{0x7fc30001 - 0x7f800000} 得 \isacode{0x7f860003}，对 \isacode{0x7fffffff} 取负得 \isacode{0xff800001}。
+  \item \isacode{crFPMask} 逐位过滤：上溢时，掩码 \isacode{0x02} 只得 \isacode{0x02}，\isacode{0x10} 只得 \isacode{0x10}。
+\end{itemize}
+
+\isacode{bf16} 的 \isacode{vmul.f} 在 \isacode{crFPMask = 31}、\isacode{srFPFlags} 初值为 0 时，标志如下。
+
+\begingroup\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{46.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{37.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{37.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{32.4mm}@{}}
+\toprule
+{\sffamily 输入} & {\sffamily 情形} & {\sffamily 标志} & {\sffamily 值} \\
+\midrule
+\endhead
+Inf × 0 & 无效运算 & Invalid & \isacode{0x04} \\
+\isacode{0x7F7F × 0x7F7F} & 上溢 & Inf、Huge & \isacode{0x12} \\
+\isacode{0x0080 × 0x0080} & 正规数相乘下溢 & Zero、Tiny & \isacode{0x09} \\
+\isacode{0 × 1.0} & 结果恰为零 & Zero & \isacode{0x01} \\
+\isacode{0x0001 × 0x0001} & 次正规输入 & Zero、Tiny & \isacode{0x09} \\
+正常输入 & 无异常 & 无 & \isacode{0x00} \\
+\bottomrule
+\end{longtable}
+\endgroup
 
 \par\medskip
 
@@ -599,7 +663,7 @@ for (int m = 0; m < 4; ++m) {
 
 整数和浮点形式都受 \isacode{conf} 控制。\isacode{zero\_\allowbreak{}acc} 置位时先将 \isacode{acc1} 视作零。\isacode{sub1}、\isacode{sub2} 置位时分别反转本条指令对 \isacode{acc1}、\isacode{acc2} 指定的加减极性。整数形式的通道宽由 \isacode{amode} 指定，结果按通道宽取模，\isacode{shift16} 置位时先将 \isacode{acc1} 左移 16 位。
 
-浮点加减与取负（\isacode{.f}）固定按 16 个 \isacode{fp32} 通道计算，忽略 \isacode{amode}。\isacode{shift16} 置位时，将上述 \isacode{acc1} 的 32 位位模式左移 16 位，丢弃移出的高位，再按 \isacode{fp32} 解释并应用加减极性。\isacode{acc2} 不移位。8845HS 实测，\isacode{acc1 = 0x40003F80} 经移位后为 \isacode{0x3F800000}，\isacode{vneg.f} 得 \isacode{0xBF800000}。同时置 \isacode{sub1} 时取负抵消，再置 \isacode{zero\_\allowbreak{}acc} 时得 \isacode{+0}。对齐、舍入、零的符号、NaN 的位模式和异常标志均按 §7.2.3 第 4 条处理，只是没有乘积项。\isacode{vneg.f} 也经过这一求和，不是只翻转符号位。8845HS 实测，对 \isacode{0x00000000}、\isacode{0x80000000} 取负都得 \isacode{+0}，对 \isacode{0x00000001} 取负得 \isacode{0x80000000}，对 \isacode{0x7f800001} 取负得 \isacode{0xff800001}。
+浮点加减与取负（\isacode{.f}）固定按 16 个 \isacode{fp32} 通道计算，忽略 \isacode{amode}。\isacode{shift16} 置位时，将上述 \isacode{acc1} 的 32 位位模式左移 16 位，丢弃移出的高位，再按 \isacode{fp32} 解释并应用加减极性。\isacode{acc2} 不移位。8845HS 实测，\isacode{acc1 = 0x40003F80} 经移位后为 \isacode{0x3F800000}，\isacode{vneg.f} 得 \isacode{0xBF800000}。同时置 \isacode{sub1} 时取负抵消，再置 \isacode{zero\_\allowbreak{}acc} 时得 \isacode{+0}。对齐、舍入、零的符号、NaN 的位模式和异常标志均按 §7.2.3 的浮点归约步骤处理，只是没有乘积项。\isacode{vneg.f} 也经过这一求和，不是只翻转符号位。8845HS 实测，对 \isacode{0x00000000}、\isacode{0x80000000} 取负都得 \isacode{+0}，对 \isacode{0x00000001} 取负得 \isacode{0x80000000}，对 \isacode{0x7f800001} 取负得 \isacode{0xff800001}。
 
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{31.4mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{14.8mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{42.5mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{7.2mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{53.5mm}@{}}
