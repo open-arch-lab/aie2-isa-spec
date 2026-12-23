@@ -298,13 +298,19 @@ struct SparseBlock {
     bool overflow;
 };
 
+// Bytes of a sparse record before padding. A payload that pads to 64 bytes counts as zero.
+constexpr uint32_t sparse_record_bytes(uint64_t mask) {
+    const uint32_t selected = std::popcount(mask);
+    return sizeof(mask) + selected - (selected > 60 ? 64 : 0);
+}
+
 inline SparseBlock sparse_pop(std::span<const std::byte>& stream, SparseElement element) {
     constexpr size_t mask_size = sizeof(uint64_t);
     if (stream.size() < mask_size) {
         throw std::out_of_range("sparse stream underflow");
     }
     SparseBlock block{read_element<uint64_t>(stream, 0), {}, false};
-    const size_t block_size = (mask_size + std::popcount(block.mask) + 3) & ~size_t{3};
+    const size_t block_size = (sparse_record_bytes(block.mask) + 3) & ~size_t{3};
     if (stream.size() < block_size) {
         throw std::out_of_range("sparse stream underflow");
     }
@@ -389,9 +395,9 @@ inline std::optional<SparseBlock> sparse_read(State& state, Word20& pointer,
     }
     if (pop && buffered >= mask_size) {
         const auto mask = read_element<uint64_t>(block, 0);
-        const size_t consumed = (mask_size + std::popcount(mask) + 3) & ~size_t{3};
+        const size_t consumed = (sparse_record_bytes(mask) + 3) & ~size_t{3};
         fifo.erase(fifo.begin(), fifo.begin() + std::min(consumed, fifo.size()));
-        state.dp = advance_dp(state.dp, mask_size + std::popcount(mask));
+        state.dp = advance_dp(state.dp, sparse_record_bytes(mask));
     }
     return result;
 }

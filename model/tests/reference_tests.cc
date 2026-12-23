@@ -231,6 +231,50 @@ void agu_steps() {
         require(tail && tail->mask == 0x300000001 && tail->data[0] == 0x11 &&
                 sparse_state.dp.value() == 56, "the sparse cursor advances independently of DP");
     }
+    {
+        // Each record is followed by a different marker mask at every candidate position.
+        struct Length { unsigned count, cursor, dp_aligned, dp_offset_one; };
+        const auto pop_once = [](uint64_t mask, unsigned low, std::optional<SparseElement> element) {
+            State loaded;
+            for (unsigned byte = 0; byte < 128; ++byte) {
+                store_local(loaded, byte, uint8_t(1 + byte / 4));
+            }
+            if (element) {
+                store_local(loaded, 0, mask);
+            } else {
+                store_local(loaded, 0, uint32_t(mask));
+            }
+            Word20 ptr = low;
+            compression_reset(loaded, ptr);
+            for (unsigned line = 0; line < 3; ++line) {
+                compression_fill(loaded, ptr);
+            }
+            if (element) {
+                sparse_read(loaded, ptr, *element, true);
+            } else {
+                compression_read(loaded, ptr, true);
+            }
+            const auto word = std::to_integer<unsigned>(loaded.decompression.front());
+            return std::pair{4 * (word - 1), loaded.dp.value()};
+        };
+        const auto check = [&](const Length& row, unsigned bits, std::optional<SparseElement> element,
+                               const char* message) {
+            const uint64_t mask = ~uint64_t{0} >> (64 - row.count);
+            require(pop_once(mask, 0, element) == std::pair{row.cursor, row.dp_aligned} &&
+                    pop_once(mask << (bits - row.count), 1, element) ==
+                        std::pair{row.cursor, row.dp_offset_one}, message);
+        };
+        for (const auto& row : {Length{57, 68, 68, 68}, Length{60, 68, 68, 72}, Length{61, 8, 8, 8},
+                                Length{62, 8, 8, 8}, Length{63, 8, 8, 8}, Length{64, 8, 8, 12}}) {
+            check(row, 64, SparseElement::i8, "a sparse payload padded to 64 bytes counts as zero");
+        }
+        for (const auto element : {SparseElement::i4, SparseElement::i16}) {
+            check({64, 8, 8, 12}, 64, element, "an all-ones sparse mask advances past the mask only");
+        }
+        for (const auto& row : {Length{29, 36, 36, 36}, Length{31, 36, 36, 36}, Length{32, 36, 36, 40}}) {
+            check(row, 32, std::nullopt, "a full compressed payload does not wrap");
+        }
+    }
 
     Word20 read_pointer = 28;
     store_local(state, 28, 0xffffffffu);
