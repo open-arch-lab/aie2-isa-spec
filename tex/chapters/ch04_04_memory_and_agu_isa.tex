@@ -1,7 +1,7 @@
 % Auto-generated from 04_memory_and_agu_isa.md by build_spec.py — DO NOT EDIT BY HAND
 \chapter{访存指令}\label{ch:04_memory_and_agu_isa}
 
-每个 Tile 的 64 KB 数据存储在程序员视角下分为 4 个 16 KB Bank，每个 Bank 由两个 128 位宽的物理 Bank 按 16 B 交错组成，见 §1.2.1。核心每拍最多可经 \isacode{lda}（21-bit 槽，256-bit 读）、\isacode{ldb}（16-bit 槽，256-bit 读）和 \isacode{st}（21-bit 槽，256-bit 写）三个访存槽各发起一次访问。同拍多个请求争用同一物理 Bank 时，轮转仲裁每拍放行一个，其余请求方停顿 1 拍后重试（256 位访问占用一个 16 KB Bank 的两个物理 Bank，32 位和 128 位访问只占用地址位 \isacode{[4]} 所选的一个，见 §1.2.1 和 \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 26 页）。每个槽有独立的 20-bit 三维 AGU，在同一拍内更新指针和维度计数器，不占用算术槽。
+每个 Tile 的 64 KB 数据存储在程序员视角下分为 4 个 16 KB Bank，每个 Bank 由两个 128 位宽的物理 Bank 按 16 B 交错组成，见 §1.2.1。核心每拍最多可经 \isacode{lda}（21-bit 槽，256-bit 读）、\isacode{ldb}（16-bit 槽，256-bit 读）和 \isacode{st}（21-bit 槽，256-bit 写）三个访存槽各发起一次访问。同拍多个请求争用同一物理 Bank 时，轮转仲裁每拍放行一个，其余请求方停顿 1 拍后重试（256 位访问占用一个 16 KB Bank 的两个物理 Bank，128 位和更窄的访问只占用地址位 \isacode{[4]} 所选的一个，见 §1.2.1 和 \href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} 第 26 页）。每个槽有独立的 20-bit 三维 AGU，在同一拍内更新指针和维度计数器，不占用算术槽。
 
 访存通道还附带格式转换：\isacode{lda} 支持 \isacode{UPS} 和 \isacode{bf16\ensuremath{\rightarrow}fp32}；\isacode{ldb} 支持 4b/8b \isacode{UNPACK}、\isacode{4X} 子字聚集和 2:4 稀疏解压 \isacode{SPARSE/\allowbreak{}COMPR}；\isacode{st} 支持 \isacode{SRS}、\isacode{PACK} 和 \isacode{fp32\ensuremath{\rightarrow}bf16}。
 
@@ -493,7 +493,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 
 \textbf{读计时器与停顿的先后。} 以引起停顿的指令所在的包为第 0 包，各包读到的时间如下（8845HS 实测）。
 
-等锁的 \isacode{acq} 与同拍的存储体冲突，结果相同：
+等锁的 \isacode{acq} 与同拍的 Bank 冲突，结果相同：
 
 \begin{itemize}
   \item 第 0 包和更早的包中，以下两种读法都读到停顿前的时间。
@@ -516,7 +516,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 数据寄存器是本条要更新的 \isacode{pN} 或 \isacode{dc} 时，架构不保证，8845HS 实测如下：
 
 \begin{itemize}
-  \item \isacode{lda} 最后写入加载数据的低 20 位，覆盖该寄存器的地址更新结果。
+  \item \isacode{lda} 最后写入加载数据的低 20 位，覆盖该寄存器的地址更新结果。以 \isacode{lda} 所在的包为第 0 包，第 1～6 包读该寄存器得到地址更新后的值，第 7 包起得到加载数据的低 20 位。
   \item \isacode{st} 存入更新前的寄存器值，地址更新照常写回。
 \end{itemize}
 
@@ -902,26 +902,34 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.s16.s8} & \isacode{sgn=1,\allowbreak{} sz=1} & \isacode{\$dst \ensuremath{\in} x0..11} & — & 7 拍 & 从内存读 32B（32×\isacode{int8}），逐元素有符号扩展为 32×\isacode{int16} 写入 512b \isacode{\$dst} \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.d8.d4} & \isacode{sgn=0,\allowbreak{} sz=0} & \isacode{\$dst \ensuremath{\in} x0..11} & 读 \isacode{crUnpackSign} (\isacode{E7}) & 7 拍 & 按 \isacode{crUnpackSign}（\isacode{1}=有符号，\isacode{0}=零扩展）将 64×\isacode{4b} 解包为 64×\isacode{8b} \\
 \isacode{vldb[.2d/\allowbreak{}.3d].unpack.d16.d8} & \isacode{sgn=0,\allowbreak{} sz=1} & \isacode{\$dst \ensuremath{\in} x0..11} & 读 \isacode{crUnpackSign} (\isacode{E7}) & 7 拍 & 按 \isacode{crUnpackSign} 将 32×\isacode{8b} 解包为 32×\isacode{16b} \\
-\isacode{vldb.compr.\{\allowbreak{}reset,\allowbreak{}fill\} [\$ptr]} & \isacode{smode=00}, \isacode{op=10(reset),\allowbreak{}00(fill)} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp} (\isacode{E6}) & 6 拍 & 从 \isacode{\$ptr \& \textasciitilde{}31} 预取 32B 入解压缓冲（缓冲未满时 \isacode{\$ptr += 32}）；\isacode{reset} 清空 FIFO、置 \isacode{dp = orig\_\allowbreak{}ptr}，从首行偏移 \isacode{orig\_\allowbreak{}ptr \& 0x1C} 处开始读取 \\
-\isacode{vldb.compr.\{\allowbreak{}peek,\allowbreak{}pop\} \$w,\allowbreak{} [\$ptr]} & \isacode{smode=00}, \isacode{op=11(peek),\allowbreak{}01(pop)} & \isacode{\$w \ensuremath{\in} wl/\allowbreak{}wh} & 写 \isacode{srCompr\_\allowbreak{}uf}, \isacode{dp} & 7 拍 & 同样尝试从 \isacode{\$ptr} 补充 32B（未满时 \isacode{\$ptr += 32}）；按 32b 掩码解压产出 32B（\isacode{peek} 保持 \isacode{dp}；\isacode{pop} 推进 \isacode{dp = (dp + 4 + popcnt(mask) + 3) \& \textasciitilde{}3}。本条补充前的余量小于该记录长度时，\isacode{peek}、\isacode{pop} 均置 \isacode{srCompr\_\allowbreak{}uf}） \\
-\isacode{vldb.sparse.\{\allowbreak{}reset,\allowbreak{}fill\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} [\$ptr]} & \isacode{smode=01(4b),\allowbreak{}10(8b),\allowbreak{}11(16b)}; \isacode{op=10/\allowbreak{}00} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp} & 6 拍 & 同上初始化/预取 32B 入解压缓冲（未满时 \isacode{\$ptr += 32}），面向 2:4 稀疏流 \\
-\isacode{vldb.sparse.\{\allowbreak{}peek,\allowbreak{}pop\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} \$qw,\allowbreak{} [\$ptr]} & \isacode{smode=01/\allowbreak{}10/\allowbreak{}11}, \isacode{op=11/\allowbreak{}01} & \isacode{\$qw \ensuremath{\in} qwl0..3,\allowbreak{} qwh0..3} & 写 \isacode{srSparse\_\allowbreak{}of,\allowbreak{} srCompr\_\allowbreak{}uf,\allowbreak{} dp} & 7 拍 & 尝试补充 32B，并从补充前的缓冲内容中解析一条记录（64b 掩码和其后的非零字节），装入 320b \isacode{qwl/\allowbreak{}qwh}：掩码写入 \isacode{q} 的对应一半，数据按表后的规则展开成 256b 写入 \isacode{x} 的对应一半（\isacode{pop} 推进 \isacode{dp = (dp + 8 + n + 3) \& \textasciitilde{}3}，\isacode{n} 由掩码的置位数决定，见下文第 3 条。每组选中超过 2 个时该组数据为零，不从流中取字节，置 \isacode{srSparse\_\allowbreak{}of}，\isacode{n} 仍按原掩码计算。\isacode{.16} 每元素占 2 位掩码。本条补充前的余量不超过 64B 时，\isacode{peek}、\isacode{pop} 均置 \isacode{srCompr\_\allowbreak{}uf}） \\
+\isacode{vldb.compr.\{\allowbreak{}reset,\allowbreak{}fill\} [\$ptr]} & \isacode{smode=00}, \isacode{op=10(reset),\allowbreak{}00(fill)} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp} (\isacode{E6}) & 6 拍 & 从 \isacode{\$ptr \& \textasciitilde{}31} 预取 32B 入解压缓冲，\isacode{\$ptr += 32}。\isacode{fill} 只在缓冲未满时预取，\isacode{reset} 总是预取。\isacode{reset} 丢弃未读的数据，环中的旧字节保留，并置 \isacode{dp = orig\_\allowbreak{}ptr}，从首行偏移 \isacode{orig\_\allowbreak{}ptr \& 0x1C} 处开始读取 \\
+\isacode{vldb.compr.\{\allowbreak{}peek,\allowbreak{}pop\} \$w,\allowbreak{} [\$ptr]} & \isacode{smode=00}, \isacode{op=11(peek),\allowbreak{}01(pop)} & \isacode{\$w \ensuremath{\in} wl/\allowbreak{}wh} & 写 \isacode{srCompr\_\allowbreak{}uf}, \isacode{dp} & 7 拍 & 同样尝试从 \isacode{\$ptr} 补充 32B（未满时 \isacode{\$ptr += 32}）；按 32b 掩码解压产出 32B（\isacode{peek} 保持 \isacode{dp}；\isacode{pop} 推进 \isacode{dp = (dp + 4 + popcnt(mask) + 3) \& \textasciitilde{}3}。本条补充前的余量大于 \isacode{-32B} 且小于该记录长度时，\isacode{peek}、\isacode{pop} 均置 \isacode{srCompr\_\allowbreak{}uf}） \\
+\isacode{vldb.sparse.\{\allowbreak{}reset,\allowbreak{}fill\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} [\$ptr]} & \isacode{smode=01(4b),\allowbreak{}10(8b),\allowbreak{}11(16b)}; \isacode{op=10/\allowbreak{}00} & \isacode{\$ptr \ensuremath{\in} p0..7} & 读写 \isacode{dp} & 6 拍 & 同上初始化/预取 32B 入解压缓冲，面向 2:4 稀疏流 \\
+\isacode{vldb.sparse.\{\allowbreak{}peek,\allowbreak{}pop\}.\{\allowbreak{}4,\allowbreak{}8,\allowbreak{}16\} \$qw,\allowbreak{} [\$ptr]} & \isacode{smode=01/\allowbreak{}10/\allowbreak{}11}, \isacode{op=11/\allowbreak{}01} & \isacode{\$qw \ensuremath{\in} qwl0..3,\allowbreak{} qwh0..3} & 写 \isacode{srSparse\_\allowbreak{}of,\allowbreak{} srCompr\_\allowbreak{}uf,\allowbreak{} dp} & 7 拍 & 尝试补充 32B，并从补充前的缓冲内容中解析一条记录（64b 掩码和其后的非零字节），装入 320b \isacode{qwl/\allowbreak{}qwh}：掩码写入 \isacode{q} 的对应一半，数据按表后的规则展开成 256b 写入 \isacode{x} 的对应一半（\isacode{pop} 推进 \isacode{dp = (dp + 8 + n + 3) \& \textasciitilde{}3}，\isacode{n} 由掩码的置位数决定，见下文第 3 条。每组选中超过 2 个时该组数据为零，不从流中取字节，置 \isacode{srSparse\_\allowbreak{}of}，\isacode{n} 仍按原掩码计算。\isacode{.16} 每元素占 2 位掩码。本条补充前的余量大于 \isacode{-32B} 且不超过 64B 时，\isacode{peek}、\isacode{pop} 均置 \isacode{srCompr\_\allowbreak{}uf}） \\
 \bottomrule
 \end{longtable}
 \endgroup
 
 压缩与稀疏加载的软件可见规则是：\isacode{reset} 之后，须先用 \isacode{fill}（及 \isacode{reset} 自身的预取）让缓冲中有足够数据，\isacode{peek}/\isacode{pop} 才能产出有效结果；\isacode{srCompr\_\allowbreak{}uf} 的置位条件见上表。两类流的 \isacode{reset}、\isacode{fill} 都不清除 \isacode{srCompr\_\allowbreak{}uf} 和 \isacode{srSparse\_\allowbreak{}of}。\href{https://download.amd.com/docnav/aiengine/xilinx2026_2/aiengine_ml_intrinsics/intrinsics/group__intr__compressed__load.html}{UG1583} 给出的初始化流程是 \isacode{reset} 后再发 4～5 次 \isacode{fill}。
 
-\textbf{补充与余量。} 解压缓冲是容量 320B 的环，两类流共用（8845HS 实测）。余量是已补充而尚未读取的字节数，从内部读取位置算起。\isacode{reset} 之后，内部读取位置在首行中的偏移是 \isacode{orig\_\allowbreak{}ptr \& 0x1C}。
+\textbf{补充与余量。} 解压缓冲是容量 320B 的环，两类流共用（8845HS 实测）。余量是已补充而尚未读取的字节数，等于补充位置减去内部读取位置。\isacode{reset} 之后，内部读取位置在首行中的偏移是 \isacode{orig\_\allowbreak{}ptr \& 0x1C}，余量是 \isacode{32 - (orig\_\allowbreak{}ptr \& 0x1C)}。
+
+读取位置越过已补充的数据时，余量为负，以后的补充从这个负数往上加。例如余量为 12B 时弹出一条 52B 的记录，余量变为 \isacode{12 + 32 - 52 = -8B}，再补充一次为 24B。补足以后，读取从原来的位置继续，不跳到新补充的行首。8845HS 实测了稀疏流越过 8B、16B、28B，压缩流越过 4B、16B、32B，以及先用稀疏流越过 8B、16B、28B 再按压缩流读取。
 
 \begin{enumerate}
-  \item \isacode{fill}、\isacode{peek}、\isacode{pop} 在消费之前检查余量。余量不超过 288B 时从 \isacode{\$ptr \& \textasciitilde{}31} 取 32B，并将指针加 32。余量更大时不取，指针不变。读取位置已经越过已补充的数据时，仍照常取 32B 并将指针加 32（8845HS 实测了越过 8B 的情形）。上表的“缓冲未满”即指这一条件。
+  \item \isacode{fill}、\isacode{peek}、\isacode{pop} 在消费之前检查余量。余量不超过 288B 时从 \isacode{\$ptr \& \textasciitilde{}31} 取 32B，并将指针加 32。余量更大时不取，指针不变。上表的“缓冲未满”即指这一条件。余量为负时同样取 32B 并将指针加 32，只有读取位置领先一整圈时例外，见本列表之后的说明。\isacode{reset} 不检查余量，余量为 320B 时也取 32B 并将指针加 32（8845HS 实测）。
   \item 本条补充的 32B 和本条 \isacode{pop} 腾出的空间，都从下一条 \isacode{fill}、\isacode{peek}、\isacode{pop} 起才能使用。
   \item 记录长度为压缩流 \isacode{(4 + popcnt(mask) + 3) \& \textasciitilde{}3}、稀疏流 \isacode{(8 + n + 3) \& \textasciitilde{}3}。\isacode{popcnt(mask)} 不超过 60 时，\isacode{n = popcnt(mask)}，为 61～64 时，\isacode{n = popcnt(mask) - 64}，记录长度只有掩码的 8B（这类掩码的结果不应使用，见下文）。压缩流没有这种回绕，掩码全为 1 时记录长度为 36B。本条补充前的余量不小于记录长度时，结果完整有效。后续各条仍分别按各自补充前的余量判断。
-  \item 稀疏流在余量不超过 64B 时就置 \isacode{srCompr\_\allowbreak{}uf}，即使本条记录完整也可能置位，不能据此判定数据无效。
+  \item 两类流都只在本条补充前的余量大于 \isacode{-32B} 时才可能置 \isacode{srCompr\_\allowbreak{}uf}。稀疏流的上限是 64B，记录完整时也可能置位。压缩流的上限是本条的记录长度。余量不大于 \isacode{-32B} 时数据无效，却不置位，因此不能单凭 \isacode{srCompr\_\allowbreak{}uf} 判断数据是否有效。实测如下：
+\begin{itemize}
+  \item 稀疏流 \isacode{.4}、\isacode{.8}、\isacode{.16} 的 \isacode{peek} 在 \isacode{-28B} 和 64B 时置位，在 \isacode{-32B}、\isacode{-36B}、\isacode{-64B} 和 68B 时不置位（8845HS 实测）。\isacode{pop} 相同，依据是 \href{https://github.com/FIM43-Redeye/xdna-emu/tree/ef15a7278899826ee3a8aeb9a9c765e8bcb576e7/tools/golden/silicon}{xdna-emu} 公开的 NPU1 实机采集 \isacode{vec\_\allowbreak{}sparseload\_\allowbreak{}*}。
+  \item 压缩流的 \isacode{peek}、\isacode{pop} 从 0B 到 \isacode{-28B} 每隔 4B 都置位，从 \isacode{-32B} 到 \isacode{-356B} 的 11 个测点都不置位（8845HS 实测）。
+\end{itemize}
   \item 余量小于记录长度时，软件不得使用本条结果。8845HS 实测，缺少的掩码和数据字节取自本条补充前环中同一位置的旧内容。掩码部分缺失时，新旧字节拼成掩码，全部缺失时使用旧掩码。\isacode{pop} 仍按实际读到的掩码计算长度、推进读取位置并更新 \isacode{dp}。此后继续 \isacode{pop}，按推进后的位置读取，仍缺少的字节也取环中旧内容。
-  \item \isacode{reset} 不改变环的写入位置。新数据接着上一次补充的位置写入，内部读取位置改到新写入的首行。写入位置只影响第 5 条中旧内容的取值，不影响完整有效的结果。8845HS 实测了再次 \isacode{reset} 之前已补充 10、11、13、14 行的四种情形。
+  \item \isacode{reset} 不清除环中的字节，也不改变环的写入位置。新数据接着上一次补充的位置写入，内部读取位置改到新写入的首行。写入位置只影响第 5 条中旧内容的取值，不影响完整有效的结果。8845HS 实测了再次 \isacode{reset} 之前已补充 10、11、13、14 行的四种情形。
 \end{enumerate}
+
+\textbf{读取位置领先一整圈。} 8845HS 实测，压缩流余量为 \isacode{-320B} 时，\isacode{peek} 和 \isacode{pop} 都不取数据，指针不变，\isacode{pop} 仍推进读取位置和 \isacode{dp}。余量为 \isacode{-316B} 和 \isacode{-356B} 时照常补充。据此推断，读写位置相差整整一圈时按写满处理，余量从 \isacode{-351B} 到 \isacode{-320B} 都不补充。这一范围只测过 \isacode{-320B}，稀疏流没有测过领先整圈的情形。
 
 \textbf{稀疏数据的展开。} 掩码每 4 个元素位置为一组，每组在 256 位结果中占 2 个槽。非零字节按掩码位号从低到高依次取用：
 
@@ -953,7 +961,7 @@ for (int g = 0; g < 16 / B; ++g) {
 
 \isacode{reset} 将原指针值原样写入 \isacode{dp}，但缓冲内部从原指针向下对齐到 4B 的位置开始读取。每次 \isacode{pop} 将内部读取位置推进一个完整的记录长度。\isacode{dp} 则先加掩码字节数和 \isacode{popcnt(mask)}（稀疏流为 \isacode{n}），再向上对齐到 4B，取低 20 位。例如压缩流从 \isacode{0x7E15D} 开始，首条掩码从 \isacode{0x7E15C} 读取。掩码中有 4 个置位时，下一条掩码从 \isacode{0x7E164} 读取，而 \isacode{dp} 已变为 \isacode{0x7E168}（8845HS 实测）。
 
-稀疏流的置位数在 61～64 时，至少有一组选中超过 2 个，\isacode{srSparse\_\allowbreak{}of} 必定置位，软件不应使用这类掩码。8845HS 上，\isacode{.8} 的掩码从 \isacode{0x7E001} 开始时，内部读取位置和 \isacode{dp} 如下：
+稀疏流的置位数在 61～64 时，至少有一组选中超过 2 个，\isacode{srSparse\_\allowbreak{}of} 必定置位，软件不应使用这类掩码。此时记录中没有数据字节，而 \isacode{.4}、\isacode{.8} 的置位数为 61 或 62 时，仍可能有选中不超过 2 个的组要取数据，取到的值没有规定。8845HS 上，\isacode{.8} 的掩码从 \isacode{0x7E001} 开始时，内部读取位置和 \isacode{dp} 如下：
 
 \begingroup\setlength{\tabcolsep}{5pt}
 \begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{34.3mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{62.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{62.1mm}@{}}
@@ -974,7 +982,7 @@ for (int g = 0; g < 16 / B; ++g) {
 软件改写 \isacode{dp} 不改变解压缓冲中下一次读取的位置，换流须用 \isacode{reset}。8845HS 实测覆盖未执行 \isacode{reset} 的稀疏加载。压缩加载按共用解压缓冲推断，同一序列中先 \isacode{reset} 再改写 \isacode{dp} 的行为尚未验证。
 
 \begin{isanote}{说明}
-实现说明（非规范性）：参考模型采用上述容量和补充条件，余量小于记录长度时返回未定，不模拟环中的旧内容。
+实现说明（非规范性）：参考模型采用上述容量和补充条件，余量小于记录长度时返回未定，不模拟环中的旧内容。读到不完整的掩码时，这条指令的指针和 \isacode{srCompr\_\allowbreak{}uf} 仍按执行前的余量给出。如果这条指令是 \isacode{pop}，模型得不到记录长度，读取位置和余量在下一次 \isacode{reset} 之前都未知。
 \end{isanote}
 
 \par\medskip

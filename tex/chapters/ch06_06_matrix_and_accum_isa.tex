@@ -422,7 +422,7 @@ for (int m = 0; m < 4; ++m) {
   \item \isacode{bfloat16} 归约与异常状态（\href{https://docs.amd.com/r/en-US/am020-versal-aie-ml}{AM020} / \href{https://docs.amd.com/r/en-US/xapp1406-aie-ml-fp-computation}{XAPP1406}）：每个输出通道独立归约，按下文的步骤计算结果和标志。
 \end{enumerate}
 
-\textbf{浮点归约的步骤。} 参与归约的是各个 \isacode{bf16} 乘积和 \isacode{fp32} 累加项，都按精确值参与。
+\textbf{浮点归约的步骤。} 参与归约的是各个 \isacode{bf16} 乘积和 \isacode{fp32} 累加项。乘积不先舍入成 \isacode{fp32}，对齐时的舍入见第 2 步。
 
 \begin{enumerate}
   \item 取每一项的指数和尾数。
@@ -439,7 +439,7 @@ for (int m = 0; m < 4; ++m) {
   \item NaN：有 NaN 输入、无穷乘零或正负无穷相加。位模式为 \isacode{符号位 |\allowbreak{} 0x7f800000 |\allowbreak{} 尾数 |\allowbreak{} 1}，符号和尾数取自第 3 步的归一化结果。仅当归一化指数在 \isacode{−126..127} 时保留尾数，超出此区间时尾数清零。定点和为零时得 \isacode{0x7f800001}。
   \item 无穷：有无穷项，结果为该符号的无穷。无穷乘非零次正规数也得无穷。
   \item 零：定点和为零，结果为 \isacode{+0}。各项对齐舍入后恰好抵消、精确和却不为零时也是如此。
-  \item 上溢：有限值上溢，结果为无穷。
+  \item 上溢：第 3 步舍入后的指数大于 \isacode{127}，结果为无穷。
   \item 下溢：第 3 步舍入后的指数小于 \isacode{−126}，结果为带符号的零，负值下溢得 \isacode{-0}。
   \item 其余情形：结果为第 3 步得到的值。
 \end{itemize}
