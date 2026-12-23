@@ -917,10 +917,10 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
 读取位置越过已补充的数据时，余量为负，以后的补充从这个负数往上加。例如余量为 12B 时弹出一条 52B 的记录，余量变为 \isacode{12 + 32 - 52 = -8B}，再补充一次为 24B。补足以后，读取从原来的位置继续，不跳到新补充的行首。8845HS 实测了稀疏流越过 8B、16B、28B，压缩流越过 4B、16B、32B，以及先用稀疏流越过 8B、16B、28B 再按压缩流读取。
 
 \begin{enumerate}
-  \item \isacode{fill}、\isacode{peek}、\isacode{pop} 在消费之前检查余量。余量不超过 288B 时从 \isacode{\$ptr \& \textasciitilde{}31} 取 32B，并将指针加 32。余量更大时不取，指针不变。上表的“缓冲未满”即指这一条件。余量为负时同样取 32B 并将指针加 32，只有读取位置领先一整圈时例外，见本列表之后的说明。\isacode{reset} 不检查余量，余量为 320B 时也取 32B 并将指针加 32（8845HS 实测）。
+  \item \isacode{fill}、\isacode{peek}、\isacode{pop} 在消费之前检查余量。余量不超过 288B 时从 \isacode{\$ptr \& \textasciitilde{}31} 取 32B，并将指针加 32。余量更大时不取，指针不变。余量为负且不低于 \isacode{-356B} 时同样取 32B 并将指针加 32，其中 \isacode{-351B} 到 \isacode{-320B} 之间例外，见本列表之后的说明。上表的“缓冲未满”指余量不超过 288B，且不属于这一例外。\isacode{reset} 不检查余量，余量为 320B 时也取 32B 并将指针加 32（8845HS 实测）。
   \item 本条补充的 32B 和本条 \isacode{pop} 腾出的空间，都从下一条 \isacode{fill}、\isacode{peek}、\isacode{pop} 起才能使用。
   \item 记录长度为压缩流 \isacode{(4 + popcnt(mask) + 3) \& \textasciitilde{}3}、稀疏流 \isacode{(8 + n + 3) \& \textasciitilde{}3}。\isacode{popcnt(mask)} 不超过 60 时，\isacode{n = popcnt(mask)}，为 61～64 时，\isacode{n = popcnt(mask) - 64}，记录长度只有掩码的 8B（这类掩码的结果不应使用，见下文）。压缩流没有这种回绕，掩码全为 1 时记录长度为 36B。本条补充前的余量不小于记录长度时，结果完整有效。后续各条仍分别按各自补充前的余量判断。
-  \item 两类流都只在本条补充前的余量大于 \isacode{-32B} 时才可能置 \isacode{srCompr\_\allowbreak{}uf}。稀疏流的上限是 64B，记录完整时也可能置位。压缩流的上限是本条的记录长度。余量不大于 \isacode{-32B} 时数据无效，却不置位，因此不能单凭 \isacode{srCompr\_\allowbreak{}uf} 判断数据是否有效。实测如下：
+  \item 两类流都只在本条补充前的余量大于 \isacode{-32B} 时才可能置 \isacode{srCompr\_\allowbreak{}uf}。此外，稀疏流要求余量不超过 64B，记录完整时也可能置位。压缩流要求余量小于本条的记录长度。余量不大于 \isacode{-32B} 时数据无效，却不置位，因此不能单凭 \isacode{srCompr\_\allowbreak{}uf} 判断数据是否有效。实测如下：
 \begin{itemize}
   \item 稀疏流 \isacode{.4}、\isacode{.8}、\isacode{.16} 的 \isacode{peek} 在 \isacode{-28B} 和 64B 时置位，在 \isacode{-32B}、\isacode{-36B}、\isacode{-64B} 和 68B 时不置位（8845HS 实测）。\isacode{pop} 相同，依据是 \href{https://github.com/FIM43-Redeye/xdna-emu/tree/ef15a7278899826ee3a8aeb9a9c765e8bcb576e7/tools/golden/silicon}{xdna-emu} 公开的 NPU1 实机采集 \isacode{vec\_\allowbreak{}sparseload\_\allowbreak{}*}。
   \item 压缩流的 \isacode{peek}、\isacode{pop} 从 0B 到 \isacode{-28B} 每隔 4B 都置位，从 \isacode{-32B} 到 \isacode{-356B} 的 11 个测点都不置位（8845HS 实测）。
@@ -929,7 +929,7 @@ uint20_t agu_step_3d(uint20_t &p, int k /* 0..3 */) {
   \item \isacode{reset} 不清除环中的字节，也不改变环的写入位置。新数据接着上一次补充的位置写入，内部读取位置改到新写入的首行。写入位置只影响第 5 条中旧内容的取值，不影响完整有效的结果。8845HS 实测了再次 \isacode{reset} 之前已补充 10、11、13、14 行的四种情形。
 \end{enumerate}
 
-\textbf{读取位置领先一整圈。} 8845HS 实测，压缩流余量为 \isacode{-320B} 时，\isacode{peek} 和 \isacode{pop} 都不取数据，指针不变，\isacode{pop} 仍推进读取位置和 \isacode{dp}。余量为 \isacode{-316B} 和 \isacode{-356B} 时照常补充。据此推断，读写位置相差整整一圈时按写满处理，余量从 \isacode{-351B} 到 \isacode{-320B} 都不补充。这一范围只测过 \isacode{-320B}，稀疏流没有测过领先整圈的情形。
+\textbf{余量在 \isacode{-351B} 到 \isacode{-320B} 之间。} 8845HS 实测，压缩流余量为 \isacode{-320B} 时，\isacode{peek} 和 \isacode{pop} 都不补充，指针不变，\isacode{pop} 仍推进读取位置和 \isacode{dp}。这时的目的寄存器没有观察。余量为 \isacode{-316B} 和 \isacode{-356B} 时照常补充。据此推断，读取位置所在的 32B 行领先写入位置整整一圈时按写满处理，因此余量从 \isacode{-351B} 到 \isacode{-320B} 时，\isacode{fill}、\isacode{peek}、\isacode{pop} 都不补充。这一范围只测过压缩流在 \isacode{-320B} 时的 \isacode{peek} 和 \isacode{pop}，稀疏流没有测过。补充前余量低于 \isacode{-356B} 的操作也没有测过。
 
 \textbf{稀疏数据的展开。} 掩码每 4 个元素位置为一组，每组在 256 位结果中占 2 个槽。非零字节按掩码位号从低到高依次取用：
 
