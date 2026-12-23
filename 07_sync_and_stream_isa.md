@@ -97,7 +97,7 @@ Slot: st (21-bit) | Format: AIE2_mv_mcd_inst_st (VMOV MCD, $src — 512b Write)
      4b          5b         4b            6b        1b  1b
 ```
 
-`src[1:0]` 为 `00` 时源是 `x`，`bm` 源的 `src[0]` 为 `1`（§6.1.2）。`src[1:0] = 10` 时不编码 `vmov MCD`，`src[5:2]` 为 0～11 时编码 `vpack.d4.d8 wh0, $x`（§6.4.1）。
+`src[1:0]` 为 `00` 时源是 `x`，`bm` 源的 `src[0]` 为 `1`（§6.1.2）。`src[1:0] = 10` 时不编码 `vmov MCD`，`src[5:2]` 为 0～11 时编码 `vpack.d4.d8 wh0, $x`（§6.4.1），为 12～15 时是保留编码，未分配给其他指令。
 
 ### 8.2.2 Cascade 读写变体表
 
