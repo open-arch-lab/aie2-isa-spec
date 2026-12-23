@@ -111,6 +111,8 @@ struct State {
     std::array<uint8_t, 64> locks{};
     uint64_t lock_overflow = 0, lock_underflow = 0;
     std::deque<std::byte> decompression{};
+    // Bytes the reader has moved past the fetched data. Nonzero only while the buffer is empty.
+    size_t decompression_overrun = 0;
     bool decompression_position_known = true;
     std::deque<StreamWord> stream{};
     StreamWord stream_last{};

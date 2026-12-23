@@ -219,12 +219,20 @@ inline std::array<std::byte, 32> vldb_4x(std::span<const std::byte> memory,
     return result;
 }
 
+// Fetched bytes not read yet. Negative once the reader has moved past the fetched data.
+inline ptrdiff_t compression_level(const State& state) {
+    return ptrdiff_t(state.decompression.size()) - ptrdiff_t(state.decompression_overrun);
+}
+
 inline void compression_fill(State& state, Word20& pointer) {
     constexpr size_t block_size = 32;
     // Capacity and refill condition from section 5.5.2, measured on 8845HS silicon:
-    // a 32 B block is fetched only while at most 288 B are buffered.
-    constexpr size_t buffer_capacity = 320;
-    if (state.decompression.size() + block_size > buffer_capacity) {
+    // a 32 B block is fetched only while at most 288 B are buffered. A reader one full turn ahead
+    // of the fetched data looks like a full buffer. That was measured at -320 B only, and the rest
+    // of the range down to -351 B is inferred.
+    constexpr ptrdiff_t buffer_capacity = 320;
+    const auto room = (buffer_capacity - compression_level(state)) % (2 * buffer_capacity);
+    if (room < ptrdiff_t(block_size)) {
         return;
     }
     const auto word_address = local_memory_offset(pointer.value() & ~uint32_t(block_size - 1));
@@ -232,8 +240,17 @@ inline void compression_fill(State& state, Word20& pointer) {
         throw std::out_of_range("AIE2 compression fetch exceeds tile SRAM");
     }
     const auto data = std::span(state.local_sram).subspan(word_address, block_size);
-    state.decompression.insert(state.decompression.end(), data.begin(), data.end());
+    const size_t passed = std::min(state.decompression_overrun, block_size);
+    state.decompression_overrun -= passed;
+    state.decompression.insert(state.decompression.end(), data.begin() + passed, data.end());
     pointer = step_1d(pointer, block_size);
+}
+
+inline void compression_consume(State& state, size_t bytes) {
+    auto& fifo = state.decompression;
+    const size_t buffered = std::min(bytes, fifo.size());
+    fifo.erase(fifo.begin(), fifo.begin() + buffered);
+    state.decompression_overrun += bytes - buffered;
 }
 
 constexpr Word20 advance_dp(Word20 dp, uint32_t record_bytes) {
@@ -243,6 +260,7 @@ constexpr Word20 advance_dp(Word20 dp, uint32_t record_bytes) {
 inline void compression_reset(State& state, Word20& pointer) {
     const auto next = pointer;
     state.decompression.clear();
+    state.decompression_overrun = 0;
     compression_fill(state, pointer);
     state.dp = next;
     state.decompression_position_known = true;
@@ -250,17 +268,20 @@ inline void compression_reset(State& state, Word20& pointer) {
     state.decompression.erase(state.decompression.begin(), state.decompression.begin() + offset);
 }
 
+// At this level and below a read leaves srCompr_uf unchanged, although its data is not valid.
+constexpr ptrdiff_t compression_underflow_floor = -32;
+
 inline std::optional<std::array<std::byte, 32>> compression_read(State& state, Word20& pointer,
                                                                   bool pop) {
     auto& fifo = state.decompression;
-    const auto buffered = fifo.size();
+    const auto buffered = compression_level(state);
     compression_fill(state, pointer);
     if (!state.decompression_position_known) {
         return std::nullopt;
     }
-    constexpr size_t mask_size = sizeof(uint32_t);
+    constexpr ptrdiff_t mask_size = sizeof(uint32_t);
     if (buffered < mask_size) {
-        state.status.compression_underflow = true;
+        state.status.compression_underflow |= buffered > compression_underflow_floor;
         state.decompression_position_known = !pop;
         return std::nullopt;
     }
@@ -268,7 +289,7 @@ inline std::optional<std::array<std::byte, 32>> compression_read(State& state, W
     for (unsigned byte = 0; byte < mask_size; ++byte) {
         mask |= std::to_integer<uint32_t>(fifo[byte]) << (8 * byte);
     }
-    const auto consumed = (mask_size + std::popcount(mask) + 3) & ~size_t{3};
+    const ptrdiff_t consumed = (mask_size + std::popcount(mask) + 3) & ~ptrdiff_t{3};
     const bool underflow = buffered < consumed;
     state.status.compression_underflow |= underflow;
     std::array<std::byte, 32> output{};
@@ -281,7 +302,7 @@ inline std::optional<std::array<std::byte, 32>> compression_read(State& state, W
         }
     }
     if (pop) {
-        fifo.erase(fifo.begin(), fifo.begin() + consumed);
+        compression_consume(state, consumed);
         state.dp = advance_dp(state.dp, mask_size + std::popcount(mask));
     }
     if (underflow) {
@@ -380,9 +401,14 @@ inline std::optional<SparseBlock> sparse_read(State& state, Word20& pointer,
     constexpr size_t max_block_size = mask_size + 64;
     std::array<std::byte, max_block_size> block{};
     const size_t buffered = std::min(fifo.size(), block.size());
+    const bool below_floor = compression_level(state) <= compression_underflow_floor;
     std::copy_n(fifo.begin(), buffered, block.begin());
     compression_fill(state, pointer);
     if (!state.decompression_position_known) {
+        return std::nullopt;
+    }
+    if (below_floor) {
+        state.decompression_position_known = !pop;
         return std::nullopt;
     }
     // Both 64- and 68-byte aligned windows can hold this probe's data.
@@ -396,7 +422,7 @@ inline std::optional<SparseBlock> sparse_read(State& state, Word20& pointer,
     if (pop && buffered >= mask_size) {
         const auto mask = read_element<uint64_t>(block, 0);
         const size_t consumed = (sparse_record_bytes(mask) + 3) & ~size_t{3};
-        fifo.erase(fifo.begin(), fifo.begin() + std::min(consumed, fifo.size()));
+        compression_consume(state, consumed);
         state.dp = advance_dp(state.dp, sparse_record_bytes(mask));
     }
     return result;

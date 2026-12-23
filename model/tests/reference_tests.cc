@@ -276,6 +276,53 @@ void agu_steps() {
         }
     }
 
+    {
+        // The first record has 48 selected bytes. It starts with 8 bytes buffered, so popping it
+        // moves the reader 16 bytes past the fetched data.
+        State overrun;
+        Word20 ptr = 24;
+        store_local(overrun, 24, uint64_t{0x7777777777777777});
+        store_local(overrun, 80, uint64_t{0x1});
+        store_local(overrun, 88, uint8_t{0x5a});
+        compression_reset(overrun, ptr);
+        sparse_read(overrun, ptr, SparseElement::i8, true);
+        for (unsigned line = 0; line < 3; ++line) {
+            compression_fill(overrun, ptr);
+        }
+        const auto next = sparse_read(overrun, ptr, SparseElement::i8, true);
+        require(next && next->mask == 1 && next->data[0] == 0x5a && ptr.value() == 216,
+                "fetches after an overrun resume at the reader, not at the next line");
+    }
+    {
+        // Reaching these distances takes records with unmodeled masks, so set the state directly.
+        // The distances were measured on 8845HS silicon, sparse pops on the public NPU1 captures.
+        const auto read_past = [](size_t overrun, std::optional<SparseElement> element, bool pop) {
+            State passed;
+            Word20 ptr = 0u;
+            passed.decompression_overrun = overrun;
+            if (element) {
+                sparse_read(passed, ptr, *element, pop);
+            } else {
+                compression_read(passed, ptr, pop);
+            }
+            return std::pair{bool(passed.status.compression_underflow), ptr.value()};
+        };
+        for (const bool pop : {false, true}) {
+            for (const size_t overrun : {4, 28, 32, 36, 64}) {
+                for (const auto element : {SparseElement::i4, SparseElement::i8, SparseElement::i16}) {
+                    require(read_past(overrun, element, pop) == std::pair{overrun < 32, 32u},
+                            "sparse reads a line or more past the data leave the flag alone");
+                }
+            }
+            for (const size_t overrun : {4, 28, 32, 36, 64, 128, 256, 288, 292, 316, 356}) {
+                require(read_past(overrun, std::nullopt, pop) == std::pair{overrun < 32, 32u},
+                        "compressed reads a line or more past the data leave the flag alone");
+            }
+            require(read_past(320, std::nullopt, pop) == std::pair{false, 0u},
+                    "a reader one full turn ahead looks like a full buffer");
+        }
+    }
+
     Word20 read_pointer = 28;
     store_local(state, 28, 0xffffffffu);
     store_local(state, 64, 0xffffffffu);
