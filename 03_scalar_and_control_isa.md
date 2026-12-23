@@ -99,7 +99,7 @@ Slot: alu (20-bit) | Format: AIE2_select_r_rr_inst_alu (SEL.EQZ / SEL.NEZ)
 | `eqz $mRx, $mRx0` | `alu_r_r` | `op = 0110` | — | 1 拍 | `mRx = (mRx0 == 0) ? 1 : 0` |
 | `nez $mRx, $mRx0` | `alu_r_r` | `op = 0111` | — | 1 拍 | `mRx = (mRx0 != 0) ? 1 : 0` |
 | `abs $mRx, $mRx0` | `alu_r_r` | `op = 1000` | `Defs: srCarry` | 1 拍 | 二补数绝对值，并将原输入符号位写入进位标志 `srCarry = mRx0[31]`（`0x80000000` 回卷为自身且 `srCarry = 1`） |
-| `divs $d0, r31, $s0, $s1` | `alu_dstep` | `[4:0]=10100` | 读写 `r31` | 1 拍 | 无符号 32-bit 基 2 恢复余数除法单拍步进（`r31` 持被除数/滚动商，`$s0→$d0` 持部分余数）。部分余数左移时丢弃移出的最高位，只比较低 32 位。源为 `r31` 时读旧值。`$d0` 也是 `r31` 时行为未定义，8845HS 实测 `r31` 得到本步滚动商与部分余数的按位或 |
+| `divs $d0, r31, $s0, $s1` | `alu_dstep` | `[4:0]=10100` | 读写 `r31` | 1 拍 | 无符号 32-bit 基 2 恢复余数除法单拍步进（`r31` 持被除数/滚动商，`$s0→$d0` 持部分余数）。部分余数左移时丢弃移出的最高位，只比较低 32 位。源为 `r31` 时读旧值。`$d0` 也是 `r31` 时架构不保证结果。8845HS 实测如下：`r31` 得到本步滚动商与部分余数的按位或 |
 | `sel.eqz $mRx, $mRx0, $mRy, r27` | `select_r_rr` | `sel = 0` | 读 `r27` | 1 拍 | `mRx = (r27 == 0) ? mRx0 : mRy` |
 | `sel.nez $mRx, $mRx0, $mRy, r27` | `select_r_rr` | `sel = 1` | 读 `r27` | 1 拍 | `mRx = (r27 != 0) ? mRx0 : mRy` |
 

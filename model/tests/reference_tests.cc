@@ -80,6 +80,16 @@ void integer_scalar() {
             "shift count magnitude wraps at 32");
     const auto divided = divs(0x7fffffffu, 0xffffffffu, 0xffffffffu);
     require(divided.remainder == 0 && divided.quotient == 0xffffffffu, "division step compares unsigned");
+    State alias;
+    alias.r[1] = 3;
+    alias.r[2] = 5;
+    alias.r[31] = 0x80000002u;
+    ScalarPipeline step(alias);
+    step.issue({{ScalarOpcode::divs, 31, 1, 2}});
+    require(alias.r[31] == (2u | 5u), "aliased DIVS writes the OR of remainder and quotient");
+    alias.r[31] = 0x80000002u;
+    step.issue({{ScalarOpcode::divs, 3, 1, 2}});
+    require(alias.r[3] == 2 && alias.r[31] == 5, "distinct DIVS destinations stay separate");
     const auto zero_branch = jnzd(0);
     require(!zero_branch.taken && zero_branch.counter.value == 0xffffffffu && !zero_branch.counter.carry,
             "zero JNZD falls through and decrements with borrow");

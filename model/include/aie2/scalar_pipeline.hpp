@@ -93,7 +93,11 @@ class ScalarPipeline {
         case divs: {
             const auto result = aie2::divs(lhs, state_.r[31], rhs);
             value = result.remainder;
-            write.secondary = RegisterWrite{31, result.quotient};
+            if (operation.destination == 31) {
+                value |= result.quotient;
+            } else {
+                write.secondary = RegisterWrite{31, result.quotient};
+            }
             break;
         }
         case bit_and: value = lhs & rhs; break;
