@@ -645,7 +645,7 @@ Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{ac
 \end{enumerate}
 
 \begingroup\setlength{\tabcolsep}{5pt}
-\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{50.0mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{112.4mm}@{}}
+\begin{longtable}{@{}>{\raggedright\sloppy\arraybackslash\footnotesize}p{56.1mm}>{\raggedright\sloppy\arraybackslash\footnotesize}p{106.3mm}@{}}
 \toprule
 {\sffamily 写回组} & {\sffamily 成员（写回级）} \\
 \midrule
@@ -653,6 +653,7 @@ Cascade / AXI-Stream / 锁 & \isacode{vmov SCD} / \isacode{mov SS} / \isacode{ac
 标量 X：\isacode{alu} 槽写 \isacode{r} & 单拍 \isacode{alu} 运算与 \isacode{movx}（\isacode{E1}），\isacode{mul}（\isacode{E2}） \\
 标量 A：\isacode{lda} 槽写 \isacode{r} & \isacode{mova}（\isacode{E1}），\isacode{lda*}、\isacode{lda.tm}、\isacode{mov \$r,\allowbreak{} SS}（\isacode{E7}） \\
 标量 M：\isacode{mv}/\isacode{lng} 槽写标量 & \isacode{mov}、\isacode{movxm}、\isacode{add.nc}（\isacode{E1}），\isacode{vextract} 与带比较掩码输出的 1D 向量指令（\isacode{E2}），\isacode{mov.dk}（\isacode{E(k+1)}） \\
+指针类：写 \isacode{p}、\isacode{m}、\isacode{dj}、\isacode{dn}、\isacode{dc}，这五类各自单独成组 & \isacode{lda} 槽的 \isacode{mova}（\isacode{E1}）和 \isacode{lda}（\isacode{E7}），\isacode{mv}/\isacode{lng} 槽的 \isacode{mov}、\isacode{movxm}、\isacode{add.nc}（\isacode{E1}）和 \isacode{vextract}（\isacode{E2}）。\isacode{mv}/\isacode{lng} 槽的这些写入同时属于“标量 M”组 \\
 向量 A：\isacode{st}/\isacode{lda} 槽写 \isacode{w}/\isacode{x} & \isacode{vpack}、\isacode{vconv.bf16.fp32}、\isacode{vfloor}（\isacode{E2}），\isacode{vsrs}（\isacode{E4}），\isacode{vlda \$w}、\isacode{vmov \$dst,\allowbreak{} SCD}（\isacode{E7}） \\
 向量 M：\isacode{mv} 槽写 \isacode{w}/\isacode{x} & 1D 向量运算、\isacode{vshuffle}、\isacode{vmov} 等（\isacode{E2}），\isacode{vsrsm}（\isacode{E4}） \\
 累加器 V：\isacode{vec} 槽 & 整数矩阵与累加器指令（\isacode{E5}），浮点矩阵与累加器指令（\isacode{E6}） \\
