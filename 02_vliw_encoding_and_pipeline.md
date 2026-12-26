@@ -262,6 +262,7 @@ $$\Delta t_{\min} = \max\!\big(1,\ E_{\text{wb}} - E_{\text{read}} + 1 - B\big)$
 | 标量 X：`alu` 槽写 `r` | 单拍 `alu` 运算与 `movx`（`E1`），`mul`（`E2`） |
 | 标量 A：`lda` 槽写 `r` | `mova`（`E1`），`lda*`、`lda.tm`、`mov $r, SS`（`E7`） |
 | 标量 M：`mv`/`lng` 槽写标量 | `mov`、`movxm`、`add.nc`（`E1`），`vextract` 与带比较掩码输出的 1D 向量指令（`E2`），`mov.dk`（`E(k+1)`） |
+| 指针类：写 `p`、`m`、`dj`、`dn`、`dc`，这五类各自单独成组 | `lda` 槽的 `mova`（`E1`）和 `lda`（`E7`），`mv`/`lng` 槽的 `mov`、`movxm`、`add.nc`（`E1`）和 `vextract`（`E2`）。`mv`/`lng` 槽的这些写入同时属于“标量 M”组 |
 | 向量 A：`st`/`lda` 槽写 `w`/`x` | `vpack`、`vconv.bf16.fp32`、`vfloor`（`E2`），`vsrs`（`E4`），`vlda $w`、`vmov $dst, SCD`（`E7`） |
 | 向量 M：`mv` 槽写 `w`/`x` | 1D 向量运算、`vshuffle`、`vmov` 等（`E2`），`vsrsm`（`E4`） |
 | 累加器 V：`vec` 槽 | 整数矩阵与累加器指令（`E5`），浮点矩阵与累加器指令（`E6`） |
